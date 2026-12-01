@@ -1,0 +1,1409 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OmniVoice — Answer every call, in under 500ms.</title>
+  <meta
+    name="description"
+    content="Introducing OmniVoice.chat — 24/7 sub-500ms Voice AI and 8-channel receptionist with atomic Google Calendar locking. Speak the rule. OmniVoice answers. You close."
+  />
+  <meta property="og:title" content="OmniVoice — Answer every call, in under 500ms." />
+  <meta
+    property="og:description"
+    content="Speak the rule. OmniVoice answers across Phone, WhatsApp, WebRTC &amp; IG in under 500ms with zero double-bookings."
+  />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400;1,500&family=Figtree:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap"
+    rel="stylesheet"
+  />
+  <script src="https://cdn.jsdelivr.net/npm/gsap@3.12.7/dist/gsap.min.js" defer></script>
+  <style>
+    :root {
+      --linen-base: #f5efe4;
+      --linen-light: #fbf8f1;
+      --linen-shadow: #dfd3bf;
+      --card-bg: #fcf9f2;
+      --card-border: rgba(31, 27, 24, 0.1);
+      --ink: #1f1b18;
+      --ink-muted: #6b6157;
+      --ink-subtle: #96897b;
+      --gold: #b08d63;
+      --gold-deep: #8f6d45;
+      --gold-soft: rgba(176, 141, 99, 0.16);
+      --espresso: #1a1714;
+      --sage: #2e6f56;
+      --sage-soft: rgba(46, 111, 86, 0.12);
+      --serif: "Cormorant Garamond", Georgia, serif;
+      --sans: "Figtree", -apple-system, BlinkMacSystemFont, sans-serif;
+      --mono: "JetBrains Mono", ui-monospace, monospace;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      min-height: 100%;
+      font-family: var(--sans);
+      color: var(--ink);
+      background-color: var(--linen-base);
+      -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
+    }
+
+    /* Warm Draped Silk-Linen Backdrop (Twig Editorial Signature) */
+    .linen-canvas {
+      position: fixed;
+      inset: 0;
+      z-index: -1;
+      pointer-events: none;
+      background:
+        radial-gradient(120% 42% at 50% -6%, rgba(162, 139, 108, 0.42) 0%, rgba(216, 200, 174, 0.16) 44%, transparent 72%),
+        radial-gradient(65% 32% at 14% 4%, rgba(255, 252, 245, 0.82) 0%, transparent 65%),
+        radial-gradient(58% 36% at 86% 2%, rgba(154, 132, 104, 0.34) 0%, transparent 62%),
+        radial-gradient(85% 65% at 50% 62%, #fcf9f2 0%, #f4ede0 60%, #e9decb 100%);
+    }
+
+    .linen-folds {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 220px;
+      z-index: -1;
+      pointer-events: none;
+      opacity: 0.65;
+      background:
+        repeating-linear-gradient(
+          98deg,
+          rgba(165, 144, 116, 0.08) 0px,
+          rgba(255, 252, 245, 0.35) 55px,
+          rgba(148, 126, 98, 0.12) 118px,
+          rgba(255, 251, 243, 0.25) 185px
+        );
+      mask-image: linear-gradient(180deg, rgba(0,0,0,0.85) 0%, transparent 100%);
+      -webkit-mask-image: linear-gradient(180deg, rgba(0,0,0,0.85) 0%, transparent 100%);
+    }
+
+    /* Top Minimal Header Bar */
+    .top-bar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0.95rem 2rem;
+      backdrop-filter: blur(14px);
+      background: rgba(247, 242, 232, 0.72);
+      border-bottom: 1px solid rgba(31, 27, 24, 0.06);
+      transition: opacity 0.3s ease, transform 0.3s ease;
+    }
+
+    body.is-cinema .top-bar,
+    body.is-cinema .editorial-site {
+      display: none;
+    }
+
+    .brand-lockup {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.45rem;
+      text-decoration: none;
+      color: var(--ink);
+      font-family: var(--serif);
+      font-size: 1.42rem;
+      font-weight: 500;
+      letter-spacing: 0.22em;
+    }
+
+    .brand-lockup .wave-glyph {
+      color: var(--gold);
+      display: inline-flex;
+      align-items: center;
+    }
+
+    .top-actions {
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+    }
+
+    .btn-pill {
+      appearance: none;
+      border: 1px solid var(--card-border);
+      background: rgba(252, 249, 242, 0.9);
+      color: var(--ink);
+      font-family: var(--sans);
+      font-size: 0.82rem;
+      font-weight: 500;
+      padding: 0.52rem 1.05rem;
+      border-radius: 999px;
+      cursor: pointer;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.42rem;
+      transition: transform 0.18s ease, box-shadow 0.2s ease, border-color 0.2s ease, background 0.2s ease;
+    }
+
+    .btn-pill:hover {
+      transform: translateY(-1px);
+      border-color: rgba(176, 141, 99, 0.55);
+      box-shadow: 0 8px 20px -10px rgba(31, 27, 24, 0.22);
+    }
+
+    .btn-pill-dark {
+      background: var(--espresso);
+      color: #fbf8f1;
+      border-color: var(--espresso);
+    }
+
+    .btn-pill-dark:hover {
+      background: #2e2925;
+      border-color: #2e2925;
+    }
+
+    .btn-pill-gold {
+      background: var(--gold);
+      color: #fffdf9;
+      border-color: var(--gold);
+    }
+
+    .btn-pill-gold:hover {
+      background: var(--gold-deep);
+      border-color: var(--gold-deep);
+    }
+
+    /* ======================================================================
+       CINEMATIC 7-SCENE LAUNCH INTRO STAGE (16:9 Film Player)
+       ====================================================================== */
+    .film-section {
+      max-width: 1120px;
+      margin: 1.8rem auto 2.8rem;
+      padding: 0 1.5rem;
+    }
+
+    body.is-cinema .film-section {
+      max-width: 100vw;
+      margin: 0;
+      padding: 0;
+      height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .film-frame {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      border-radius: 22px;
+      overflow: hidden;
+      background:
+        radial-gradient(115% 48% at 50% -10%, rgba(162, 139, 108, 0.48) 0%, rgba(220, 204, 178, 0.18) 46%, transparent 72%),
+        radial-gradient(75% 65% at 50% 60%, #fcf9f2 0%, #f3ebdc 65%, #e8dcc8 100%);
+      border: 1px solid rgba(31, 27, 24, 0.1);
+      box-shadow:
+        0 34px 80px -30px rgba(31, 27, 24, 0.24),
+        0 4px 16px -4px rgba(31, 27, 24, 0.08),
+        inset 0 1px 0 rgba(255, 255, 255, 0.85);
+      perspective: 1400px;
+    }
+
+    body.is-cinema .film-frame {
+      width: min(100vw, 177.78vh);
+      height: min(100vh, 56.25vw);
+      border-radius: 0;
+      border: 0;
+      box-shadow: none;
+    }
+
+    .scene {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 2.5rem 3rem;
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+    }
+
+    .scene.is-active {
+      opacity: 1;
+      visibility: visible;
+      pointer-events: auto;
+    }
+
+    /* Editorial Serif Display */
+    .serif-display {
+      font-family: var(--serif);
+      font-weight: 400;
+      color: var(--ink);
+      letter-spacing: -0.02em;
+      line-height: 1.08;
+      text-align: center;
+    }
+
+    .gold { color: var(--gold); }
+    .italic { font-style: italic; }
+
+    /* Scene 1: 3D Tilted Macro UI Intro */
+    .s1-stage {
+      width: 82%;
+      max-width: 780px;
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      border-radius: 18px;
+      display: grid;
+      grid-template-columns: 185px 1fr;
+      overflow: hidden;
+      box-shadow: 0 30px 60px -24px rgba(31, 27, 24, 0.22);
+      transform: rotateX(11deg) rotateY(-8deg) rotateZ(1.5deg) scale(1.03);
+      transform-style: preserve-3d;
+    }
+
+    .s1-sidebar {
+      background: #f6f0e5;
+      border-right: 1px solid rgba(31, 27, 24, 0.07);
+      padding: 1.1rem 0.9rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.7rem;
+      font-size: 0.72rem;
+    }
+
+    .s1-logo {
+      font-family: var(--serif);
+      font-size: 0.95rem;
+      letter-spacing: 0.16em;
+      color: var(--ink);
+      display: flex;
+      align-items: center;
+      gap: 0.25rem;
+    }
+
+    .s1-new-btn {
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      border-radius: 999px;
+      padding: 0.35rem 0.65rem;
+      font-size: 0.7rem;
+      color: var(--ink);
+      text-align: center;
+    }
+
+    .s1-sec-label {
+      font-size: 0.62rem;
+      text-transform: uppercase;
+      letter-spacing: 0.09em;
+      color: var(--ink-subtle);
+      margin-top: 0.35rem;
+    }
+
+    .s1-item {
+      padding: 0.35rem 0.55rem;
+      border-radius: 8px;
+      color: var(--ink-muted);
+    }
+
+    .s1-item.is-cur {
+      background: rgba(176, 141, 99, 0.16);
+      color: var(--ink);
+      font-weight: 500;
+    }
+
+    .s1-main {
+      padding: 2.1rem 2rem;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 0.95rem;
+    }
+
+    .s1-main h2 {
+      font-family: var(--serif);
+      font-size: 2rem;
+      font-weight: 400;
+      color: var(--ink);
+    }
+
+    .s1-input-mock {
+      width: 100%;
+      background: #ffffff;
+      border: 1px solid rgba(176, 141, 99, 0.42);
+      border-radius: 999px;
+      padding: 0.72rem 1.05rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.84rem;
+      color: var(--ink);
+      box-shadow: 0 8px 22px -12px rgba(176, 141, 99, 0.35);
+    }
+
+    .s1-caret {
+      display: inline-block;
+      width: 2px;
+      height: 1em;
+      background: var(--gold);
+      vertical-align: -2px;
+      margin-left: 2px;
+      animation: caretPulse 0.9s steps(2, start) infinite;
+    }
+
+    @keyframes caretPulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0; }
+    }
+
+    .s1-send {
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      background: var(--espresso);
+      color: #fff;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 0.75rem;
+      flex-shrink: 0;
+    }
+
+    .s1-sub {
+      font-size: 0.72rem;
+      color: var(--ink-subtle);
+    }
+
+    .s1-status-toast {
+      margin-top: 0.2rem;
+      font-size: 0.74rem;
+      color: var(--sage);
+      background: var(--sage-soft);
+      padding: 0.36rem 0.78rem;
+      border-radius: 999px;
+      font-weight: 500;
+    }
+
+    /* Scene 2: Multi-Channel Tilted Flat-Lay Cards ("same brain. any channel.") */
+    .s2-caption {
+      font-size: clamp(1.7rem, 3.2vw, 2.65rem);
+      margin-bottom: 1.6rem;
+    }
+
+    .s2-fan {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 1.1rem;
+      width: 92%;
+      max-width: 840px;
+    }
+
+    .chat-card {
+      flex: 1;
+      background: var(--espresso);
+      color: #f8f4ec;
+      border-radius: 16px;
+      padding: 1.05rem 1.1rem;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      box-shadow: 0 24px 48px -20px rgba(26, 23, 20, 0.45);
+      display: flex;
+      flex-direction: column;
+      gap: 0.65rem;
+      font-size: 0.76rem;
+    }
+
+    .chat-card.c-left { transform: rotate(-4deg) translateY(8px); }
+    .chat-card.c-mid  { transform: translateY(-6px) scale(1.04); z-index: 2; }
+    .chat-card.c-right { transform: rotate(4deg) translateY(8px); }
+
+    .chat-ch-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.7rem;
+      color: #c8bca9;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.09);
+      padding-bottom: 0.45rem;
+    }
+
+    .chat-bubble-in {
+      background: rgba(255, 255, 255, 0.09);
+      padding: 0.55rem 0.7rem;
+      border-radius: 10px;
+      line-height: 1.45;
+      color: #efe7d8;
+    }
+
+    .chat-bubble-out {
+      background: rgba(176, 141, 99, 0.24);
+      border: 1px solid rgba(176, 141, 99, 0.4);
+      padding: 0.55rem 0.7rem;
+      border-radius: 10px;
+      line-height: 1.45;
+      color: #fffaf0;
+    }
+
+    /* Scene 3: Crossed-Out Manual Chores */
+    .s3-title {
+      font-size: clamp(1.9rem, 3.6vw, 3rem);
+      margin-bottom: 1.5rem;
+    }
+
+    .chore-list {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 0.7rem 1rem;
+      max-width: 720px;
+    }
+
+    .chore-pill {
+      position: relative;
+      font-family: var(--serif);
+      font-size: clamp(1.15rem, 2vw, 1.55rem);
+      color: var(--ink-muted);
+      padding: 0.35rem 0.95rem;
+      background: rgba(252, 249, 242, 0.8);
+      border: 1px solid var(--card-border);
+      border-radius: 999px;
+    }
+
+    .chore-pill::after {
+      content: "";
+      position: absolute;
+      left: 10%;
+      right: 10%;
+      top: 52%;
+      height: 2px;
+      background: var(--gold);
+      transform: scaleX(0);
+      transform-origin: left center;
+      transition: transform 0.5s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .scene.is-active .chore-pill.is-struck::after {
+      transform: scaleX(1);
+    }
+
+    /* Scene 4: Typographic Proof Beat (<500ms.) */
+    .s4-giant {
+      font-family: var(--serif);
+      font-size: clamp(3.6rem, 8.2vw, 6.8rem);
+      font-weight: 400;
+      letter-spacing: -0.03em;
+      line-height: 1;
+    }
+
+    .s4-sub {
+      font-family: var(--serif);
+      font-size: clamp(1.3rem, 2.5vw, 2rem);
+      color: var(--ink-muted);
+      margin-top: 0.85rem;
+    }
+
+    /* Scene 5: Editorial Results Dashboard + Ship CTA */
+    .s5-card {
+      width: 84%;
+      max-width: 680px;
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      border-radius: 20px;
+      padding: 1.6rem 1.8rem;
+      box-shadow: 0 28px 60px -24px rgba(31, 27, 24, 0.18);
+    }
+
+    .s5-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 1.15rem;
+    }
+
+    .s5-head h3 {
+      font-family: var(--serif);
+      font-size: 1.65rem;
+      font-weight: 500;
+    }
+
+    .s5-live-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+      font-size: 0.72rem;
+      font-weight: 600;
+      color: var(--sage);
+      background: var(--sage-soft);
+      padding: 0.25rem 0.65rem;
+      border-radius: 999px;
+    }
+
+    .s5-kpis {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 0.8rem;
+      margin-bottom: 1.25rem;
+    }
+
+    .s5-kpi {
+      background: #f5efe4;
+      border: 1px solid rgba(31, 27, 24, 0.06);
+      border-radius: 12px;
+      padding: 0.75rem 0.85rem;
+    }
+
+    .s5-kpi strong {
+      display: block;
+      font-family: var(--serif);
+      font-size: 1.65rem;
+      font-weight: 600;
+      color: var(--ink);
+    }
+
+    .s5-kpi span {
+      font-size: 0.72rem;
+      color: var(--ink-muted);
+    }
+
+    .s5-bars {
+      display: flex;
+      flex-direction: column;
+      gap: 0.65rem;
+      margin-bottom: 1.25rem;
+    }
+
+    .s5-bar-row {
+      display: grid;
+      grid-template-columns: 118px 1fr 48px;
+      align-items: center;
+      gap: 0.75rem;
+      font-size: 0.76rem;
+    }
+
+    .s5-track {
+      height: 10px;
+      border-radius: 999px;
+      background: #ebe2d2;
+      overflow: hidden;
+    }
+
+    .s5-fill {
+      height: 100%;
+      border-radius: 999px;
+    }
+
+    .s5-fill.ctrl { background: #b9ad9b; width: 14%; }
+    .s5-fill.omni { background: var(--gold); width: 89%; }
+
+    .s5-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-top: 0.8rem;
+      border-top: 1px solid rgba(31, 27, 24, 0.08);
+      font-size: 0.76rem;
+      color: var(--ink-muted);
+    }
+
+    /* Scene 6: Live Atomic Calendar Lock Code Diff + Booking Card */
+    .s6-grid {
+      display: grid;
+      grid-template-columns: 1.15fr 0.85fr;
+      gap: 1.15rem;
+      width: 86%;
+      max-width: 780px;
+      align-items: center;
+    }
+
+    .s6-diff {
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      border-radius: 16px;
+      padding: 1.1rem 1.25rem;
+      font-family: var(--mono);
+      font-size: 0.72rem;
+      line-height: 1.65;
+      box-shadow: 0 22px 48px -22px rgba(31, 27, 24, 0.16);
+    }
+
+    .s6-diff-head {
+      display: flex;
+      justify-content: space-between;
+      color: var(--ink-subtle);
+      margin-bottom: 0.55rem;
+      padding-bottom: 0.45rem;
+      border-bottom: 1px solid rgba(31, 27, 24, 0.07);
+    }
+
+    .diff-add { color: var(--sage); background: rgba(46, 111, 86, 0.08); padding: 0 4px; border-radius: 4px; display: block; }
+    .diff-del { color: #9f3a38; background: rgba(159, 58, 56, 0.08); padding: 0 4px; border-radius: 4px; display: block; }
+
+    .s6-booking {
+      background: #ffffff;
+      border: 1px solid rgba(176, 141, 99, 0.35);
+      border-radius: 16px;
+      padding: 1.2rem;
+      box-shadow: 0 24px 50px -24px rgba(176, 141, 99, 0.32);
+    }
+
+    .s6-booking h4 {
+      font-family: var(--serif);
+      font-size: 1.35rem;
+      margin-bottom: 0.4rem;
+    }
+
+    .s6-booking p {
+      font-size: 0.76rem;
+      color: var(--ink-muted);
+      line-height: 1.55;
+    }
+
+    /* Scene 7: Closing Brand Lockup (Exact Twig Finale Rhythm) */
+    .s7-tagline {
+      font-family: var(--serif);
+      font-size: clamp(1.45rem, 2.8vw, 2.25rem);
+      color: var(--ink);
+      margin-bottom: 1.4rem;
+      letter-spacing: -0.01em;
+    }
+
+    .s7-wordmark {
+      font-family: var(--serif);
+      font-size: clamp(2.6rem, 5.8vw, 4.5rem);
+      font-weight: 400;
+      letter-spacing: 0.28em;
+      color: var(--gold);
+      display: inline-flex;
+      align-items: center;
+      gap: 0.25rem;
+      margin-bottom: 2.1rem;
+      padding-left: 0.28em;
+    }
+
+    .s7-rows {
+      display: flex;
+      flex-direction: column;
+      gap: 0.9rem;
+      align-items: center;
+    }
+
+    .s7-row {
+      display: flex;
+      align-items: center;
+      gap: 1rem;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+
+    .s7-row-label {
+      font-size: 0.76rem;
+      color: var(--ink-muted);
+      min-width: 82px;
+      text-align: right;
+    }
+
+    .s7-icons {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.6rem;
+      flex-wrap: wrap;
+    }
+
+    .s7-chip {
+      font-size: 0.72rem;
+      font-weight: 500;
+      color: var(--ink);
+      background: rgba(252, 249, 242, 0.85);
+      border: 1px solid rgba(31, 27, 24, 0.12);
+      padding: 0.28rem 0.65rem;
+      border-radius: 999px;
+    }
+
+    /* Film Player Controls Bar */
+    .film-controls {
+      position: absolute;
+      left: 1.1rem;
+      right: 1.1rem;
+      bottom: 0.95rem;
+      z-index: 25;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      padding: 0.45rem 0.75rem;
+      border-radius: 999px;
+      background: rgba(252, 249, 242, 0.84);
+      backdrop-filter: blur(12px);
+      border: 1px solid rgba(31, 27, 24, 0.09);
+      transition: opacity 0.25s ease;
+    }
+
+    body.is-cinema .film-controls {
+      opacity: 0.18;
+    }
+
+    body.is-cinema .film-controls:hover {
+      opacity: 1;
+    }
+
+    .fc-left, .fc-right {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+    }
+
+    .fc-btn {
+      appearance: none;
+      border: 1px solid rgba(31, 27, 24, 0.12);
+      background: #ffffff;
+      color: var(--ink);
+      font-family: var(--sans);
+      font-size: 0.72rem;
+      font-weight: 600;
+      padding: 0.3rem 0.68rem;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+
+    .fc-btn:hover {
+      border-color: var(--gold);
+      color: var(--gold-deep);
+    }
+
+    .fc-dots {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      flex: 1;
+      justify-content: center;
+    }
+
+    .fc-dot {
+      appearance: none;
+      border: 0;
+      height: 6px;
+      width: 24px;
+      border-radius: 999px;
+      background: rgba(31, 27, 24, 0.14);
+      cursor: pointer;
+      transition: width 0.25s ease, background 0.25s ease;
+    }
+
+    .fc-dot.is-cur {
+      width: 44px;
+      background: var(--gold);
+    }
+
+    /* ======================================================================
+       INTERACTIVE EDITORIAL WORKSPACE (Twig-Style Website Below Film)
+       ====================================================================== */
+    .editorial-site {
+      max-width: 1120px;
+      margin: 0 auto 4.5rem;
+      padding: 0 1.5rem;
+    }
+
+    .workspace-card {
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      border-radius: 22px;
+      display: grid;
+      grid-template-columns: 240px 1fr;
+      overflow: hidden;
+      box-shadow: 0 28px 64px -30px rgba(31, 27, 24, 0.16);
+    }
+
+    .ws-sidebar {
+      background: #f5efe4;
+      border-right: 1px solid rgba(31, 27, 24, 0.08);
+      padding: 1.4rem 1.15rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.75rem;
+    }
+
+    .ws-label {
+      font-size: 0.68rem;
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      color: var(--ink-subtle);
+      margin-top: 0.45rem;
+    }
+
+    .ws-nav-item {
+      appearance: none;
+      width: 100%;
+      text-align: left;
+      background: transparent;
+      border: 1px solid transparent;
+      padding: 0.5rem 0.7rem;
+      border-radius: 10px;
+      font-family: var(--sans);
+      font-size: 0.82rem;
+      color: var(--ink-muted);
+      cursor: pointer;
+      transition: background 0.18s ease, color 0.18s ease;
+    }
+
+    .ws-nav-item.is-selected,
+    .ws-nav-item:hover {
+      background: rgba(176, 141, 99, 0.16);
+      color: var(--ink);
+      font-weight: 500;
+    }
+
+    .ws-main {
+      padding: 3rem 2.6rem;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+    }
+
+    .ws-main h1 {
+      font-family: var(--serif);
+      font-size: clamp(2.1rem, 4vw, 3.1rem);
+      font-weight: 400;
+      letter-spacing: -0.02em;
+      margin-bottom: 1.25rem;
+    }
+
+    .ws-prompt-form {
+      width: 100%;
+      max-width: 620px;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      background: #ffffff;
+      border: 1px solid rgba(31, 27, 24, 0.14);
+      border-radius: 999px;
+      padding: 0.42rem 0.45rem 0.42rem 1.25rem;
+      box-shadow: 0 12px 28px -16px rgba(31, 27, 24, 0.18);
+      transition: border-color 0.2s ease, box-shadow 0.2s ease;
+    }
+
+    .ws-prompt-form:focus-within {
+      border-color: var(--gold);
+      box-shadow: 0 0 0 4px var(--gold-soft);
+    }
+
+    .ws-prompt-form input {
+      flex: 1;
+      border: 0;
+      background: transparent;
+      font-family: var(--sans);
+      font-size: 0.92rem;
+      color: var(--ink);
+      outline: none;
+    }
+
+    .ws-microcopy {
+      font-size: 0.78rem;
+      color: var(--ink-subtle);
+      margin-top: 0.75rem;
+      margin-bottom: 1.5rem;
+    }
+
+    .ws-suggestions {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 0.75rem;
+      width: 100%;
+      max-width: 640px;
+    }
+
+    .ws-sug-card {
+      appearance: none;
+      text-align: left;
+      background: #fbf8f1;
+      border: 1px solid rgba(31, 27, 24, 0.09);
+      border-radius: 14px;
+      padding: 0.85rem 0.95rem;
+      cursor: pointer;
+      transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+    }
+
+    .ws-sug-card:hover {
+      transform: translateY(-2px);
+      border-color: var(--gold);
+      box-shadow: 0 12px 24px -14px rgba(176, 141, 99, 0.35);
+    }
+
+    .ws-sug-card strong {
+      display: block;
+      font-size: 0.82rem;
+      color: var(--ink);
+      margin-bottom: 0.2rem;
+    }
+
+    .ws-sug-card span {
+      font-size: 0.74rem;
+      color: var(--ink-muted);
+      line-height: 1.4;
+    }
+
+    .ws-preview-out {
+      margin-top: 1.4rem;
+      width: 100%;
+      max-width: 640px;
+      text-align: left;
+      background: #ffffff;
+      border: 1px solid rgba(176, 141, 99, 0.35);
+      border-radius: 16px;
+      padding: 1.15rem 1.25rem;
+      display: none;
+    }
+
+    .ws-preview-out.is-shown {
+      display: block;
+    }
+
+    .ws-preview-out h3 {
+      font-family: var(--serif);
+      font-size: 1.35rem;
+      margin-bottom: 0.35rem;
+    }
+
+    .ws-preview-out p {
+      font-size: 0.82rem;
+      color: var(--ink-muted);
+      line-height: 1.55;
+      margin-bottom: 0.7rem;
+    }
+
+    .ws-preview-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.45rem;
+      font-family: var(--mono);
+      font-size: 0.72rem;
+    }
+
+    .ws-preview-meta span {
+      background: #f5efe4;
+      color: var(--ink);
+      padding: 0.22rem 0.58rem;
+      border-radius: 6px;
+    }
+
+    @media (max-width: 820px) {
+      .workspace-card, .s1-stage, .s6-grid { grid-template-columns: 1fr; }
+      .s1-sidebar, .ws-sidebar { display: none; }
+      .s2-fan { flex-direction: column; }
+      .ws-suggestions { grid-template-columns: 1fr; }
+      .film-frame { aspect-ratio: 4 / 3; }
+    }
+  </style>
+</head>
+<body>
+  <div class="linen-canvas" aria-hidden="true"></div>
+  <div class="linen-folds" aria-hidden="true"></div>
+
+  <header class="top-bar">
+    <a href="/" class="brand-lockup">
+      <span>OMNI</span>
+      <span class="wave-glyph" aria-hidden="true">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+          <path d="M4 12v0M8 8v8M12 4v16M16 7v10M20 11v2" />
+        </svg>
+      </span>
+      <span>VOICE</span>
+    </a>
+    <div class="top-actions">
+      <button type="button" class="btn-pill" id="btn-cinema-mode">16:9 Cinema Mode</button>
+      <a href="/call" class="btn-pill">Test Live Voice &#8599;</a>
+      <a href="/" class="btn-pill btn-pill-dark">Open App &rarr;</a>
+    </div>
+  </header>
+
+  <!-- CINEMATIC 7-SCENE LAUNCH INTRO PLAYER (Twig-Inspired) -->
+  <section class="film-section" aria-label="OmniVoice Cinematic Product Intro">
+    <div class="film-frame" id="film-frame">
+
+      <!-- Scene 1: 3D Tilted Macro UI Intro -->
+      <div class="scene is-active" data-scene="0">
+        <div class="s1-stage" id="s1-stage">
+          <aside class="s1-sidebar">
+            <div class="s1-logo">OMNI <span class="gold">&#8767;</span> VOICE</div>
+            <div class="s1-new-btn">+ New receptionist</div>
+            <div class="s1-sec-label">Active Lines</div>
+            <div class="s1-item is-cur">luxe-saloon-pstn</div>
+            <div class="s1-item">whatsapp-concierge</div>
+            <div class="s1-sec-label">Live SLO</div>
+            <div class="s1-item">10 paid businesses</div>
+          </aside>
+          <div class="s1-main">
+            <h2>What should we answer?</h2>
+            <div class="s1-input-mock">
+              <span><span id="s1-typed"></span><span class="s1-caret"></span></span>
+              <span class="s1-send">&uarr;</span>
+            </div>
+            <p class="s1-sub">No caller hears a change until you test and approve it.</p>
+            <div class="s1-status-toast" id="s1-toast" style="opacity:0;">On it &mdash; provisioning Sophia Voice AI (&lt;500ms) + Google Calendar lock...</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Scene 2: Multi-Channel Tilted Flat-Lay Cards -->
+      <div class="scene" data-scene="1">
+        <h2 class="serif-display s2-caption">same brain. <span class="gold italic">any channel.</span></h2>
+        <div class="s2-fan">
+          <article class="chat-card c-left">
+            <div class="chat-ch-head"><span>Phone PSTN &middot; +1 (617) 271-8180</span><span>420ms</span></div>
+            <div class="chat-bubble-in">&ldquo;Hi, do you have a haircut slot tomorrow at 4 PM?&rdquo;</div>
+            <div class="chat-bubble-out">&ldquo;Yes! I&rsquo;ve locked 4:00 PM with Sarah and texted your calendar invite.&rdquo;</div>
+          </article>
+          <article class="chat-card c-mid">
+            <div class="chat-ch-head"><span>WhatsApp Business &middot; Live</span><span>24/7</span></div>
+            <div class="chat-bubble-in">&ldquo;Can I reschedule Friday&rsquo;s facial to Saturday morning?&rdquo;</div>
+            <div class="chat-bubble-out">&ldquo;Moved to Saturday 10:30 AM. Zero fee, calendar updated instantly.&rdquo;</div>
+          </article>
+          <article class="chat-card c-right">
+            <div class="chat-ch-head"><span>WebRTC &amp; Instagram DM</span><span>Synced</span></div>
+            <div class="chat-bubble-in">&ldquo;What&rsquo;s the price for keratin treatment?&rdquo;</div>
+            <div class="chat-bubble-out">&ldquo;$180 &mdash; want me to reserve the 2 PM chair with Maya?&rdquo;</div>
+          </article>
+        </div>
+      </div>
+
+      <!-- Scene 3: Crossed-Out Manual Chores -->
+      <div class="scene" data-scene="2">
+        <h2 class="serif-display s3-title">connects directly to <span class="gold">your calendar.</span></h2>
+        <div class="chore-list">
+          <span class="chore-pill">hire night-shift staff</span>
+          <span class="chore-pill">miss 2 AM phone leads</span>
+          <span class="chore-pill">double-book appointments</span>
+          <span class="chore-pill">copy-paste into CRM</span>
+          <span class="chore-pill">juggle 8 inboxes</span>
+        </div>
+      </div>
+
+      <!-- Scene 4: Typographic Proof Beat -->
+      <div class="scene" data-scene="3">
+        <div class="s4-giant">&lt;<span class="gold">500</span>ms.</div>
+        <p class="s4-sub">omnivoice answers before the second ring, then locks the slot.</p>
+      </div>
+
+      <!-- Scene 5: Editorial Results Dashboard -->
+      <div class="scene" data-scene="4">
+        <div class="s5-card">
+          <div class="s5-head">
+            <h3>Production Receptionist Results</h3>
+            <span class="s5-live-pill">&bull; Working &middot; 10 Paid Users</span>
+          </div>
+          <div class="s5-kpis">
+            <div class="s5-kpi"><strong>99.99%</strong><span>Availability SLO</span></div>
+            <div class="s5-kpi"><strong class="gold">+38%</strong><span>After-hours bookings</span></div>
+            <div class="s5-kpi"><strong>0</strong><span>Double-bookings</span></div>
+          </div>
+          <div class="s5-bars">
+            <div class="s5-bar-row">
+              <span>Voicemail</span>
+              <div class="s5-track"><div class="s5-fill ctrl"></div></div>
+              <span>14%</span>
+            </div>
+            <div class="s5-bar-row">
+              <strong>&bull; OmniVoice</strong>
+              <div class="s5-track"><div class="s5-fill omni"></div></div>
+              <strong class="gold">89%</strong>
+            </div>
+          </div>
+          <div class="s5-foot">
+            <span>Vapi + Deepgram Nova-2 + Cartesia + Neon Postgres</span>
+            <button type="button" class="btn-pill btn-pill-gold" onclick="window.location.href='/'">Go live on all channels</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Scene 6: Atomic Calendar Lock Diff + Confirmed Booking -->
+      <div class="scene" data-scene="5">
+        <div class="s6-grid">
+          <div class="s6-diff">
+            <div class="s6-diff-head">
+              <span>core/calendar_lock.py</span>
+              <span>-12 +4 &middot; 78 pytest passed</span>
+            </div>
+            <span class="diff-del">- slot = check_calendar_optimistic(ts)</span>
+            <span class="diff-add">+ async with pg_advisory_xact_lock(tenant_id, ts):</span>
+            <span class="diff-add">+   event = await gcal.insert_atomic(slot)</span>
+            <span class="diff-add">+   await sms_whatsapp.confirm(caller, event)</span>
+          </div>
+          <div class="s6-booking">
+            <span class="s5-live-pill" style="margin-bottom:0.6rem;">&check; Confirmed &middot; 412ms</span>
+            <h4>Saturday &middot; 10:30 AM</h4>
+            <p>Keratin Treatment with Maya.<br/>Synced to Google Calendar, Neon Postgres &amp; WhatsApp confirmation sent.</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Scene 7: Closing Brand Lockup (Exact Twig Finale) -->
+      <div class="scene" data-scene="6">
+        <p class="s7-tagline">speak the rule. omnivoice answers. <span class="gold">you close.</span></p>
+        <div class="s7-wordmark">
+          <span>OMNI</span>
+          <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+            <path d="M4 12v0M8 8v8M12 3v18M16 7v10M20 11v2" />
+          </svg>
+          <span>VOICE</span>
+        </div>
+        <div class="s7-rows">
+          <div class="s7-row">
+            <span class="s7-row-label">answers from</span>
+            <div class="s7-icons">
+              <span class="s7-chip">Phone PSTN</span>
+              <span class="s7-chip">WhatsApp</span>
+              <span class="s7-chip">WebRTC</span>
+              <span class="s7-chip">Instagram</span>
+              <span class="s7-chip">SMS</span>
+            </div>
+          </div>
+          <div class="s7-row">
+            <span class="s7-row-label">plugs into</span>
+            <div class="s7-icons">
+              <span class="s7-chip">Google Calendar</span>
+              <span class="s7-chip">Vapi</span>
+              <span class="s7-chip">Deepgram</span>
+              <span class="s7-chip">Cartesia</span>
+              <span class="s7-chip">Twilio</span>
+              <span class="s7-chip">Stripe</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Player Controls -->
+      <div class="film-controls" id="film-controls">
+        <div class="fc-left">
+          <button type="button" class="fc-btn" id="fc-play">Pause</button>
+          <button type="button" class="fc-btn" id="fc-replay">Replay</button>
+        </div>
+        <div class="fc-dots" role="tablist" aria-label="Intro scenes">
+          <button type="button" class="fc-dot is-cur" data-jump="0" aria-label="Scene 1: Prompt"></button>
+          <button type="button" class="fc-dot" data-jump="1" aria-label="Scene 2: Channels"></button>
+          <button type="button" class="fc-dot" data-jump="2" aria-label="Scene 3: Automate"></button>
+          <button type="button" class="fc-dot" data-jump="3" aria-label="Scene 4: 500ms"></button>
+          <button type="button" class="fc-dot" data-jump="4" aria-label="Scene 5: Results"></button>
+          <button type="button" class="fc-dot" data-jump="5" aria-label="Scene 6: Calendar Lock"></button>
+          <button type="button" class="fc-dot" data-jump="6" aria-label="Scene 7: Brand"></button>
+        </div>
+        <div class="fc-right">
+          <button type="button" class="fc-btn" id="fc-exit-cinema">Cinema</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- INTERACTIVE EDITORIAL WORKSPACE (Twig-Style Live Try-It Canvas) -->
+  <main class="editorial-site">
+    <section class="workspace-card" aria-label="Interactive OmniVoice Receptionist Builder">
+      <aside class="ws-sidebar">
+        <div class="s1-logo">OMNI <span class="gold">&#8767;</span> VOICE</div>
+        <a href="/" class="btn-pill" style="justify-content:center; width:100%;">+ New receptionist</a>
+        <div class="ws-label">Live Tenants</div>
+        <button type="button" class="ws-nav-item is-selected" data-preset="salon">Luxe Saloon &amp; Spa</button>
+        <button type="button" class="ws-nav-item" data-preset="clinic">Dental &amp; Med Clinic</button>
+        <button type="button" class="ws-nav-item" data-preset="agency">Law &amp; Advisory Firm</button>
+        <div class="ws-label">Company</div>
+        <a href="https://aisoln.biz" target="_blank" rel="noopener" class="ws-nav-item" style="text-decoration:none;">OmniChannel AI (aisoln.biz) &#8599;</a>
+      </aside>
+
+      <div class="ws-main">
+        <h1>What should your receptionist <span class="gold italic">handle?</span></h1>
+        <form class="ws-prompt-form" id="ws-form">
+          <input
+            type="text"
+            id="ws-input"
+            placeholder="Describe your hours, booking rules, or channels in plain English..."
+            autocomplete="off"
+          />
+          <button type="submit" class="btn-pill btn-pill-dark">Preview &rarr;</button>
+        </form>
+        <p class="ws-microcopy">Nothing answers your real phone line until you test it and click Go Live.</p>
+
+        <div class="ws-suggestions">
+          <button type="button" class="ws-sug-card" data-prompt="Answer after-hours calls in under 500ms and book Google Calendar with zero double-bookings.">
+            <strong>After-hours voice booking</strong>
+            <span>Answer every missed call and lock Google Calendar slots atomically.</span>
+          </button>
+          <button type="button" class="ws-sug-card" data-prompt="Sync WhatsApp, Instagram DM, and Phone PSTN into one bilingual receptionist.">
+            <strong>8-channel inbox sync</strong>
+            <span>One unified AI brain across Phone, WhatsApp, WebRTC &amp; IG.</span>
+          </button>
+          <button type="button" class="ws-sug-card" data-prompt="Qualify inbound leads, send Stripe deposit links, and push confirmed slots to CRM.">
+            <strong>Lead qualification &amp; deposits</strong>
+            <span>Collect deposits via Stripe before confirming high-value appointments.</span>
+          </button>
+        </div>
+
+        <div class="ws-preview-out" id="ws-preview-out" aria-live="polite">
+          <h3 id="ws-out-title">Receptionist Blueprint Ready</h3>
+          <p id="ws-out-desc"></p>
+          <div class="ws-preview-meta" id="ws-out-meta"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      'use strict';
+
+      var scenes = Array.prototype.slice.call(document.querySelectorAll('.scene'));
+      var dots = Array.prototype.slice.call(document.querySelectorAll('.fc-dot'));
+      var playBtn = document.getElementById('fc-play');
+      var replayBtn = document.getElementById('fc-replay');
+      var cinemaBtn = document.getElementById('btn-cinema-mode');
+      var exitCinemaBtn = document.getElementById('fc-exit-cinema');
+      var typedEl = document.getElementById('s1-typed');
+      var toastEl = document.getElementById('s1-toast');
+
+      var current = 0;
+      var playing = true;
+      var timer = null;
+      var typeTimer = null;
+      var durations = [5400, 4800, 4600, 3600, 5000, 4800, 5600];
+
+      function runScene1Typing() {
+        if (!typedEl) return;
+        clearInterval(typeTimer);
+        var full = 'answer every after-hours call and book google calendar.';
+        var i = 0;
+        typedEl.textContent = '';
+        if (toastEl) toastEl.style.opacity = '0';
+        typeTimer = setInterval(function () {
+          i++;
+          typedEl.textContent = full.slice(0, i);
+          if (i >= full.length) {
+            clearInterval(typeTimer);
+            if (toastEl) {
+              toastEl.style.transition = 'opacity 0.45s ease';
+              toastEl.style.opacity = '1';
+            }
+          }
+        }, 42);
+      }
+
+      function animateScene(idx) {
+        var el = scenes[idx];
+        if (!el) return;
+
+        if (idx === 0) runScene1Typing();
+
+        if (idx === 2) {
+          var pills = el.querySelectorAll('.chore-pill');
+          pills.forEach(function (p, n) {
+            p.classList.remove('is-struck');
+            setTimeout(function () { p.classList.add('is-struck'); }, 350 + n * 240);
+          });
+        }
+
+        if (window.gsap) {
+          var kids = el.children;
+          window.gsap.fromTo(
+            kids,
+            { opacity: 0, y: 18 },
+            { opacity: 1, y: 0, duration: 0.65, stagger: 0.09, ease: 'power3.out', clearProps: 'transform,opacity' }
+          );
+        }
+      }
+
+      function showScene(idx) {
+        clearTimeout(timer);
+        current = (idx + scenes.length) % scenes.length;
+        scenes.forEach(function (s, i) { s.classList.toggle('is-active', i === current); });
+        dots.forEach(function (d, i) { d.classList.toggle('is-cur', i === current); });
+        animateScene(current);
+        if (playing) {
+          timer = setTimeout(function () { showScene(current + 1); }, durations[current] || 4600);
+        }
+      }
+
+      if (playBtn) {
+        playBtn.addEventListener('click', function () {
+          playing = !playing;
+          playBtn.textContent = playing ? 'Pause' : 'Play';
+          if (playing) {
+            timer = setTimeout(function () { showScene(current + 1); }, 2200);
+          } else {
+            clearTimeout(timer);
+          }
+        });
+      }
+
+      if (replayBtn) {
+        replayBtn.addEventListener('click', function () {
+          playing = true;
+          if (playBtn) playBtn.textContent = 'Pause';
+          showScene(0);
+        });
+      }
+
+      dots.forEach(function (d) {
+        d.addEventListener('click', function () {
+          showScene(Number(d.getAttribute('data-jump')) || 0);
+        });
+      });
+
+      function toggleCinema() {
+        document.body.classList.toggle('is-cinema');
+        var on = document.body.classList.contains('is-cinema');
+        if (exitCinemaBtn) exitCinemaBtn.textContent = on ? 'Exit Cinema' : 'Cinema';
+      }
+
+      if (cinemaBtn) cinemaBtn.addEventListener('click', toggleCinema);
+      if (exitCinemaBtn) exitCinemaBtn.addEventListener('click', toggleCinema);
+      document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape' && document.body.classList.contains('is-cinema')) toggleCinema();
+      });
+
+      window.addEventListener('load', function () { showScene(0); });
+
+      // Interactive Editorial Workspace Preview
+      var wsForm = document.getElementById('ws-form');
+      var wsInput = document.getElementById('ws-input');
+      var wsOut = document.getElementById('ws-preview-out');
+      var wsTitle = document.getElementById('ws-out-title');
+      var wsDesc = document.getElementById('ws-out-desc');
+      var wsMeta = document.getElementById('ws-out-meta');
+
+      function renderBlueprint(promptText) {
+        var clean = (promptText || '').trim();
+        if (!clean || !wsOut) return;
+        wsTitle.textContent = 'Live OmniVoice Agent Blueprint';
+        wsDesc.textContent = 'Configured for: "' + clean + '" — provisioned with <500ms voice turn-taking, atomic PostgreSQL + Google Calendar locking, and instant WhatsApp/SMS confirmation.';
+        wsMeta.innerHTML =
+          '<span>Latency: ~420ms P95</span>' +
+          '<span>Voice: Deepgram Nova-2 + Cartesia</span>' +
+          '<span>Lock: PG Advisory + GCal v3</span>' +
+          '<span>Status: Ready to Test</span>';
+        wsOut.classList.add('is-shown');
+        if (window.gsap) {
+          window.gsap.fromTo(wsOut, { opacity: 0, y: 10 }, { opacity: 1, y: 0, duration: 0.35, ease: 'power2.out' });
+        }
+      }
+
+      if (wsForm) {
+        wsForm.addEventListener('submit', function (e) {
+          e.preventDefault();
+          renderBlueprint(wsInput.value);
+        });
+      }
+
+      document.querySelectorAll('.ws-sug-card').forEach(function (card) {
+        card.addEventListener('click', function () {
+          var p = card.getAttribute('data-prompt') || '';
+          if (wsInput) wsInput.value = p;
+          renderBlueprint(p);
+        });
+      });
+    })();
+  </script>
+</body>
+</html>
