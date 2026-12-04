@@ -1,0 +1,17 @@
+{
+  "quick-test-after-edit": {
+    "enabled": false,
+    "PostToolUse": [
+      {
+        "matcher": "edit_file|write_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "./test_quick.sh",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  }
+}

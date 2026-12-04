@@ -42,14 +42,6 @@
       "dest": "/index.html"
     },
     {
-      "src": "/intro",
-      "dest": "/intro.html"
-    },
-    {
-      "src": "/omnivoice-intro",
-      "dest": "/intro.html"
-    },
-    {
       "src": "/widget.js",
       "dest": "/widget.js"
     },

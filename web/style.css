@@ -3695,3 +3695,31 @@ p, .section-sub, .form-label {
   border: 1px solid rgba(245, 158, 11, 0.4);
   box-shadow: 0 2px 10px rgba(245, 158, 11, 0.15);
 }
+
+@media (prefers-reduced-motion: reduce) {
+  .mic-button.active,
+  .wave-bar,
+  .wave-bar.speaking,
+  .preloader-card,
+  .ambient-orb,
+  .shimmer-badge::after,
+  .gradient-text-luxury,
+  .live-ticker-track,
+  .ticker-dot,
+  .voice-orb-core,
+  .voice-orb-ring,
+  .cosmic-navbar::after,
+  .live-beacon,
+  .track-up,
+  .track-down,
+  .device-wave-stream span,
+  .bird-card-1,
+  .bird-card-2,
+  .bird-card-3,
+  .bird-card-4,
+  .bird-card-5,
+  .bird-card-6,
+  .cascading-stream-track {
+    animation: none !important;
+  }
+}
