@@ -282,7 +282,7 @@ def main():
             "release", "create", tag,
             "-R", "learn-with-kkp/omnichannel-ai-receptionist",
             "--title", title,
-            "--notes", f"### {title}\n\n- Multi-channel conversational voice receptionist (WebRTC + PSTN)\n- Sub-500ms Nimbus latency pipeline\n- Two-way Google Calendar integration\n- Cryptographic enterprise license lock protected\n\nLive Demo: https://ai-voice-receptionist.kishor.tech"
+            "--notes", f"### {title}\n\n- Multi-channel conversational voice receptionist (WebRTC + PSTN)\n- Sub-500ms Nimbus latency pipeline\n- Two-way Google Calendar integration\n- Cryptographic enterprise license lock protected\n\nLive Demo: https://omnivoice.chat"
         ])
         print(f"Created release {tag}: {res_r.stdout.strip()}")
 
@@ -298,7 +298,7 @@ def main():
             "release", "create", tag,
             "-R", "KishorKumarParoi/omnichannel-voice-chat-ai-receptionist",
             "--title", title,
-            "--notes", f"### {title}\n\nOfficial {title} for master omnichannel repository.\nLive: https://ai-voice-receptionist.kishor.tech"
+            "--notes", f"### {title}\n\nOfficial {title} for master omnichannel repository.\nLive: https://omnivoice.chat"
         ], cwd=SRC_DIR)
 
     # Make learn-with-kkp/omnichannel-ai-receptionist PUBLIC

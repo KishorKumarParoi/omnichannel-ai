@@ -18,7 +18,7 @@
     "number": "+19472046027",
     "createdAt": "2026-11-08T09:14:12.004Z",
     "updatedAt": "2026-11-08T09:24:34.986Z",
-    "serverUrl": "https://ai-voice-receptionist.kishor.tech/webhook/vapi-tools",
+    "serverUrl": "https://omnivoice.chat/webhook/vapi-tools",
     "provider": "vapi",
     "squadId": "816b5fbf-8eb1-4e26-805b-3cc6caade9ce",
     "status": "active",

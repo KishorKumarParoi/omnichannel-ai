@@ -76,7 +76,7 @@
       ]
     }
   },
-  "serverUrl": "https://ai-voice-receptionist.kishor.tech/webhook/vapi-tools",
+  "serverUrl": "https://omnivoice.chat/webhook/vapi-tools",
   "analysisPlan": {
     "summaryPlan": {
       "enabled": false
@@ -97,7 +97,7 @@
     ]
   },
   "server": {
-    "url": "https://ai-voice-receptionist.kishor.tech/webhook/vapi-tools",
+    "url": "https://omnivoice.chat/webhook/vapi-tools",
     "timeoutSeconds": 20
   },
   "latestVersion": "v2",

@@ -29,7 +29,7 @@ KISHOR_ID = os.getenv("VAPI_KISHOR_ASSISTANT_ID", "e7dfddf5-3618-4d2f-8e1f-0babb
 TASNIM_ID = os.getenv("VAPI_TASNIM_ASSISTANT_ID", "b7dc9948-8bf7-4eef-b1e3-bffaa2d9ac0d").strip()
 RAIYAN_ID = os.getenv("VAPI_RAIYAN_ASSISTANT_ID", "2733cdb5-6cfa-4c4e-bd85-bf2b6ccdfbab").strip()
 
-SERVER_URL = "https://ai-voice-receptionist.kishor.tech/webhook/vapi-tools"
+SERVER_URL = "https://omnivoice.chat/webhook/vapi-tools"
 
 RILEY_PROMPT = """# Identity & Executive Leadership Persona
 You are Riley, Owner & Managing Partner of Luxe Salon & Spa on Newbury Street in Boston's historic Back Bay.

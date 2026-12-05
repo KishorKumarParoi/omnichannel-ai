@@ -4,7 +4,7 @@
 
 ---
 
-[![Production Status](https://img.shields.io/badge/Production-Live-success?style=for-the-badge&logo=vercel)](https://ai-voice-receptionist.kishor.tech/)
+[![Production Status](https://img.shields.io/badge/Production-Live-success?style=for-the-badge&logo=vercel)](https://omnivoice.chat/)
 [![Test Suite](https://img.shields.io/badge/Tests-78%2F78%20Passed%20(100%25)-brightgreen?style=for-the-badge&logo=pytest)](https://github.com/KishorKumarParoi/omnichannel-voice-chat-ai-receptionist)
 [![Database](https://img.shields.io/badge/Database-Neon%20PostgreSQL-336791?style=for-the-badge&logo=postgresql)](https://neon.tech/)
 [![Voice Engine](https://img.shields.io/badge/Voice-Vapi%20%7C%20Cartesia%20Sonic--3.5-7952b3?style=for-the-badge)](https://vapi.ai/)
@@ -15,14 +15,14 @@
 
 ## 🌐 Live Touchpoints & Interactive Demos
 
-> 🚀 **Live Demo URL**: [https://ai-voice-receptionist.kishor.tech](https://ai-voice-receptionist.kishor.tech/)  
+> 🚀 **Live Demo URL**: [https://omnivoice.chat](https://omnivoice.chat/)  
 > ⚡ **Vercel Edge Mirror**: [https://ai-voice-receptionist-chi.vercel.app](https://ai-voice-receptionist-chi.vercel.app/)
 
 | Channel | Access / Endpoint | Experience |
 | :--- | :--- | :--- |
-| **Production Web App** | [ai-voice-receptionist.kishor.tech](https://ai-voice-receptionist.kishor.tech/) | Full multi-tenant dashboard, appointment manager & voice studio |
+| **Production Web App** | [omnivoice.chat](https://omnivoice.chat/) | Full multi-tenant dashboard, appointment manager & voice studio |
 | **Vercel Edge Mirror** | [ai-voice-receptionist-chi.vercel.app](https://ai-voice-receptionist-chi.vercel.app/) | High-availability global CDN edge deployment |
-| **In-Browser WebRTC Studio** | [/vapi-call](https://ai-voice-receptionist.kishor.tech/vapi-call) | Direct real-time browser calling powered by `@vapi-ai/web` & Cartesia Sonic-3.5 |
+| **In-Browser WebRTC Studio** | [/vapi-call](https://omnivoice.chat/vapi-call) | Direct real-time browser calling powered by `@vapi-ai/web` & Cartesia Sonic-3.5 |
 | **PSTN Telephony Line** | `+1 (667) 307-0119` | Dedicated Vapi SIP/PSTN line with sub-500ms turnaround |
 | **Outbound Voice Callback** | Web Studio $\rightarrow$ *Call Me* | Triggers Sofia to dial client phone directly via Twilio / Vapi REST API |
 

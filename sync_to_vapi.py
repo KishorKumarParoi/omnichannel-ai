@@ -96,9 +96,9 @@ def sync_assistant(name: str, config_file: Path, prompt_file: Path, assistant_id
         "transcriber": payload.get("transcriber"),
         "stopSpeakingPlan": STOP_SPEAKING_PLAN,
         "backgroundDenoisingEnabled": True,
-        "serverUrl": "https://ai-voice-receptionist.kishor.tech/webhook/vapi-tools",
+        "serverUrl": "https://omnivoice.chat/webhook/vapi-tools",
         "server": {
-            "url": "https://ai-voice-receptionist.kishor.tech/webhook/vapi-tools",
+            "url": "https://omnivoice.chat/webhook/vapi-tools",
             "timeoutSeconds": 20
         }
     }

@@ -5,7 +5,7 @@ from dotenv import load_dotenv
 
 load_dotenv("/Users/kishorkumarparoi/Desktop/Maven - The AI Engineering Bootcamp /Resources/AIE5-main/salon-voice-ai-receptionist/.env")
 VAPI_KEY = os.getenv("VAPI_PRIVATE_API_KEY")
-SERVER_URL = "https://ai-voice-receptionist.kishor.tech/webhook/vapi-tools"
+SERVER_URL = "https://omnivoice.chat/webhook/vapi-tools"
 
 HEADERS = {
     "Authorization": f"Bearer {VAPI_KEY}",

@@ -35,7 +35,7 @@ ENV_PATH = BASE_DIR / ".env"
 BACKUP_DIR = BASE_DIR / "vapi" / "backup"
 load_dotenv(ENV_PATH)
 
-DEFAULT_SERVER_URL = "https://ai-voice-receptionist.kishor.tech/webhook/vapi-tools"
+DEFAULT_SERVER_URL = "https://omnivoice.chat/webhook/vapi-tools"
 
 def parse_args():
     parser = argparse.ArgumentParser(description="One-Shot Vapi Account Migration")

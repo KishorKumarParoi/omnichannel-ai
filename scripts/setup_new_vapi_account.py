@@ -22,7 +22,7 @@ SOPHIA_ID = os.getenv("VAPI_SOPHIA_ASSISTANT_ID", "").strip()
 MARCUS_ID = os.getenv("VAPI_MARCUS_ASSISTANT_ID", "").strip()
 SQUAD_ID = os.getenv("VAPI_SQUAD_ID", "").strip()
 PHONE_NUMBER_ID = os.getenv("VAPI_PHONE_NUMBER_ID", "").strip()
-SERVER_URL = "https://ai-voice-receptionist.kishor.tech/webhook/vapi-tools"
+SERVER_URL = "https://omnivoice.chat/webhook/vapi-tools"
 
 if not API_KEY:
     print("❌ VAPI_PRIVATE_API_KEY missing in .env")

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Sync local .env configuration directly into Vercel Project Environment Variables.
-Ensures production deployment on ai-voice-receptionist.kishor.tech has all live API keys.
+Ensures production deployment on omnivoice.chat has all live API keys.
 """
 
 import os

@@ -64,7 +64,7 @@
     }
   },
   "silenceTimeoutSeconds": 30,
-  "serverUrl": "https://ai-voice-receptionist.kishor.tech/webhook/vapi-tools",
+  "serverUrl": "https://omnivoice.chat/webhook/vapi-tools",
   "maxDurationSeconds": 600,
   "metadata": {},
   "backchannelingEnabled": true,
@@ -82,7 +82,7 @@
     "b56b2f1c-e9c2-4469-93df-016c2da6f78c"
   ],
   "server": {
-    "url": "https://ai-voice-receptionist.kishor.tech/webhook/vapi-tools",
+    "url": "https://omnivoice.chat/webhook/vapi-tools",
     "timeoutSeconds": 20
   },
   "compliancePlan": {

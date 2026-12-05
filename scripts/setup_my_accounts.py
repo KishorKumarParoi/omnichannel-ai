@@ -183,7 +183,7 @@ def main():
             subprocess.run([sys.executable, str(Path(__file__).parent / "sync_env_to_vercel.py")])
             print("📦 Triggering Vercel deployment...")
             subprocess.run(["vercel", "--prod", "--yes"])
-            print("\n🎉 Deployment complete! Visit https://ai-voice-receptionist.kishor.tech")
+            print("\n🎉 Deployment complete! Visit https://omnivoice.chat")
     else:
         print("\nNo changes made.")
 
