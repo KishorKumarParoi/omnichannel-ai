@@ -1,8 +1,8 @@
 import { ClerkUserProfile } from '../types/workspace';
 
-const DEFAULT_CLERK_PUB_KEY = 'pk_live_Y2xlcmsua2lzaG9yLnRlY2gk';
+const DEFAULT_CLERK_PUB_KEY = 'pk_live_Y2xlcmsub21uaXZvaWNlLmNoYXQk';
 const CLERK_BROWSER_JS_URL =
-  'https://clerk.kishor.tech/npm/@clerk/clerk-js@5/dist/clerk.browser.js';
+  'https://clerk.omnivoice.chat/npm/@clerk/clerk-js@5/dist/clerk.browser.js';
 
 export interface ClerkGlobal {
   loaded?: boolean;
