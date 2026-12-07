@@ -132,6 +132,75 @@ Visit `http://localhost:8000` to open the web portal, or `http://localhost:8000/
 
 ## 🧪 Testing & Quality Assurance
 
+### Opt-in TypeSafe Jev account assistant
+
+`POST /api/auth/account-assistant` provides read-only OmniVoice product guidance.
+It uses the tenant assigned to a native OmniVoice sign-in session for its call budget.
+The request accepts one `question` of up to 600 characters. The assistant has no tools,
+record retrieval, or account mutation access. Use the appropriate account screen
+for actions subject to backend permission checks.
+
+| Environment variable | Behavior |
+| --- | --- |
+| `OMNIVOICE_JEV_MODE` | Unset or `off` returns 404. `low` uses local guidance and may use Jev for complex requests. `high` can also use a capable OpenAI model when Jev classifies a request as complex or gives an uncertain answer. |
+| `TYPESAFE_API_KEY` | Server-side TypeSafe key. With no key, both modes give local guidance. |
+| `OPENAI_API_KEY` | Existing server-side OpenAI key. It enables workflow generation in high mode only. |
+| `OMNIVOICE_JEV_HIGH_MODEL` | Defaults to `gpt-4.1-2025-04-14`. Also accepts `gpt-4o-2024-08-06`. |
+| `OMNIVOICE_JEV_DAILY_CALLS` / `OMNIVOICE_JEV_TENANT_DAILY_CALLS` | Jev calls per UTC day per process, default and maximum 100 total and 20 per tenant. |
+| `OMNIVOICE_JEV_HIGH_DAILY_CALLS` / `OMNIVOICE_JEV_HIGH_TENANT_DAILY_CALLS` | Capable-model calls per UTC day per process, default and maximum 25 total and 5 per tenant. |
+
+Daily call limits can be lowered to zero. Failed attempts consume quota, and the process
+allows eight simultaneous provider calls. Each request can make one Jev call with a
+two-second deadline and one high-mode call with a four-second deadline. Both have zero
+retries. Jev receives one Choice question and up to four fixed product-area labels plus
+fixed workflow signals. OpenAI gets curated product guidance for those labels and a
+180-token completion limit. Raw questions, transcripts, account identifiers, and
+credentials are excluded from model input. Provider failures and exhausted budgets
+return local guidance. These controls cap usage per process. Restarting a process
+resets its budget. Use a single worker for a trial and verify provider-side spend
+controls before running across workers or replicas.
+
+The Jev request uses TypeSafe's official [System One API](https://docs.typesafe.ai/introduction/quickstart#call-it-the-api)
+and the [Choice answer contract](https://docs.typesafe.ai/primitives/choice#response-structure).
+
+Run the synthetic evaluator without credentials or network:
+
+```bash
+PYTHONPATH=. .venv/bin/python tests/evaluate_account_assistant.py
+.venv/bin/python -m pytest tests/test_account_assistant.py -v
+```
+
+The evaluator reports route accuracy, Jev attempts, and the percentage of all fixture
+questions that attempt capable-model escalation. The 100 questions are in
+`tests/fixtures/jev_account_questions.csv`. Stubbed runs measure routing policy and
+fallback behavior. Live model quality, latency, and spend require a separate trial.
+
+For a later live trial, use an isolated local backend and synthetic workspace. Keep
+provider keys in the server process environment. Start with low mode and small limits:
+
+```bash
+export OMNIVOICE_JEV_MODE=low
+export OMNIVOICE_JEV_DAILY_CALLS=3 OMNIVOICE_JEV_TENANT_DAILY_CALLS=3
+SALON_DB_PATH=/tmp/test_jev_account_trial.db .venv/bin/python -m uvicorn backend.app:app --host 127.0.0.1 --port 8000
+```
+
+In another shell, sign in to the synthetic account through `POST /api/auth/login`.
+Set `OMNIVOICE_TRIAL_TOKEN` to the returned token in that shell.
+
+```bash
+curl -fsS http://127.0.0.1:8000/api/auth/account-assistant \
+  -H "Authorization: Bearer ${OMNIVOICE_TRIAL_TOKEN:?Sign in first}" \
+  -H "Content-Type: application/json" \
+  --data '{"question":"How can I compare call logs with appointments to see where booking follow-through drops off?"}'
+```
+
+Repeat with a routine fixture question and an authorization-boundary question and confirm
+that both provider flags are false. Restart with `OMNIVOICE_JEV_MODE=high`,
+`OMNIVOICE_JEV_HIGH_DAILY_CALLS=1`, and `OMNIVOICE_JEV_HIGH_TENANT_DAILY_CALLS=1`.
+Sign in again and compare the same complex question. Check the route against the fixture,
+inspect the advisory reply, and record provider usage, latency, and any misses. Unset
+`OMNIVOICE_JEV_MODE` and restart to turn the endpoint off.
+
 The codebase includes comprehensive test suites covering multi-tenancy, mid-call tool execution, PostgreSQL connection pooling, and calendar synchronizations.
 
 ```bash

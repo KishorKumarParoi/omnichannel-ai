@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="title">
+  <title id="title">AISOLN Aperture A symbol</title>
+  <g id="symbol">
+    <!-- Primary Architectural A-Monolith (exact 60° outer slopes, flat architectural crown, carved diagonal portal) -->
+    <path fill="#06283D" d="M 108 32 H 148 L 228 224 H 180 L 160 174 H 100 L 118 136 H 145 L 128 92 L 76 224 H 28 Z"/>
+    <!-- Signature Signal Mint AI Node perched in the upper-right negative space (r=22, bold at 16px) -->
+    <circle cx="204" cy="60" r="22" fill="#09DD98"/>
+  </g>
+</svg>

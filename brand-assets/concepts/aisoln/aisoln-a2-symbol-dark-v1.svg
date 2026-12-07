@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="title">
+  <title id="title">AISOLN Keystone Interlock dark symbol</title>
+  <g id="symbol">
+    <path fill="#FFFFFF" d="M 32 184 L 128 32 H 176 L 80 184 Z"/>
+    <path fill="#FFFFFF" d="M 124 148 L 168 80 L 224 168 L 192 224 H 80 L 106 184 H 168 L 146 148 Z"/>
+    <path fill="#09DD98" d="M 184 32 H 224 V 72 L 184 112 V 32 Z"/>
+  </g>
+</svg>

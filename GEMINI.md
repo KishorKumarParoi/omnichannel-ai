@@ -9,3 +9,4 @@ Gemini-specific working notes for `salon-voice-ai-receptionist`:
   - Use `implementer` for scoped code changes within `backend/`, `core/`, `integrations/`, or `tests/`.
   - Use `motion-designer` for UI/animation polish in `web/` and `public/`.
   - Always finish with `verifier` (`@verifier [done]`) before accepting any change.
+- **Cross-agent handoff:** Read `PROGRESS.md` at session start and update it before stopping (shared across Codex, Claude Code via `CLAUDE.md`, and Antigravity).

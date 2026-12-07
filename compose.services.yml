@@ -1,0 +1,98 @@
+services:
+  backend:
+    build:
+      context: .
+      target: api
+    environment:
+      OMNI_REQUIRE_INGRESS: "1"
+      OMNI_INGRESS_KEY: ${OMNI_INGRESS_KEY:?provide an internal ingress key}
+      SALON_DB_PATH: /data/bookings.db
+      SALON_EXCEL_PATH: /data/appointments.xlsx
+      DATABASE_URL:
+      META_TENANT_CREDENTIALS_JSON:
+      OMNI_TRUSTED_LINK_HOSTS:
+      VAPI_PRIVATE_API_KEY:
+      VAPI_ASSISTANT_ID:
+      OMNI_VAPI_REPORT_STORAGE_KEY:
+      OMNI_VAPI_REPORT_TENANTS:
+      OMNI_VAPI_REPORT_SINGLE_TENANT:
+      OMNI_CLERK_ISSUER:
+      OMNI_CLERK_JWT_PUBLIC_KEY:
+      OMNI_CLERK_AUTHORIZED_PARTIES:
+      OMNI_CLERK_ORG_TENANTS:
+      OMNI_COUPON_QUOTE_RULES:
+      CRON_SECRET:
+      SALON_ADMIN_KEY:
+      META_APP_ID:
+      META_APP_SECRET:
+      META_OPERATOR_KEY:
+      META_OAUTH_REDIRECT_URI:
+      TIKTOK_ACCESS_TOKEN:
+      TWITTER_USER_ACCESS_TOKEN:
+      TELNYX_API_KEY:
+      TELNYX_PHONE_NUMBER:
+      TWILIO_ACCOUNT_SID:
+      TWILIO_AUTH_TOKEN:
+      TWILIO_PHONE_NUMBER:
+      TWILIO_WHATSAPP_NUMBER:
+      ANALYTICS_SERVICE_URL: http://analytics-service:8083
+      BILLING_SERVICE_URL: http://billing-service:8084
+    volumes:
+      - bookings:/data
+  voice-ingress:
+    build: services/voice-ingress
+    environment:
+      BACKEND_URL: http://backend:8000
+      OMNI_INGRESS_KEY: ${OMNI_INGRESS_KEY:?provide an internal ingress key}
+      VAPI_WEBHOOK_SECRET:
+    depends_on: [backend]
+  meta-ingress:
+    build: services/meta-ingress
+    environment:
+      BACKEND_URL: http://backend:8000
+      OMNI_INGRESS_KEY: ${OMNI_INGRESS_KEY:?provide an internal ingress key}
+      META_APP_SECRET:
+      META_VERIFY_TOKEN:
+      THREADS_APP_SECRET:
+      THREADS_VERIFY_TOKEN:
+      TWILIO_AUTH_TOKEN:
+      PUBLIC_WEBHOOK_ORIGIN:
+      TELNYX_PUBLIC_KEY:
+    depends_on: [backend]
+  social-gateway:
+    build: services/social-gateway
+    environment:
+      BACKEND_URL: http://backend:8000
+      VOICE_INGRESS_URL: http://voice-ingress:8081
+      META_INGRESS_URL: http://meta-ingress:8082
+      OMNI_INGRESS_KEY: ${OMNI_INGRESS_KEY:?provide an internal ingress key}
+      TWITTER_API_SECRET:
+      TWITTER_OAUTH2_CLIENT_SECRET:
+      TIKTOK_VERIFY_TOKEN:
+      TIKTOK_CLIENT_SECRET:
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on: [voice-ingress, meta-ingress]
+  analytics-service:
+    build: services/analytics-service
+    environment:
+      OMNI_REQUIRE_INGRESS: "1"
+      OMNI_INGRESS_KEY: ${OMNI_INGRESS_KEY:?provide an internal ingress key}
+      CLICKHOUSE_URL:
+      CLICKHOUSE_DATABASE: omnivoice
+      CLICKHOUSE_TABLE: analytics_events
+      CLICKHOUSE_USER: default
+      CLICKHOUSE_PASSWORD:
+    ports:
+      - "127.0.0.1:8083:8083"
+  billing-service:
+    build: services/billing-service
+    environment:
+      OMNI_REQUIRE_INGRESS: "1"
+      OMNI_INGRESS_KEY: ${OMNI_INGRESS_KEY:?provide an internal ingress key}
+      PAYMENT_LINK_BASE_URL: https://pay.omnivoice.chat/inv
+    ports:
+      - "127.0.0.1:8084:8084"
+
+volumes:
+  bookings:

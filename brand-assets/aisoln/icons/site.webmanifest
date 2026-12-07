@@ -1,0 +1,19 @@
+{
+  "name": "AISOLN — AI-Native Software Studio & Engineering Partner",
+  "short_name": "AISOLN",
+  "theme_color": "#06283D",
+  "background_color": "#F4F9FD",
+  "display": "standalone",
+  "icons": [
+    {
+      "src": "/icon-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/icon-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

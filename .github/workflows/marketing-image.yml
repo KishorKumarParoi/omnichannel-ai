@@ -1,0 +1,86 @@
+name: Public site image checks
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/marketing-image.yml'
+      - 'company-landing-page/Dockerfile'
+      - 'company-landing-page/index.html'
+      - 'company-landing-page/package.json'
+      - 'company-landing-page/package-lock.json'
+      - 'company-landing-page/public/**'
+      - 'company-landing-page/src/**'
+      - 'company-landing-page/tsconfig.json'
+      - 'company-landing-page/vite.config.ts'
+      - 'workspace-ui/Dockerfile'
+      - 'workspace-ui/index.html'
+      - 'workspace-ui/workspace.html'
+      - 'workspace-ui/privacy.html'
+      - 'workspace-ui/terms.html'
+      - 'workspace-ui/package.json'
+      - 'workspace-ui/package-lock.json'
+      - 'workspace-ui/public/**'
+      - 'workspace-ui/src/**'
+      - 'workspace-ui/tsconfig.json'
+      - 'workspace-ui/vite.config.ts'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: public-site-images-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        site:
+          - directory: company-landing-page
+            marker: AISOLN
+          - directory: workspace-ui
+            marker: OmniVoice
+    env:
+      SITE_DIRECTORY: ${{ matrix.site.directory }}
+      SITE_MARKER: ${{ matrix.site.marker }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Build and smoke-test the isolated static image
+        shell: bash
+        run: |
+          context_dir="$(mktemp -d)"
+          container_name="omni-${SITE_DIRECTORY}-${GITHUB_RUN_ID}"
+          cleanup() {
+            docker rm -f "$container_name" >/dev/null 2>&1 || true
+            rm -rf "$context_dir"
+          }
+          trap cleanup EXIT
+
+          (cd "$SITE_DIRECTORY" && tar --exclude='*/.env*' --exclude='*/credentials' \
+            -cf - Dockerfile package.json package-lock.json ./*.html tsconfig.json vite.config.ts src public) \
+            | tar -C "$context_dir" -xf -
+          docker build --pull --tag "omni-$SITE_DIRECTORY:ci" "$context_dir"
+          docker run --detach --rm --name "$container_name" \
+            --publish 127.0.0.1:18080:8080 "omni-$SITE_DIRECTORY:ci"
+
+          site_url=http://127.0.0.1:18080
+          curl --silent --show-error --fail --retry 10 --retry-all-errors --retry-delay 1 "$site_url/healthz" > "$context_dir/health"
+          grep -qx 'ok' "$context_dir/health"
+          curl --silent --show-error --fail "$site_url/" > "$context_dir/home.html"
+          grep -Fq "$SITE_MARKER" "$context_dir/home.html"
+          if [ "$SITE_DIRECTORY" = 'company-landing-page' ]; then
+            contact_status="$(curl --silent --show-error \
+              --output "$context_dir/contact.json" --write-out '%{http_code}' \
+              --request POST "$site_url/api/contact")"
+            test "$contact_status" = '503'
+            jq --exit-status '.ok == false and (.error | contains("hello@aisoln.biz"))' "$context_dir/contact.json"
+          else
+            api_status="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' "$site_url/api/health")"
+            test "$api_status" = '404'
+          fi

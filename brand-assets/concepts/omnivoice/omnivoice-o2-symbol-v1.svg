@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="title">
+  <title id="title">OmniVoice Signal OV symbol</title>
+  <g id="symbol">
+    <!-- Geometric O ring (evenodd true hole) -->
+    <path fill="#0062FF" fill-rule="evenodd" d="M 76 62 A 66 66 0 1 1 76 194 A 66 66 0 1 1 76 62 Z M 76 94 A 34 34 0 1 0 76 162 A 34 34 0 1 0 76 94 Z"/>
+    <!-- V descending incoming stroke -->
+    <path fill="#0062FF" d="M 134 66 H 168 L 194 148 L 178 192 H 164 Z"/>
+    <!-- V ascending instant AI response stroke (Signal Mint) -->
+    <path fill="#09DD98" d="M 178 192 L 218 66 H 248 L 204 192 Z"/>
+  </g>
+</svg>

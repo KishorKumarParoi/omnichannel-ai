@@ -1,12 +1,8 @@
-# Global repository code owners
 * @KishorKumarParoi
-
-# Critical Core Orchestration & Security Engine
+/backend/ @KishorKumarParoi
 /core/ @KishorKumarParoi
-/core/engine/ @KishorKumarParoi
-/backend/routers/voice.py @KishorKumarParoi
-/backend/database.py @KishorKumarParoi
-
-# Cloud Storage & Failover Infrastructure
-/core/cloud_storage.py @KishorKumarParoi
-
+/integrations/ @KishorKumarParoi
+/services/ @KishorKumarParoi
+/workspace-ui/ @KishorKumarParoi
+/company-landing-page/ @KishorKumarParoi
+/.github/ @KishorKumarParoi

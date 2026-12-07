@@ -23,7 +23,9 @@ from backend.database import (
 from backend.reminder_service import run_reminder_cycle
 
 @pytest.fixture(autouse=True)
-def setup_teardown():
+def setup_teardown(monkeypatch):
+    monkeypatch.setenv("SALON_DB_PATH", "test_reminders.db")
+    monkeypatch.setenv("SALON_EXCEL_PATH", "test_appointments.xlsx")
     init_db()
     yield
     for f in ["test_reminders.db", "test_appointments.xlsx"]:

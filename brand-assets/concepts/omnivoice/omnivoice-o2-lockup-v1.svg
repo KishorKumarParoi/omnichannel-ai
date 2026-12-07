@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1056 256" width="1056" height="256" role="img" aria-labelledby="title">
+  <title id="title">OmniVoice Signal OV lockup</title>
+  <g transform="translate(16, 20) scale(0.84)">
+  <g id="symbol">
+    <!-- Geometric O ring (evenodd true hole) -->
+    <path fill="#0062FF" fill-rule="evenodd" d="M 76 62 A 66 66 0 1 1 76 194 A 66 66 0 1 1 76 62 Z M 76 94 A 34 34 0 1 0 76 162 A 34 34 0 1 0 76 94 Z"/>
+    <!-- V descending incoming stroke -->
+    <path fill="#0062FF" d="M 134 66 H 168 L 194 148 L 178 192 H 164 Z"/>
+    <!-- V ascending instant AI response stroke (Signal Mint) -->
+    <path fill="#09DD98" d="M 178 192 L 218 66 H 248 L 204 192 Z"/>
+  </g>
+  </g>
+  <g id="wordmark">
+    <path fill="#06283D" fill-rule="evenodd" d="M 318 71.5 A 54 58.5 0 1 1 318 188.5 A 54 58.5 0 1 1 318 71.5 Z M 318 88.5 A 35.5 41.5 0 1 0 318 171.5 A 35.5 41.5 0 1 0 318 88.5 Z"/>
+    <path fill="#06283D" d="M 388 108 H 404.5 V 118 C 410 110 418.5 106 429 106 C 441 106 449 111.5 452.5 120 C 458 110.5 467 106 478.5 106 C 495.5 106 504 117.5 504 137.5 V 186 H 487 V 139.5 C 487 127.5 481 121.5 472.5 121.5 C 463 121.5 454.5 128 454.5 140.5 V 186 H 437.5 V 139.5 C 437.5 127.5 431 121.5 422.5 121.5 C 413.5 121.5 405 128 405 140.5 V 186 H 388 Z"/>
+    <path fill="#06283D" d="M 520 108 H 536.5 V 118 C 542.5 109.5 551.5 106 562.5 106 C 578.5 106 588 117.5 588 137.5 V 186 H 571 V 139.5 C 571 127.5 564.5 121.5 555.5 121.5 C 546 121.5 537 128 537 140.5 V 186 H 520 Z"/>
+    <rect x="604" y="108" width="17" height="78" fill="#06283D"/>
+    <circle cx="612.5" cy="84" r="10.2" fill="#06283D"/>
+    <path fill="#0062FF" d="M 635 74 H 655.5 L 680 164 L 704.5 74 H 725 L 689.5 186 H 670.5 Z"/>
+    <path fill="#0062FF" fill-rule="evenodd" d="M 769 106 A 40 41 0 1 1 769 188 A 40 41 0 1 1 769 106 Z M 769 121.5 A 23 25.5 0 1 0 769 172.5 A 23 25.5 0 1 0 769 121.5 Z"/>
+    <rect x="824" y="108" width="17" height="78" fill="#0062FF"/>
+    <circle cx="832.5" cy="84" r="10.2" fill="#0062FF"/>
+    <path fill="#0062FF" d="M 926.1 174.1 A 40.5 40.5 0 1 1 926.1 119.9 L 913.5 131.3 A 23.5 23.5 0 1 0 913.5 162.7 Z"/>
+    <path fill="#0062FF" fill-rule="evenodd" d="M 1019.4 154 A 40.5 40.5 0 1 0 1012.3 170.8 L 998.5 160.8 A 23.5 23.5 0 0 1 957.1 154 Z M 957.1 140 A 23.5 23.5 0 1 1 1001.9 140 Z"/>
+  </g>
+</svg>

@@ -30,20 +30,18 @@ def setup_teardown():
     if os.path.exists("test_vapi_services.db"):
         os.remove("test_vapi_services.db")
 
-def test_vapi_credentials_loaded():
-    """Verify private and public Vapi credentials are configured."""
-    assert PRIVATE_KEY, "VAPI_PRIVATE_API_KEY or VAPI_API_KEY must be configured in .env"
-    assert PUBLIC_KEY, "VAPI_PUBLIC_API_KEY must be configured in .env"
-    assert ASSISTANT_ID, "VAPI_ASSISTANT_ID must be configured in .env"
-
-def test_vapi_web_sdk_config_endpoint():
+def test_vapi_web_sdk_config_endpoint(monkeypatch):
     """Verify GET /api/voice/vapi-config delivers public config for Web SDK."""
+    monkeypatch.setenv("VAPI_PUBLIC_API_KEY", "offline-public-key")
+    monkeypatch.setenv("VAPI_PRIVATE_API_KEY", "offline-private-key")
+    monkeypatch.setenv("VAPI_ASSISTANT_ID", "offline-assistant")
     resp = client.get("/api/voice/vapi-config")
     assert resp.status_code == 200
     data = resp.json()
     assert data["status"] == "success"
-    assert data["publicKey"] == PUBLIC_KEY
-    assert data["assistantId"] == ASSISTANT_ID
+    assert data["publicKey"] == "offline-public-key"
+    assert "offline-private-key" not in resp.text
+    assert data["assistantId"] == "offline-assistant"
     assert "squadId" in data
     assert data["sdkLoaded"] is True
 

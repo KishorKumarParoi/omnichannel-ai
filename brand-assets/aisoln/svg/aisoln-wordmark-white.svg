@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 607 256" width="607" height="256" role="img" aria-labelledby="title">
+  <title id="title">AISOLN wordmark (white)</title>
+  <g id="wordmark">
+    <path fill="#FFFFFF" fill-rule="evenodd" d="M 61 74 L 81 74 L 118 186 L 97 186 L 87.5 162 L 54.5 162 L 45 186 L 24 186 Z M 71 99 L 60 145 L 82 145 Z"/>
+    <rect x="140" y="74" width="19" height="112" fill="#FFFFFF"/>
+    <path fill="#FFFFFF" d="M 254 102 L 234.5 102 C 233.5 91.5 227 86.5 217.5 86.5 C 208 86.5 201.5 91.5 201.5 99 C 201.5 107 209 110.5 223.5 114.5 C 244 120.5 259 128 259 152 C 259 174.5 242.5 188.5 220 188.5 C 195.5 188.5 181 174.5 181 152.5 L 200.5 152.5 C 201.5 165.5 209 172.5 220.5 172.5 C 232 172.5 239 166 239 154 C 239 142.5 231.5 138.5 216.5 134 C 197 128 183 120 183 100.5 C 183 81.5 197.5 71.5 218.5 71.5 C 239.5 71.5 253 83.5 254 102 Z"/>
+    <path fill="#FFFFFF" fill-rule="evenodd" d="M 336 71.5 A 57 58.5 0 1 1 336 188.5 A 57 58.5 0 1 1 336 71.5 Z M 336 89 A 37.5 41 0 1 0 336 171 A 37.5 41 0 1 0 336 89 Z"/>
+    <path fill="#FFFFFF" d="M 415 74 H 434 V 169 H 483 V 186 H 415 Z"/>
+    <path fill="#FFFFFF" d="M 495 74 H 516 L 564 153 V 74 H 583 V 186 H 562 L 514 107 V 186 H 495 Z"/>
+  </g>
+</svg>

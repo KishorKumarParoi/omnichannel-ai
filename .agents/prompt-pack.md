@@ -110,3 +110,38 @@ Summarize this run for someone who saw none of it: what changed (files + one-lin
 and how, what was rejected and why, what is still unverified, and the one thing I should check first.
 Max 15 lines. No adjectives.
 ```
+
+---
+
+## 10. Autoresearch — System Prompt Optimizer (20 examples)
+```text
+Editable file: target.py (holds my system prompt). Locked grader: eval.py (runs 20 real input examples and scores exact format, required fields, and zero fluff).
+Run 15 rounds. After every miss, read the exact failing output before writing your next edit.
+Keep a change only if the score rises by at least 3 points and total prompt length stays under 400 words. Revert every drop and print results.tsv when done.
+```
+
+---
+
+## 11. Autoresearch — UI, Overflow & Load Speed (12 rounds)
+```text
+Editable file: target.py (or index.html and styles.css). Locked grader: eval.py (captures mobile and desktop screenshots, checks zero console errors, zero horizontal overflow, and page speed score).
+Inspect the rendered screenshots after every edit before planning the next tweak.
+Run 12 rounds to improve clarity, spacing, and load speed. Undo any change that breaks mobile layout or slows the page.
+```
+
+---
+
+## 12. Autoresearch — Script / Latency Speedup (20 rounds)
+```text
+Editable file: target.py (my slow script or workflow). Locked grader: eval.py (verifies 100% exact outputs on every test case and measures total run time).
+Run 20 rounds to make target.py faster while keeping every test green.
+Discard any complex rewrite that improves speed by less than 2%. Stop after 5 misses in a row and print the winning diff.
+```
+
+---
+
+## 13. Autoresearch — Cold Email / Post Hook (10 buyer profiles)
+```text
+Editable file: target.py (my cold email or post hook template). Locked grader: eval.py (scores clarity, concrete proof, length under 90 words, zero spam phrases, and readability across 10 buyer profiles).
+Run 15 rounds testing one sharper angle per round. Keep only versions that raise the locked score without sounding robotic. Show the top 3 winners side by side.
+```

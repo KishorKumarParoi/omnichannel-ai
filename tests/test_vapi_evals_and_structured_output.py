@@ -3,7 +3,9 @@ import json
 from unittest.mock import patch
 from fastapi.testclient import TestClient
 from backend.app import app
-from backend.database import init_db, save_call_log, get_call_log, list_call_logs, get_call_analytics
+from backend.routers.customer_care import require_care_tenant
+from backend.database import init_db
+from backend.call_report_store import save_verified_call_report
 from core.tools_catalog import CATEGORIZED_TOOLS_CATALOG, ToolDefinition
 
 client = TestClient(app)
@@ -12,6 +14,15 @@ client = TestClient(app)
 def setup_database():
     """Ensure database schema is initialized before every test."""
     init_db()
+
+@pytest.fixture
+def owner_access(monkeypatch):
+    monkeypatch.setitem(app.dependency_overrides, require_care_tenant, lambda: "salon")
+    monkeypatch.setenv("VAPI_WEBHOOK_SECRET", "test-vapi-report-key")
+    monkeypatch.setenv("OMNI_VAPI_REPORT_SINGLE_TENANT", "salon")
+    monkeypatch.setenv("OMNI_VAPI_REPORT_STORAGE_KEY", "synthetic-storage-key-for-test-only")
+    return {"X-Vapi-Secret": "test-vapi-report-key"}
+
 
 def test_tools_catalog_categorization():
     """Validates that all conversational tools are cleanly categorized with strict schemas."""
@@ -66,7 +77,7 @@ def test_vapi_structured_output_schema():
     assert len(sample_structured_data["action_items"]) == 2
     assert sample_structured_data["caller_name"] == "Seraphina Vance"
 
-def test_end_of_call_webhook_and_db_persistence():
+def test_end_of_call_webhook_and_db_persistence(owner_access):
     """Simulates Vapi's end-of-call report with structured analysis, rubric eval, and metadata."""
     call_id = "test_call_eval_998811"
     vapi_payload = {
@@ -105,7 +116,7 @@ def test_end_of_call_webhook_and_db_persistence():
         }
     }
 
-    response = client.post("/webhook/vapi-end-of-call", json=vapi_payload)
+    response = client.post("/webhook/vapi-end-of-call", json=vapi_payload, headers=owner_access)
     assert response.status_code == 200
     data = response.json()
     assert data["status"] == "success"
@@ -124,10 +135,11 @@ def test_end_of_call_webhook_and_db_persistence():
     assert log["evaluation_score"] == "Pass"
     assert log["duration_seconds"] == 185
 
-def test_admin_call_logs_analytics():
+def test_admin_call_logs_analytics(owner_access):
     """Tests call log listing and analytics aggregation."""
     # Ensure some logs exist
-    save_call_log({
+    save_verified_call_report({
+        "structured_data": {},
         "call_id": "test_analytics_1",
         "tenant_id": "salon",
         "caller_name": "Test User A",
@@ -136,7 +148,8 @@ def test_admin_call_logs_analytics():
         "duration_seconds": 120,
         "evaluation_score": "Pass"
     })
-    save_call_log({
+    save_verified_call_report({
+        "structured_data": {},
         "call_id": "test_analytics_2",
         "tenant_id": "salon",
         "caller_name": "Test User B",

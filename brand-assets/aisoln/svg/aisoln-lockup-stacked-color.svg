@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 420" width="512" height="420" role="img" aria-labelledby="title">
+  <title id="title">AISOLN stacked lockup</title>
+  <g transform="translate(156, 36) scale(0.78)">
+  <g id="symbol">
+    <path fill="#06283D" d="M 28 224 L 116 32 H 164 L 76 224 Z"/>
+    <path fill="#06283D" d="M 116 224 L 154 140 L 194 224 Z"/>
+    <path fill="#09DD98" d="M 176 58 L 228 172 H 180 L 152 110 Z"/>
+  </g>
+  </g>
+  <g transform="translate(65.9, 224) scale(0.68)"><g id="wordmark">
+    <path fill="#06283D" fill-rule="evenodd" d="M 37 74 L 57 74 L 94 186 L 73 186 L 63.5 162 L 30.5 162 L 21 186 L 0 186 Z M 47 99 L 36 145 L 58 145 Z"/>
+    <rect x="116" y="74" width="19" height="112" fill="#06283D"/>
+    <path fill="#06283D" d="M 230 102 L 210.5 102 C 209.5 91.5 203 86.5 193.5 86.5 C 184 86.5 177.5 91.5 177.5 99 C 177.5 107 185 110.5 199.5 114.5 C 220 120.5 235 128 235 152 C 235 174.5 218.5 188.5 196 188.5 C 171.5 188.5 157 174.5 157 152.5 L 176.5 152.5 C 177.5 165.5 185 172.5 196.5 172.5 C 208 172.5 215 166 215 154 C 215 142.5 207.5 138.5 192.5 134 C 173 128 159 120 159 100.5 C 159 81.5 173.5 71.5 194.5 71.5 C 215.5 71.5 229 83.5 230 102 Z"/>
+    <path fill="#06283D" fill-rule="evenodd" d="M 312 71.5 A 57 58.5 0 1 1 312 188.5 A 57 58.5 0 1 1 312 71.5 Z M 312 89 A 37.5 41 0 1 0 312 171 A 37.5 41 0 1 0 312 89 Z"/>
+    <path fill="#06283D" d="M 391 74 H 410 V 169 H 459 V 186 H 391 Z"/>
+    <path fill="#06283D" d="M 471 74 H 492 L 540 153 V 74 H 559 V 186 H 538 L 490 107 V 186 H 471 Z"/>
+  </g>
+  </g>
+  <rect x="216" y="376" width="80" height="6" rx="3" fill="#09DD98"/>
+</svg>

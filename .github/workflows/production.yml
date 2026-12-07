@@ -1,0 +1,92 @@
+name: Production CI/CD & Vercel Build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend-verify:
+    name: Backend Offline Suite
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - run: python -m pip install -r requirements.txt
+      - name: Run full offline backend test suite
+        run: |
+          repo_dir="$PWD"
+          suite_dir="$(mktemp -d)"
+          cd "$suite_dir"
+          env -i PATH="$PATH" HOME="$suite_dir" PYTHONPATH="$repo_dir" PYTHON_DOTENV_DISABLED=1 \
+            python -m pytest "$repo_dir/tests/" -v
+
+  frontend-verify:
+    name: Frontend Production Build (${{ matrix.app }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      matrix:
+        app: [workspace-ui, company-landing-page]
+    defaults:
+      run:
+        working-directory: ${{ matrix.app }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: ${{ matrix.app }}/package-lock.json
+      - run: npm ci --no-audit
+      - run: npm run lint
+      - run: npm run build
+
+  vercel-production:
+    name: Vercel Production Build & Deploy
+    needs: [backend-verify, frontend-verify]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify vercel.json & production static bundle
+        run: |
+          python -c "import json; cfg=json.load(open('vercel.json')); assert cfg['version']==2 and 'api/index.py' in cfg['functions']"
+          test -f api/index.py
+      - name: Install Vercel CLI and build/deploy when VERCEL_TOKEN is configured
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+        run: |
+          if [ -z "${VERCEL_TOKEN:-}" ]; then
+            echo "VERCEL_TOKEN secret not set; skipping remote Vercel deploy (local vercel.json + frontend production builds verified)."
+            exit 0
+          fi
+          npm install --global vercel
+          vercel pull --yes --environment=production --token="$VERCEL_TOKEN"
+          vercel build --prod --token="$VERCEL_TOKEN"
+          vercel deploy --prebuilt --prod --token="$VERCEL_TOKEN"

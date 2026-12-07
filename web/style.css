@@ -3723,3 +3723,7 @@ p, .section-sub, .form-label {
     animation: none !important;
   }
 }
+
+@media (max-width: 768px) { body, .app-shell { min-height: 100dvh; } }
+
+section, .panel, .card-grid { content-visibility: auto; contain-intrinsic-size: 600px; }

@@ -22,6 +22,11 @@ Omnichannel AI Voice & Chat Receptionist (`salon-voice-ai-receptionist`): a Pyth
 - no changes leak into `.env*`, `credentials/`, or live `salon_bookings.db`
 - every claim in a report has a repo-relative path + 1-based line number
 - post "@verifier [done]" with a summary under 15 lines
+- update `PROGRESS.md` before stopping (completed work, exact verified tests/builds, modified files, blockers, and next steps) so Codex, Claude Code, and Antigravity share live context without starting from scratch
+
+## Cross-Agent Handoff (`PROGRESS.md`)
+- Read `PROGRESS.md` at the start of every session before planning or editing.
+- Always update `PROGRESS.md` before ending a session or handing off to another agent platform.
 
 ## Never
 - push, run `deploy.sh` / `sync_to_vapi.py`, or touch `.env*`, `credentials/`, or `salon_bookings.db`

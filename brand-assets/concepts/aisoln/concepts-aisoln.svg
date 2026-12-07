@@ -1,0 +1,271 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="918" viewBox="0 0 1600 918"><rect width="1600" height="918" fill="#F6F7F9"/>
+<text x="56" y="68" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="36" font-weight="700" fill="#06283D">AISOLN — Logo Concepts (Round 1)</text>
+<text x="56" y="106" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="18" fill="#475569">AI-Native Software Studio &amp; Engineering Partner · Greyscale first to judge pure form (with colour hint on recommended)</text>
+<rect x="1314" y="42" width="230" height="36" rx="18" fill="#06283D"/>
+<text x="1429" y="65" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="600" letter-spacing="1.2" fill="#FFFFFF" text-anchor="middle">PHASE 6 CHECKPOINT</text>
+<rect x="56" y="148" width="477.3333333333333" height="714" rx="18" fill="#FFFFFF" stroke="#06283D" stroke-width="2.5"/>
+<rect x="84" y="176" width="421.3333333333333" height="260" rx="12" fill="#F8FAFC" stroke="#EEF2F6" stroke-width="1"/>
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="title" viewBox="0 0 256 256" x="114" y="196" width="361.3333333333333" height="220" preserveAspectRatio="xMidYMid meet">
+  <title id="sym0-title">AISOLN Aperture A symbol</title>
+  <g id="sym0-symbol">
+    <!-- Left & Crown Architectural A-Frame (strict parallel (5,-12) geometry, zero jagged notch!) -->
+    <path fill="#111827" d="M 108 32 H 148 L 228 224 H 180 L 164 186 H 108 L 123 150 H 149 L 128 96 L 76 224 H 28 Z"/>
+    <!-- Signature Signal Mint AI Node locked optically to the right shoulder (r=23) -->
+    <circle cx="196" cy="56" r="23" fill="#111827"/>
+  </g>
+</svg>
+
+<rect x="439.3333333333333" y="188" width="54" height="54" rx="10" fill="#F4F9FD" stroke="#D8E3F0" stroke-width="1"/>
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="title" viewBox="0 0 256 256" x="447.3333333333333" y="196" width="38" height="38" preserveAspectRatio="xMidYMid meet">
+  <title id="hint0-title">AISOLN Aperture A symbol</title>
+  <g id="hint0-symbol">
+    <!-- Left & Crown Architectural A-Frame (strict parallel (5,-12) geometry, zero jagged notch!) -->
+    <path fill="#06283D" d="M 108 32 H 148 L 228 224 H 180 L 164 186 H 108 L 123 150 H 149 L 128 96 L 76 224 H 28 Z"/>
+    <!-- Signature Signal Mint AI Node locked optically to the right shoulder (r=23) -->
+    <circle cx="196" cy="56" r="23" fill="#09DD98"/>
+  </g>
+</svg>
+
+<rect x="84" y="456" width="421.3333333333333" height="110" rx="10" fill="#FFFFFF" stroke="#EEF2F6" stroke-width="1"/>
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="title" viewBox="0 0 859 256" x="102" y="470" width="385.3333333333333" height="82" preserveAspectRatio="xMidYMid meet">
+  <title id="lock0-title">AISOLN Aperture A lockup</title>
+  <g transform="translate(16, 20) scale(0.84)">
+  <g id="lock0-symbol">
+    <!-- Left & Crown Architectural A-Frame (strict parallel (5,-12) geometry, zero jagged notch!) -->
+    <path fill="#111827" d="M 108 32 H 148 L 228 224 H 180 L 164 186 H 108 L 123 150 H 149 L 128 96 L 76 224 H 28 Z"/>
+    <!-- Signature Signal Mint AI Node locked optically to the right shoulder (r=23) -->
+    <circle cx="196" cy="56" r="23" fill="#111827"/>
+  </g>
+  </g>
+  <g id="lock0-wordmark">
+    <path fill="#111827" fill-rule="evenodd" d="M 301 74 L 321 74 L 358 186 L 337 186 L 327.5 162 L 294.5 162 L 285 186 L 264 186 Z M 311 99 L 300 145 L 322 145 Z"/>
+    <rect x="380" y="74" width="19" height="112" fill="#111827"/>
+    <path fill="#111827" d="M 494 102 L 474.5 102 C 473.5 91.5 467 86.5 457.5 86.5 C 448 86.5 441.5 91.5 441.5 99 C 441.5 107 449 110.5 463.5 114.5 C 484 120.5 499 128 499 152 C 499 174.5 482.5 188.5 460 188.5 C 435.5 188.5 421 174.5 421 152.5 L 440.5 152.5 C 441.5 165.5 449 172.5 460.5 172.5 C 472 172.5 479 166 479 154 C 479 142.5 471.5 138.5 456.5 134 C 437 128 423 120 423 100.5 C 423 81.5 437.5 71.5 458.5 71.5 C 479.5 71.5 493 83.5 494 102 Z"/>
+    <path fill="#111827" fill-rule="evenodd" d="M 576 71.5 A 57 58.5 0 1 1 576 188.5 A 57 58.5 0 1 1 576 71.5 Z M 576 89 A 37.5 41 0 1 0 576 171 A 37.5 41 0 1 0 576 89 Z"/>
+    <path fill="#111827" d="M 655 74 H 674 V 169 H 723 V 186 H 655 Z"/>
+    <path fill="#111827" d="M 735 74 H 756 L 804 153 V 74 H 823 V 186 H 802 L 754 107 V 186 H 735 Z"/>
+  </g>
+</svg>
+
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="title" viewBox="0 0 256 256" x="84" y="588" width="64" height="64" preserveAspectRatio="xMidYMid meet">
+  <title id="sz0_64-title">AISOLN Aperture A symbol</title>
+  <g id="sz0_64-symbol">
+    <!-- Left & Crown Architectural A-Frame (strict parallel (5,-12) geometry, zero jagged notch!) -->
+    <path fill="#111827" d="M 108 32 H 148 L 228 224 H 180 L 164 186 H 108 L 123 150 H 149 L 128 96 L 76 224 H 28 Z"/>
+    <!-- Signature Signal Mint AI Node locked optically to the right shoulder (r=23) -->
+    <circle cx="196" cy="56" r="23" fill="#111827"/>
+  </g>
+</svg>
+
+<text x="116" y="670" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11" fill="#64748B" text-anchor="middle">64px</text>
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="title" viewBox="0 0 256 256" x="174" y="620" width="32" height="32" preserveAspectRatio="xMidYMid meet">
+  <title id="sz0_32-title">AISOLN Aperture A symbol</title>
+  <g id="sz0_32-symbol">
+    <!-- Left & Crown Architectural A-Frame (strict parallel (5,-12) geometry, zero jagged notch!) -->
+    <path fill="#111827" d="M 108 32 H 148 L 228 224 H 180 L 164 186 H 108 L 123 150 H 149 L 128 96 L 76 224 H 28 Z"/>
+    <!-- Signature Signal Mint AI Node locked optically to the right shoulder (r=23) -->
+    <circle cx="196" cy="56" r="23" fill="#111827"/>
+  </g>
+</svg>
+
+<text x="190" y="670" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11" fill="#64748B" text-anchor="middle">32px</text>
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="title" viewBox="0 0 256 256" x="232" y="636" width="16" height="16" preserveAspectRatio="xMidYMid meet">
+  <title id="sz0_16-title">AISOLN Aperture A symbol</title>
+  <g id="sz0_16-symbol">
+    <!-- Left & Crown Architectural A-Frame (strict parallel (5,-12) geometry, zero jagged notch!) -->
+    <path fill="#111827" d="M 108 32 H 148 L 228 224 H 180 L 164 186 H 108 L 123 150 H 149 L 128 96 L 76 224 H 28 Z"/>
+    <!-- Signature Signal Mint AI Node locked optically to the right shoulder (r=23) -->
+    <circle cx="196" cy="56" r="23" fill="#111827"/>
+  </g>
+</svg>
+
+<text x="240" y="670" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11" fill="#64748B" text-anchor="middle">16px</text>
+<rect x="441.3333333333333" y="588" width="64" height="64" rx="14" fill="#06283D"/>
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="title" viewBox="0 0 256 256" x="453.3333333333333" y="600" width="40" height="40" preserveAspectRatio="xMidYMid meet">
+  <title id="dk0-title">AISOLN Aperture A dark symbol</title>
+  <g id="dk0-symbol">
+    <path fill="#FFFFFF" d="M 108 32 H 148 L 228 224 H 180 L 164 186 H 108 L 123 150 H 149 L 128 96 L 76 224 H 28 Z"/>
+    <circle cx="196" cy="56" r="23" fill="#FFFFFF"/>
+  </g>
+</svg>
+
+<text x="473.3333333333333" y="670" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11" fill="#64748B" text-anchor="middle">dark</text>
+<text x="84" y="704" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="24" font-weight="700" fill="#06283D">A · Aperture A</text>
+<rect x="84" y="716" width="136" height="22" rx="11" fill="#06283D"/>
+<text x="152" y="731" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11" font-weight="700" letter-spacing="1.2" fill="#09DD98" text-anchor="middle">RECOMMENDED</text>
+<text x="84" y="766" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="16" fill="#334155">Sculpted architectural A with a carved diagonal</text>
+<text x="84" y="789" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="16" fill="#334155">portal and signature top-right AI node — free</text>
+<text x="84" y="812" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="16" fill="#334155">of any generic box.</text>
+<rect x="561.3333333333333" y="148" width="477.3333333333333" height="714" rx="18" fill="#FFFFFF" stroke="#DDE5EE" stroke-width="1"/>
+<rect x="589.3333333333333" y="176" width="421.3333333333333" height="260" rx="12" fill="#F8FAFC" stroke="#EEF2F6" stroke-width="1"/>
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="title" viewBox="0 0 256 256" x="619.3333333333333" y="196" width="361.3333333333333" height="220" preserveAspectRatio="xMidYMid meet">
+  <title id="sym1-title">AISOLN Keystone Prism symbol</title>
+  <g id="sym1-symbol">
+    <!-- Left ascending structural monolith (exact 60° rise) -->
+    <path fill="#111827" d="M 28 224 L 116 32 H 164 L 76 224 Z"/>
+    <!-- Right ascending partner pillar (exact parallel 60° rise, clean 20px negative channel) -->
+    <path fill="#111827" d="M 116 224 L 154 140 L 194 224 Z"/>
+    <!-- Upper-right Signal Mint architectural keystone completing the A-frame silhouette -->
+    <path fill="#111827" d="M 176 58 L 228 172 H 180 L 152 110 Z"/>
+  </g>
+</svg>
+
+<rect x="589.3333333333333" y="456" width="421.3333333333333" height="110" rx="10" fill="#FFFFFF" stroke="#EEF2F6" stroke-width="1"/>
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="title" viewBox="0 0 859 256" x="607.3333333333333" y="470" width="385.3333333333333" height="82" preserveAspectRatio="xMidYMid meet">
+  <title id="lock1-title">AISOLN Keystone Prism lockup</title>
+  <g transform="translate(16, 20) scale(0.84)">
+  <g id="lock1-symbol">
+    <!-- Left ascending structural monolith (exact 60° rise) -->
+    <path fill="#111827" d="M 28 224 L 116 32 H 164 L 76 224 Z"/>
+    <!-- Right ascending partner pillar (exact parallel 60° rise, clean 20px negative channel) -->
+    <path fill="#111827" d="M 116 224 L 154 140 L 194 224 Z"/>
+    <!-- Upper-right Signal Mint architectural keystone completing the A-frame silhouette -->
+    <path fill="#111827" d="M 176 58 L 228 172 H 180 L 152 110 Z"/>
+  </g>
+  </g>
+  <g id="lock1-wordmark">
+    <path fill="#111827" fill-rule="evenodd" d="M 301 74 L 321 74 L 358 186 L 337 186 L 327.5 162 L 294.5 162 L 285 186 L 264 186 Z M 311 99 L 300 145 L 322 145 Z"/>
+    <rect x="380" y="74" width="19" height="112" fill="#111827"/>
+    <path fill="#111827" d="M 494 102 L 474.5 102 C 473.5 91.5 467 86.5 457.5 86.5 C 448 86.5 441.5 91.5 441.5 99 C 441.5 107 449 110.5 463.5 114.5 C 484 120.5 499 128 499 152 C 499 174.5 482.5 188.5 460 188.5 C 435.5 188.5 421 174.5 421 152.5 L 440.5 152.5 C 441.5 165.5 449 172.5 460.5 172.5 C 472 172.5 479 166 479 154 C 479 142.5 471.5 138.5 456.5 134 C 437 128 423 120 423 100.5 C 423 81.5 437.5 71.5 458.5 71.5 C 479.5 71.5 493 83.5 494 102 Z"/>
+    <path fill="#111827" fill-rule="evenodd" d="M 576 71.5 A 57 58.5 0 1 1 576 188.5 A 57 58.5 0 1 1 576 71.5 Z M 576 89 A 37.5 41 0 1 0 576 171 A 37.5 41 0 1 0 576 89 Z"/>
+    <path fill="#111827" d="M 655 74 H 674 V 169 H 723 V 186 H 655 Z"/>
+    <path fill="#111827" d="M 735 74 H 756 L 804 153 V 74 H 823 V 186 H 802 L 754 107 V 186 H 735 Z"/>
+  </g>
+</svg>
+
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="title" viewBox="0 0 256 256" x="589.3333333333333" y="588" width="64" height="64" preserveAspectRatio="xMidYMid meet">
+  <title id="sz1_64-title">AISOLN Keystone Prism symbol</title>
+  <g id="sz1_64-symbol">
+    <!-- Left ascending structural monolith (exact 60° rise) -->
+    <path fill="#111827" d="M 28 224 L 116 32 H 164 L 76 224 Z"/>
+    <!-- Right ascending partner pillar (exact parallel 60° rise, clean 20px negative channel) -->
+    <path fill="#111827" d="M 116 224 L 154 140 L 194 224 Z"/>
+    <!-- Upper-right Signal Mint architectural keystone completing the A-frame silhouette -->
+    <path fill="#111827" d="M 176 58 L 228 172 H 180 L 152 110 Z"/>
+  </g>
+</svg>
+
+<text x="621.3333333333333" y="670" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11" fill="#64748B" text-anchor="middle">64px</text>
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="title" viewBox="0 0 256 256" x="679.3333333333333" y="620" width="32" height="32" preserveAspectRatio="xMidYMid meet">
+  <title id="sz1_32-title">AISOLN Keystone Prism symbol</title>
+  <g id="sz1_32-symbol">
+    <!-- Left ascending structural monolith (exact 60° rise) -->
+    <path fill="#111827" d="M 28 224 L 116 32 H 164 L 76 224 Z"/>
+    <!-- Right ascending partner pillar (exact parallel 60° rise, clean 20px negative channel) -->
+    <path fill="#111827" d="M 116 224 L 154 140 L 194 224 Z"/>
+    <!-- Upper-right Signal Mint architectural keystone completing the A-frame silhouette -->
+    <path fill="#111827" d="M 176 58 L 228 172 H 180 L 152 110 Z"/>
+  </g>
+</svg>
+
+<text x="695.3333333333333" y="670" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11" fill="#64748B" text-anchor="middle">32px</text>
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="title" viewBox="0 0 256 256" x="737.3333333333333" y="636" width="16" height="16" preserveAspectRatio="xMidYMid meet">
+  <title id="sz1_16-title">AISOLN Keystone Prism symbol</title>
+  <g id="sz1_16-symbol">
+    <!-- Left ascending structural monolith (exact 60° rise) -->
+    <path fill="#111827" d="M 28 224 L 116 32 H 164 L 76 224 Z"/>
+    <!-- Right ascending partner pillar (exact parallel 60° rise, clean 20px negative channel) -->
+    <path fill="#111827" d="M 116 224 L 154 140 L 194 224 Z"/>
+    <!-- Upper-right Signal Mint architectural keystone completing the A-frame silhouette -->
+    <path fill="#111827" d="M 176 58 L 228 172 H 180 L 152 110 Z"/>
+  </g>
+</svg>
+
+<text x="745.3333333333333" y="670" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11" fill="#64748B" text-anchor="middle">16px</text>
+<rect x="946.6666666666665" y="588" width="64" height="64" rx="14" fill="#06283D"/>
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="title" viewBox="0 0 256 256" x="958.6666666666665" y="600" width="40" height="40" preserveAspectRatio="xMidYMid meet">
+  <title id="dk1-title">AISOLN Keystone Prism dark symbol</title>
+  <g id="dk1-symbol">
+    <path fill="#FFFFFF" d="M 28 224 L 116 32 H 164 L 76 224 Z"/>
+    <path fill="#FFFFFF" d="M 116 224 L 154 140 L 194 224 Z"/>
+    <path fill="#FFFFFF" d="M 176 58 L 228 172 H 180 L 152 110 Z"/>
+  </g>
+</svg>
+
+<text x="978.6666666666665" y="670" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11" fill="#64748B" text-anchor="middle">dark</text>
+<text x="589.3333333333333" y="704" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="24" font-weight="700" fill="#06283D">B · Keystone Prism</text>
+<text x="589.3333333333333" y="726" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12" font-weight="600" letter-spacing="0.8" fill="#64748B">MODULAR GEOMETRIC MARK</text>
+<text x="589.3333333333333" y="758" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="16" fill="#334155">Three parallel Bauhaus planes rising into an</text>
+<text x="589.3333333333333" y="781" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="16" fill="#334155">ascending A — expressing founders and engineers</text>
+<text x="589.3333333333333" y="804" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="16" fill="#334155">shipping from 0 to scale.</text>
+<rect x="1066.6666666666665" y="148" width="477.3333333333333" height="714" rx="18" fill="#FFFFFF" stroke="#DDE5EE" stroke-width="1"/>
+<rect x="1094.6666666666665" y="176" width="421.3333333333333" height="260" rx="12" fill="#F8FAFC" stroke="#EEF2F6" stroke-width="1"/>
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="title" viewBox="0 0 256 256" x="1124.6666666666665" y="196" width="361.3333333333333" height="220" preserveAspectRatio="xMidYMid meet">
+  <title id="sym2-title">AISOLN Precision Portal symbol</title>
+  <g id="sym2-symbol">
+    <!-- Monumental Bauhaus portal block with real evenodd negative-space A aperture -->
+    <path fill="#111827" fill-rule="evenodd" d="M 60 28 H 196 C 216 28 228 40 228 60 V 228 H 170 L 146 160 H 110 L 86 228 H 28 V 60 C 28 40 40 28 60 28 Z M 128 66 L 96 134 H 160 Z"/>
+    <!-- Centered Signal Mint Precision Core (extra clearance so it stays airy at 16px) -->
+    <circle cx="128" cy="204" r="20" fill="#111827"/>
+  </g>
+</svg>
+
+<rect x="1094.6666666666665" y="456" width="421.3333333333333" height="110" rx="10" fill="#FFFFFF" stroke="#EEF2F6" stroke-width="1"/>
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="title" viewBox="0 0 859 256" x="1112.6666666666665" y="470" width="385.3333333333333" height="82" preserveAspectRatio="xMidYMid meet">
+  <title id="lock2-title">AISOLN Precision Portal lockup</title>
+  <g transform="translate(16, 20) scale(0.84)">
+  <g id="lock2-symbol">
+    <!-- Monumental Bauhaus portal block with real evenodd negative-space A aperture -->
+    <path fill="#111827" fill-rule="evenodd" d="M 60 28 H 196 C 216 28 228 40 228 60 V 228 H 170 L 146 160 H 110 L 86 228 H 28 V 60 C 28 40 40 28 60 28 Z M 128 66 L 96 134 H 160 Z"/>
+    <!-- Centered Signal Mint Precision Core (extra clearance so it stays airy at 16px) -->
+    <circle cx="128" cy="204" r="20" fill="#111827"/>
+  </g>
+  </g>
+  <g id="lock2-wordmark">
+    <path fill="#111827" fill-rule="evenodd" d="M 301 74 L 321 74 L 358 186 L 337 186 L 327.5 162 L 294.5 162 L 285 186 L 264 186 Z M 311 99 L 300 145 L 322 145 Z"/>
+    <rect x="380" y="74" width="19" height="112" fill="#111827"/>
+    <path fill="#111827" d="M 494 102 L 474.5 102 C 473.5 91.5 467 86.5 457.5 86.5 C 448 86.5 441.5 91.5 441.5 99 C 441.5 107 449 110.5 463.5 114.5 C 484 120.5 499 128 499 152 C 499 174.5 482.5 188.5 460 188.5 C 435.5 188.5 421 174.5 421 152.5 L 440.5 152.5 C 441.5 165.5 449 172.5 460.5 172.5 C 472 172.5 479 166 479 154 C 479 142.5 471.5 138.5 456.5 134 C 437 128 423 120 423 100.5 C 423 81.5 437.5 71.5 458.5 71.5 C 479.5 71.5 493 83.5 494 102 Z"/>
+    <path fill="#111827" fill-rule="evenodd" d="M 576 71.5 A 57 58.5 0 1 1 576 188.5 A 57 58.5 0 1 1 576 71.5 Z M 576 89 A 37.5 41 0 1 0 576 171 A 37.5 41 0 1 0 576 89 Z"/>
+    <path fill="#111827" d="M 655 74 H 674 V 169 H 723 V 186 H 655 Z"/>
+    <path fill="#111827" d="M 735 74 H 756 L 804 153 V 74 H 823 V 186 H 802 L 754 107 V 186 H 735 Z"/>
+  </g>
+</svg>
+
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="title" viewBox="0 0 256 256" x="1094.6666666666665" y="588" width="64" height="64" preserveAspectRatio="xMidYMid meet">
+  <title id="sz2_64-title">AISOLN Precision Portal symbol</title>
+  <g id="sz2_64-symbol">
+    <!-- Monumental Bauhaus portal block with real evenodd negative-space A aperture -->
+    <path fill="#111827" fill-rule="evenodd" d="M 60 28 H 196 C 216 28 228 40 228 60 V 228 H 170 L 146 160 H 110 L 86 228 H 28 V 60 C 28 40 40 28 60 28 Z M 128 66 L 96 134 H 160 Z"/>
+    <!-- Centered Signal Mint Precision Core (extra clearance so it stays airy at 16px) -->
+    <circle cx="128" cy="204" r="20" fill="#111827"/>
+  </g>
+</svg>
+
+<text x="1126.6666666666665" y="670" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11" fill="#64748B" text-anchor="middle">64px</text>
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="title" viewBox="0 0 256 256" x="1184.6666666666665" y="620" width="32" height="32" preserveAspectRatio="xMidYMid meet">
+  <title id="sz2_32-title">AISOLN Precision Portal symbol</title>
+  <g id="sz2_32-symbol">
+    <!-- Monumental Bauhaus portal block with real evenodd negative-space A aperture -->
+    <path fill="#111827" fill-rule="evenodd" d="M 60 28 H 196 C 216 28 228 40 228 60 V 228 H 170 L 146 160 H 110 L 86 228 H 28 V 60 C 28 40 40 28 60 28 Z M 128 66 L 96 134 H 160 Z"/>
+    <!-- Centered Signal Mint Precision Core (extra clearance so it stays airy at 16px) -->
+    <circle cx="128" cy="204" r="20" fill="#111827"/>
+  </g>
+</svg>
+
+<text x="1200.6666666666665" y="670" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11" fill="#64748B" text-anchor="middle">32px</text>
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="title" viewBox="0 0 256 256" x="1242.6666666666665" y="636" width="16" height="16" preserveAspectRatio="xMidYMid meet">
+  <title id="sz2_16-title">AISOLN Precision Portal symbol</title>
+  <g id="sz2_16-symbol">
+    <!-- Monumental Bauhaus portal block with real evenodd negative-space A aperture -->
+    <path fill="#111827" fill-rule="evenodd" d="M 60 28 H 196 C 216 28 228 40 228 60 V 228 H 170 L 146 160 H 110 L 86 228 H 28 V 60 C 28 40 40 28 60 28 Z M 128 66 L 96 134 H 160 Z"/>
+    <!-- Centered Signal Mint Precision Core (extra clearance so it stays airy at 16px) -->
+    <circle cx="128" cy="204" r="20" fill="#111827"/>
+  </g>
+</svg>
+
+<text x="1250.6666666666665" y="670" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11" fill="#64748B" text-anchor="middle">16px</text>
+<rect x="1451.9999999999998" y="588" width="64" height="64" rx="14" fill="#06283D"/>
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="title" viewBox="0 0 256 256" x="1463.9999999999998" y="600" width="40" height="40" preserveAspectRatio="xMidYMid meet">
+  <title id="dk2-title">AISOLN Precision Portal dark symbol</title>
+  <g id="dk2-symbol">
+    <path fill="#FFFFFF" fill-rule="evenodd" d="M 60 28 H 196 C 216 28 228 40 228 60 V 228 H 170 L 146 160 H 110 L 86 228 H 28 V 60 C 28 40 40 28 60 28 Z M 128 66 L 96 134 H 160 Z"/>
+    <circle cx="128" cy="204" r="20" fill="#FFFFFF"/>
+  </g>
+</svg>
+
+<text x="1483.9999999999998" y="670" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11" fill="#64748B" text-anchor="middle">dark</text>
+<text x="1094.6666666666665" y="704" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="24" font-weight="700" fill="#06283D">C · Precision Portal</text>
+<text x="1094.6666666666665" y="726" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12" font-weight="600" letter-spacing="0.8" fill="#64748B">NEGATIVE-SPACE EMBLEM</text>
+<text x="1094.6666666666665" y="758" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="16" fill="#334155">Monumental Bauhaus monolith with a carved</text>
+<text x="1094.6666666666665" y="781" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="16" fill="#334155">negative-space A archway sheltering a centered</text>
+<text x="1094.6666666666665" y="804" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="16" fill="#334155">AI core.</text></svg>

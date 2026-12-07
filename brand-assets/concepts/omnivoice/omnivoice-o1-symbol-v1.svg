@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="title">
+  <title id="title">OmniVoice Resonant O symbol</title>
+  <g id="symbol">
+    <!-- Open geometric O ring (Cobalt Brand) -->
+    <path fill="#0062FF" d="M 189.5 189.7 A 96 96 0 1 1 189.5 66.3 A 18 18 0 0 1 162 89.4 A 60 60 0 1 0 162 166.6 A 18 18 0 0 1 189.5 189.7 Z"/>
+    <!-- Outer acoustic resonance wave completing the open O channel -->
+    <path fill="#0062FF" d="M 218.8 58.7 A 124 124 0 0 1 218.8 197.3 A 14 14 0 0 1 195.6 181.7 A 96 96 0 0 0 195.6 74.3 A 14 14 0 0 1 218.8 58.7 Z"/>
+    <!-- Centered Signal Mint live AI voice core (harmonizes with AISOLN's mint node) -->
+    <circle cx="116" cy="128" r="26" fill="#09DD98"/>
+  </g>
+</svg>

@@ -13,6 +13,8 @@ from fastapi.testclient import TestClient
 from backend.app import app
 from backend.database import save_tenant_integrations, get_tenant_integrations
 from core.blueprint.tenant_manager import tenant_registry
+from backend.routers.auth import get_current_user_from_token
+from urllib.parse import parse_qs, urlsplit
 
 client = TestClient(app)
 
@@ -87,17 +89,32 @@ def test_qdrant_multi_tenant_knowledge_isolation():
     assert stats.json()["indexed_chunks_count"] >= 1
 
 
-def test_meta_oauth_url_generation():
+@pytest.fixture
+def meta_operator(monkeypatch):
+    monkeypatch.setenv("META_APP_ID", "eval-app")
+    monkeypatch.setenv("META_APP_SECRET", "eval-app-secret")
+    monkeypatch.setenv("META_OPERATOR_KEY", "eval-operator")
+    app.dependency_overrides[get_current_user_from_token] = lambda: {"tenant_id": "test_saas_biz"}
+    yield {"X-Meta-Operator-Key": "eval-operator"}
+    app.dependency_overrides.pop(get_current_user_from_token)
+
+
+def test_meta_oauth_url_generation(meta_operator):
     """Verify Meta OAuth dialog URL includes tenant_id in state."""
-    resp = client.get("/api/oauth/facebook/login?tenant_id=my_custom_clinic")
+    resp = client.get("/api/oauth/facebook/login?tenant_id=test_saas_biz", headers=meta_operator)
     assert resp.status_code == 200
     data = resp.json()
     assert "oauth_url" in data
     assert "facebook.com" in data["oauth_url"]
     assert "pages_messaging" in data["oauth_url"]
+    state = parse_qs(urlsplit(data["oauth_url"]).query)["state"][0]
+    assert "HttpOnly" in resp.headers["set-cookie"]
+    assert client.get("/api/oauth/facebook/callback", params={"code": "fake", "state": state}).status_code == 400
+    assert client.get("/api/oauth/facebook/login?tenant_id=another_tenant", headers=meta_operator).status_code == 403
+    assert client.get("/api/oauth/facebook/login?tenant_id=test_saas_biz").status_code == 403
 
 
-def test_manual_social_connect_endpoint():
+def test_manual_social_connect_endpoint(meta_operator):
     """Verify self-service manual connect saves social credentials."""
     payload = {
         "tenant_id": "test_saas_biz",
@@ -105,13 +122,15 @@ def test_manual_social_connect_endpoint():
         "meta_page_id": "111222333",
         "instagram_account_id": "444555666"
     }
-    resp = client.post("/api/oauth/meta/manual-connect", json=payload)
+    resp = client.post("/api/oauth/meta/manual-connect", json=payload, headers=meta_operator)
     assert resp.status_code == 200
     assert resp.json()["status"] == "success"
 
     stored = get_tenant_integrations("test_saas_biz")
     assert stored["whatsapp_phone_number_id"] == "999888777"
     assert stored["meta_page_id"] == "111222333"
+    assert stored["instagram_account_id"] == "444555666"
+    assert "webhook_secret" not in resp.json()["integrations"]
 
 
 def test_dynamic_multi_tenant_whatsapp_webhook():

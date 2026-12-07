@@ -23,8 +23,14 @@ def setup_teardown():
     if os.path.exists("test_vapi_suite.db"):
         os.remove("test_vapi_suite.db")
 
-def test_vapi_phone_tools_send_text():
-    """Verify Send Text (SMS) tool."""
+def test_vapi_phone_tools_send_text(monkeypatch):
+    """Verify Send Text (SMS) tool with an approved booking link."""
+    from unittest.mock import Mock
+    from backend.routers.voice import notification_dispatcher
+
+    monkeypatch.setenv("OMNI_TRUSTED_LINK_HOSTS", "luxe.salon")
+    send_sms = Mock(return_value={"status": "sent"})
+    monkeypatch.setattr(notification_dispatcher, "send_sms", send_sms)
     payload = {
         "message": {
             "toolCalls": [
@@ -48,6 +54,8 @@ def test_vapi_phone_tools_send_text():
     assert len(data["results"]) == 1
     assert data["results"][0]["toolCallId"] == "call_sms_1"
     assert "sent a text message" in data["results"][0]["result"]
+    send_sms.assert_called_once()
+    assert "https://luxe.salon/c/123" in send_sms.call_args.kwargs["text"]
 
 def test_vapi_phone_tools_transfer_call():
     """Verify Transfer Call tool with human handoff."""

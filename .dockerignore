@@ -1,0 +1,17 @@
+*
+!requirements.txt
+!backend/
+!backend/**
+!core/
+!core/**
+!integrations/
+!integrations/**
+!web/
+!web/**
+!public/
+!public/**
+**/.env*
+**/__pycache__/
+**/*.db
+**/*.pem
+**/*.key

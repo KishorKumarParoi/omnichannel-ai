@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Direction C · Sub-500ms Blueprint</title>
+<style>
+@font-face { font-family: "Inter"; src: url("../assets/fonts/Inter-var.woff") format("woff"); font-weight: 100 900; font-style: normal; }
+@font-face { font-family: "Poppins"; src: url("../assets/fonts/Poppins-600.woff") format("woff"); font-weight: 600; font-style: normal; }
+@font-face { font-family: "Poppins"; src: url("../assets/fonts/Poppins-700.woff") format("woff"); font-weight: 700; font-style: normal; }
+@font-face { font-family: "Poppins"; src: url("../assets/fonts/Poppins-800.woff") format("woff"); font-weight: 800; font-style: normal; }
+@font-face { font-family: "JetBrains Mono"; src: url("../assets/fonts/JetBrainsMono-var.woff2") format("woff2"); font-weight: 100 800; font-style: normal; }
+
+* { box-sizing: border-box; margin: 0; }
+html, body { width: 1920px; height: 1080px; overflow: hidden; background: #EDF4FF; color: #06283D; font-family: "Poppins", "Inter", sans-serif; }
+.frame {
+  position: relative; width: 1920px; height: 1080px; padding: 72px 88px;
+  background-color: #EDF4FF;
+  background-image:
+    linear-gradient(to right, rgba(0, 98, 255, 0.07) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(0, 98, 255, 0.07) 1px, transparent 1px);
+  background-size: 64px 64px;
+  display: flex; flex-direction: column; justify-content: space-between;
+}
+.mono { font-family: "JetBrains Mono", monospace; }
+
+.topbar { display: flex; justify-content: space-between; align-items: center; }
+.title-wrap { display: flex; align-items: center; gap: 20px; }
+.tag { font-size: 26px; font-weight: 600; color: #0062FF; letter-spacing: 1px; text-transform: uppercase; }
+.src { font-size: 24px; color: #475569; }
+
+.headline-row { display: flex; align-items: baseline; justify-content: space-between; gap: 40px; }
+.headline { font-size: 112px; font-weight: 800; letter-spacing: -4px; line-height: 1.02; }
+.headline em { font-style: normal; color: #0062FF; }
+.total-badge {
+  background: #06283D; color: #FFFFFF; padding: 26px 40px; border-radius: 24px;
+  display: flex; flex-direction: column; align-items: flex-end; white-space: nowrap;
+}
+.total-num { font-size: 72px; font-weight: 800; color: #09DD98; line-height: 1; }
+.total-lbl { font-size: 24px; color: #B6CBE0; margin-top: 8px; }
+
+.diagram-sheet {
+  background: #FFFFFF; border: 3px solid #06283D; border-radius: 28px; padding: 48px;
+  box-shadow: 12px 12px 0 #06283D;
+  display: flex; flex-direction: column; gap: 36px;
+}
+.scale-head { display: flex; justify-content: space-between; font-size: 26px; color: #475569; }
+.bar-track {
+  position: relative; height: 116px; background: #F4F9FD; border: 2px solid #B6CBE0; border-radius: 20px;
+  display: flex; align-items: center; padding: 12px; gap: 8px;
+}
+/* Proportional to 500ms budget: 180ms (36%), 40ms (8%), 110ms (22%) */
+.seg-stt { width: 36%; height: 100%; border-radius: 12px; background: #0062FF; color: #FFFFFF; display: flex; align-items: center; justify-content: space-between; padding: 0 24px; font-size: 28px; font-weight: 600; }
+.seg-api { width: 12%; height: 100%; border-radius: 12px; background: #FFBD59; color: #06283D; display: flex; align-items: center; justify-content: center; font-size: 26px; font-weight: 700; }
+.seg-tts { width: 22%; height: 100%; border-radius: 12px; background: #09DD98; color: #06283D; display: flex; align-items: center; justify-content: space-between; padding: 0 20px; font-size: 26px; font-weight: 700; }
+.budget-line {
+  position: absolute; right: 24px; top: -18px; bottom: -18px; width: 4px; background: #06283D;
+}
+.budget-cap {
+  position: absolute; right: 40px; top: 50%; transform: translateY(-50%); font-size: 24px; font-weight: 700; color: #06283D;
+}
+
+.legend-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 28px; }
+.step-box {
+  border: 2px dashed #0062FF; border-radius: 18px; padding: 24px 28px; background: #F4F9FD;
+}
+.step-title { font-size: 28px; font-weight: 700; color: #06283D; margin-bottom: 6px; }
+.step-sub { font-size: 24px; color: #475569; }
+</style>
+</head>
+<body>
+<div class="frame" data-composition-id="c" data-width="1920" data-height="1080">
+  <header class="topbar">
+    <div class="title-wrap">
+      <svg width="52" height="52" viewBox="0 0 36 36" fill="none">
+        <rect width="36" height="36" rx="10" fill="#0062FF"/>
+        <rect x="9" y="15" width="3" height="6" rx="1.5" fill="#FFFFFF"/>
+        <rect x="14" y="10" width="3" height="16" rx="1.5" fill="#09DD98"/>
+        <rect x="19" y="12" width="3" height="12" rx="1.5" fill="#FFFFFF"/>
+        <rect x="24" y="15" width="3" height="6" rx="1.5" fill="#FFBD59"/>
+      </svg>
+      <span class="tag mono">OmniVoice.chat · Architecture Sketch</span>
+    </div>
+    <span class="src mono">Source: README.md · Sub-500ms Pipeline</span>
+  </header>
+
+  <section class="headline-row">
+    <h1 class="headline">Turnaround under <em>500ms</em>.</h1>
+    <div class="total-badge">
+      <span class="total-num mono">&lt;330ms</span>
+      <span class="total-lbl mono">STT + Tool + TTS sum</span>
+    </div>
+  </section>
+
+  <section class="diagram-sheet">
+    <div class="scale-head mono">
+      <span>0 ms · Caller speaks</span>
+      <span>Target budget: 500 ms</span>
+    </div>
+    <div class="bar-track mono">
+      <div class="seg-stt"><span>Deepgram Nova-2</span><span>&lt;180ms</span></div>
+      <div class="seg-api">&lt;40ms</div>
+      <div class="seg-tts"><span>Sonic-3.5</span><span>&lt;110ms</span></div>
+      <div class="budget-line"></div>
+      <span class="budget-cap">500 ms limit</span>
+    </div>
+    <div class="legend-row">
+      <div class="step-box">
+        <div class="step-title">1. Speech-to-Text</div>
+        <div class="step-sub">Deepgram Nova-2 (&lt;180ms)</div>
+      </div>
+      <div class="step-box">
+        <div class="step-title">2. FastAPI Calendar Tool</div>
+        <div class="step-sub">TUE 4:30 PM Held (&lt;40ms)</div>
+      </div>
+      <div class="step-box">
+        <div class="step-title">3. Cartesia Sonic-3.5</div>
+        <div class="step-sub">Natural Voice + SMS (&lt;110ms)</div>
+      </div>
+    </div>
+  </section>
+</div>
+</body>
+</html>

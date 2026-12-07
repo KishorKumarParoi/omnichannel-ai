@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Direction A · Live Desk</title>
+<style>
+@font-face { font-family: "Inter"; src: url("../assets/fonts/Inter-var.woff") format("woff"); font-weight: 100 900; font-style: normal; }
+@font-face { font-family: "Poppins"; src: url("../assets/fonts/Poppins-600.woff") format("woff"); font-weight: 600; font-style: normal; }
+@font-face { font-family: "Poppins"; src: url("../assets/fonts/Poppins-700.woff") format("woff"); font-weight: 700; font-style: normal; }
+@font-face { font-family: "Poppins"; src: url("../assets/fonts/Poppins-800.woff") format("woff"); font-weight: 800; font-style: normal; }
+@font-face { font-family: "JetBrains Mono"; src: url("../assets/fonts/JetBrainsMono-var.woff2") format("woff2"); font-weight: 100 800; font-style: normal; }
+
+* { box-sizing: border-box; margin: 0; }
+html, body { width: 1920px; height: 1080px; overflow: hidden; background: #06283D; color: #FFFFFF; font-family: "Poppins", "Inter", sans-serif; }
+.frame {
+  position: relative; width: 1920px; height: 1080px; padding: 72px 88px;
+  background:
+    radial-gradient(1200px 800px at 18% 12%, rgba(0, 98, 255, 0.22), transparent 65%),
+    radial-gradient(900px 700px at 88% 92%, rgba(9, 221, 152, 0.14), transparent 60%),
+    #06283D;
+  display: flex; flex-direction: column; justify-content: space-between;
+}
+.mono { font-family: "JetBrains Mono", monospace; }
+.topbar { display: flex; align-items: center; justify-content: space-between; }
+.brand { display: flex; align-items: center; gap: 20px; font-size: 38px; font-weight: 700; letter-spacing: -0.5px; }
+.status-pill {
+  display: inline-flex; align-items: center; gap: 14px;
+  padding: 14px 26px; border-radius: 999px;
+  background: #0A3550; border: 2px solid #194D6E;
+  font-size: 26px; font-weight: 600; color: #09DD98;
+}
+.dot { width: 14px; height: 14px; border-radius: 50%; background: #09DD98; }
+
+.main { display: grid; grid-template-columns: 1.18fr 0.82fr; gap: 44px; align-items: stretch; }
+.desk-card {
+  background: #0A3550; border: 2px solid #194D6E; border-radius: 28px; padding: 40px;
+  display: flex; flex-direction: column; justify-content: space-between; gap: 28px;
+  box-shadow: 0 40px 80px -24px rgba(2, 16, 26, 0.7);
+}
+.card-head {
+  display: flex; align-items: center; justify-content: space-between;
+  padding-bottom: 24px; border-bottom: 2px solid #194D6E;
+  font-size: 26px; color: #B6CBE0;
+}
+.wave-row { display: flex; align-items: center; gap: 10px; height: 72px; }
+.wbar { width: 10px; border-radius: 999px; background: #09DD98; }
+.wbar.dim { background: rgba(182, 203, 224, 0.28); }
+
+.msg-user {
+  background: #104261; border-radius: 20px 20px 20px 4px; padding: 26px 30px; max-width: 88%;
+}
+.msg-tag { font-size: 22px; color: #B6CBE0; margin-bottom: 8px; text-transform: uppercase; letter-spacing: 1px; }
+.msg-body { font-size: 32px; line-height: 1.38; font-weight: 500; color: #FFFFFF; }
+
+.msg-ai {
+  align-self: flex-end; background: #0062FF; border-radius: 20px 20px 4px 20px; padding: 28px 32px; max-width: 90%;
+}
+.msg-ai .msg-tag { color: #DCEAFE; display: flex; justify-content: space-between; gap: 24px; }
+
+.right-col { display: flex; flex-direction: column; justify-content: space-between; gap: 32px; }
+.hero-stat {
+  background: #0A3550; border: 2px solid #194D6E; border-radius: 28px; padding: 40px;
+}
+.kicker { font-size: 24px; color: #09DD98; letter-spacing: 2px; text-transform: uppercase; margin-bottom: 12px; }
+.big-claim { font-size: 86px; font-weight: 800; line-height: 1.02; letter-spacing: -2.5px; }
+.big-claim span { color: #09DD98; }
+
+.calendar-card {
+  background: #0A3550; border: 2px solid #194D6E; border-radius: 28px; padding: 38px;
+  display: flex; flex-direction: column; gap: 22px; flex: 1; justify-content: center;
+}
+.cal-head { display: flex; justify-content: space-between; align-items: center; font-size: 26px; color: #B6CBE0; }
+.slot-old {
+  display: flex; justify-content: space-between; align-items: center; gap: 16px;
+  padding: 24px 28px; border-radius: 18px; background: #104261;
+  font-size: 30px; color: #B6CBE0;
+}
+.slot-old span:first-child { text-decoration: line-through; }
+.slot-old span:last-child { color: #FFBD59; font-weight: 600; }
+.slot-new {
+  display: flex; justify-content: space-between; align-items: center; gap: 16px;
+  padding: 26px 28px; border-radius: 18px; background: #09DD98; color: #06283D;
+  font-size: 29px; font-weight: 700;
+}
+.footer-bar { display: flex; justify-content: space-between; font-size: 24px; color: #B6CBE0; }
+</style>
+</head>
+<body>
+<div class="frame" data-composition-id="a" data-width="1920" data-height="1080">
+  <header class="topbar">
+    <div class="brand">
+      <svg width="56" height="56" viewBox="0 0 36 36" fill="none">
+        <rect width="36" height="36" rx="10" fill="#0062FF"/>
+        <rect x="9" y="15" width="3" height="6" rx="1.5" fill="#FFFFFF"/>
+        <rect x="14" y="10" width="3" height="16" rx="1.5" fill="#09DD98"/>
+        <rect x="19" y="12" width="3" height="12" rx="1.5" fill="#FFFFFF"/>
+        <rect x="24" y="15" width="3" height="6" rx="1.5" fill="#FFBD59"/>
+      </svg>
+      <span>OmniVoice.chat</span>
+    </div>
+    <div class="status-pill mono"><span class="dot"></span>DENTAL_RESCHEDULE · LIVE</div>
+  </header>
+
+  <main class="main">
+    <section class="desk-card">
+      <div class="card-head mono">
+        <span>Inbound Call Preview · Dental Clinic Desk</span>
+        <span style="color:#09DD98;">Sub-500ms</span>
+      </div>
+      <div class="wave-row">
+        <span class="wbar" style="height:26px"></span>
+        <span class="wbar" style="height:48px"></span>
+        <span class="wbar" style="height:64px"></span>
+        <span class="wbar" style="height:40px"></span>
+        <span class="wbar" style="height:22px"></span>
+        <span class="wbar" style="height:58px"></span>
+        <span class="wbar" style="height:44px"></span>
+        <span class="wbar" style="height:30px"></span>
+        <span class="wbar" style="height:54px"></span>
+        <span class="wbar" style="height:68px"></span>
+        <span class="wbar" style="height:36px"></span>
+        <span class="wbar dim" style="height:18px"></span>
+        <span class="wbar dim" style="height:14px"></span>
+      </div>
+      <div class="msg-user">
+        <div class="msg-tag mono">Patient · Nadia Rahman</div>
+        <div class="msg-body">“Move my Tuesday cleaning to later if Dr. Patel has an opening.”</div>
+      </div>
+      <div class="msg-ai">
+        <div class="msg-tag mono"><span>OmniVoice Receptionist</span><span>Google &amp; Outlook Sync</span></div>
+        <div class="msg-body">“4:30 PM is open with Dr. Patel. I moved your slot and texted confirmation.”</div>
+      </div>
+    </section>
+
+    <aside class="right-col">
+      <div class="hero-stat">
+        <div class="kicker mono">24/7 AI Receptionist</div>
+        <div class="big-claim">Sub-<span>500ms</span><br>booked.</div>
+      </div>
+      <div class="calendar-card">
+        <div class="cal-head mono">
+          <span>Calendar Sync</span>
+          <span style="color:#09DD98;">2-Way Live</span>
+        </div>
+        <div class="slot-old mono">
+          <span>TUE 2:00 PM</span>
+          <span>Released</span>
+        </div>
+        <div class="slot-new mono">
+          <span>TUE 4:30 PM</span>
+          <span>Held for Patient</span>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <footer class="footer-bar mono">
+    <span>AISOLN Product Lab</span>
+    <span>Voice · Web Chat · SMS</span>
+  </footer>
+</div>
+</body>
+</html>

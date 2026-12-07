@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="title">
+  <title id="title">OmniVoice Dialogue Prism dark symbol</title>
+  <g id="symbol">
+    <path fill="#FFFFFF" d="M 96 40 L 24 112 C 16 120 16 136 24 144 L 96 216 V 172 L 52 128 L 96 84 Z"/>
+    <path fill="#FFFFFF" d="M 160 40 L 232 112 C 240 120 240 136 232 144 L 160 216 V 172 L 204 128 L 160 84 Z"/>
+    <rect x="108" y="84" width="40" height="88" rx="20" fill="#09DD98"/>
+  </g>
+</svg>

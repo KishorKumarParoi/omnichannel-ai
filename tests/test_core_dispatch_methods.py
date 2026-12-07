@@ -1,6 +1,6 @@
 """Unit tests verifying core dispatchers resolve valid NotificationDispatcher methods."""
 
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from core.inbox_manager import OmnichannelInboxManager
 from core.notifications import notification_dispatcher
@@ -76,3 +76,45 @@ def test_salon_owner_os_outbound_calls_use_trigger_vapi_outbound_call(monkeypatc
     assert calls[2].kwargs["to_phone"] == "6175550103"
     assert calls[2].kwargs["customer_name"] == "Clara"
     assert "Signature Balayage" in calls[2].kwargs["first_message"]
+
+
+def test_booking_confirmation_falls_back_to_sms_when_whatsapp_fails(monkeypatch):
+    from core.notifications import NotificationDispatcher
+
+    dispatcher = NotificationDispatcher()
+    wa_mock = MagicMock(return_value={"status": "simulated", "channel": "whatsapp", "live_failed": True})
+    sms_mock = MagicMock(return_value={"status": "sent", "channel": "sms"})
+    monkeypatch.setattr(dispatcher, "send_whatsapp", wa_mock)
+    monkeypatch.setattr(dispatcher, "send_sms", sms_mock)
+
+    res = dispatcher.dispatch_booking_confirmation({
+        "id": "bk_1",
+        "caller_phone": "+16175550101",
+        "service": "Balayage",
+        "stylist": "Elena",
+        "start_time": "2026-11-10T14:00:00",
+    })
+    assert wa_mock.call_count == 1
+    assert sms_mock.call_count == 1
+    assert res["sms"]["status"] == "sent"
+
+
+def test_booking_confirmation_skips_sms_when_whatsapp_sent(monkeypatch):
+    from core.notifications import NotificationDispatcher
+
+    dispatcher = NotificationDispatcher()
+    wa_mock = MagicMock(return_value={"status": "sent", "channel": "whatsapp"})
+    sms_mock = MagicMock(return_value={"status": "sent", "channel": "sms"})
+    monkeypatch.setattr(dispatcher, "send_whatsapp", wa_mock)
+    monkeypatch.setattr(dispatcher, "send_sms", sms_mock)
+
+    res = dispatcher.dispatch_booking_confirmation({
+        "id": "bk_2",
+        "caller_phone": "+16175550102",
+        "service": "Haircut",
+        "stylist": "Marcus",
+        "start_time": "2026-11-10T15:00:00",
+    })
+    assert wa_mock.call_count == 1
+    assert sms_mock.call_count == 0
+    assert "sms" not in res

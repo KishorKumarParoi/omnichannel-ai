@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 863 256" width="863" height="256" role="img" aria-labelledby="title">
+  <title id="title">AISOLN Keystone Interlock lockup</title>
+  <g transform="translate(16, 20) scale(0.84)">
+  <g id="symbol">
+    <!-- Upper-left architectural A-arch ribbon -->
+    <path fill="#06283D" d="M 32 184 L 128 32 H 176 L 80 184 Z"/>
+    <!-- Interlocked lower-right S-stepping foundation beam -->
+    <path fill="#06283D" d="M 124 148 L 168 80 L 224 168 L 192 224 H 80 L 106 184 H 168 L 146 148 Z"/>
+    <!-- Signal Mint Keystone Pivot Block (exact 45° alignment) -->
+    <path fill="#09DD98" d="M 184 32 H 224 V 72 L 184 112 V 32 Z"/>
+  </g>
+  </g>
+  <g id="wordmark">
+    <path fill="#06283D" fill-rule="evenodd" d="M 301 74 L 321 74 L 358 186 L 337 186 L 327.5 162 L 294.5 162 L 285 186 L 264 186 Z M 311 99 L 300 145 L 322 145 Z"/>
+    <rect x="380" y="74" width="19" height="112" fill="#06283D"/>
+    <path fill="#06283D" d="M 491 101 L 472 101 C 471 91 465 87 456 87 C 447 87 441 91.5 441 99 C 441 107 448 110.5 462 114.5 C 482 120 497 127.5 497 151.5 C 497 174 481 188.5 459 188.5 C 435 188.5 421 174.5 421 152.5 L 440.5 152.5 C 441 165 448 172 459.5 172 C 470.5 172 477.5 165.5 477.5 154 C 477.5 142.5 470 138.5 455.5 134 C 436.5 128 423 120 423 100.5 C 423 82 437 71.5 457.5 71.5 C 478 71.5 490.5 83.5 491 101 Z"/>
+    <path fill="#06283D" fill-rule="evenodd" d="M 574 71.5 A 57 58.5 0 1 1 574 188.5 A 57 58.5 0 1 1 574 71.5 Z M 574 89 A 37.5 41 0 1 0 574 171 A 37.5 41 0 1 0 574 89 Z"/>
+    <path fill="#06283D" d="M 653 74 H 672 V 169 H 721 V 186 H 653 Z"/>
+    <path fill="#06283D" d="M 739 74 H 760 L 808 153 V 74 H 827 V 186 H 806 L 758 107 V 186 H 739 Z"/>
+  </g>
+</svg>

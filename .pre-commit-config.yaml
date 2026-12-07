@@ -1,0 +1,28 @@
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: check-yaml
+      - id: check-json
+      - id: end-of-file-fixer
+      - id: trailing-whitespace
+      - id: detect-private-key
+      - id: check-added-large-files
+        args: ['--maxkb=2048']
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.8.6
+    hooks:
+      - id: ruff
+        args: ['--select', 'E9,F63,F7,F82']
+  - repo: local
+    hooks:
+      - id: block-secrets-and-live-db
+        name: Block .env, credentials, and salon_bookings.db
+        entry: bash -c 'git diff --cached --name-only | grep -E "^(\.env|credentials/|salon_bookings\.db)" && exit 1 || exit 0'
+        language: system
+        pass_filenames: false
+      - id: offline-pytest-smoke
+        name: Offline pytest smoke suite
+        entry: bash -c 'PYTHON_DOTENV_DISABLED=1 .venv/bin/python -m pytest tests/test_platform_ops.py tests/test_recovery_security.py tests/test_review_delivery.py tests/test_claude_recovery.py -q'
+        language: system
+        pass_filenames: false

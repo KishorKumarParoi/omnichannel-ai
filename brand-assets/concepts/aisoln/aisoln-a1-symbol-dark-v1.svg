@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="title">
+  <title id="title">AISOLN Aperture A dark symbol</title>
+  <g id="symbol">
+    <path fill="#FFFFFF" d="M 108 32 H 148 L 228 224 H 180 L 160 174 H 100 L 118 136 H 145 L 128 92 L 76 224 H 28 Z"/>
+    <circle cx="204" cy="60" r="22" fill="#09DD98"/>
+  </g>
+</svg>

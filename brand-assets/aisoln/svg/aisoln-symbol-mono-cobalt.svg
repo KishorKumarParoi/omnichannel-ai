@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="title">
+  <title id="title">AISOLN Keystone Prism symbol (mono cobalt)</title>
+  <g id="symbol">
+    <path fill="#0062FF" d="M 28 224 L 116 32 H 164 L 76 224 Z"/>
+    <path fill="#0062FF" d="M 116 224 L 154 140 L 194 224 Z"/>
+    <path fill="#0062FF" d="M 176 58 L 228 172 H 180 L 152 110 Z"/>
+  </g>
+</svg>

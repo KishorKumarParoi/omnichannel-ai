@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 859 256" width="859" height="256" role="img" aria-labelledby="title">
+  <title id="title">AISOLN Aperture A lockup</title>
+  <g transform="translate(16, 20) scale(0.84)">
+  <g id="symbol">
+    <!-- Left & Crown Architectural A-Frame (strict parallel (5,-12) geometry, zero jagged notch!) -->
+    <path fill="#06283D" d="M 108 32 H 148 L 228 224 H 180 L 164 186 H 108 L 123 150 H 149 L 128 96 L 76 224 H 28 Z"/>
+    <!-- Signature Signal Mint AI Node locked optically to the right shoulder (r=23) -->
+    <circle cx="196" cy="56" r="23" fill="#09DD98"/>
+  </g>
+  </g>
+  <g id="wordmark">
+    <path fill="#06283D" fill-rule="evenodd" d="M 301 74 L 321 74 L 358 186 L 337 186 L 327.5 162 L 294.5 162 L 285 186 L 264 186 Z M 311 99 L 300 145 L 322 145 Z"/>
+    <rect x="380" y="74" width="19" height="112" fill="#06283D"/>
+    <path fill="#06283D" d="M 494 102 L 474.5 102 C 473.5 91.5 467 86.5 457.5 86.5 C 448 86.5 441.5 91.5 441.5 99 C 441.5 107 449 110.5 463.5 114.5 C 484 120.5 499 128 499 152 C 499 174.5 482.5 188.5 460 188.5 C 435.5 188.5 421 174.5 421 152.5 L 440.5 152.5 C 441.5 165.5 449 172.5 460.5 172.5 C 472 172.5 479 166 479 154 C 479 142.5 471.5 138.5 456.5 134 C 437 128 423 120 423 100.5 C 423 81.5 437.5 71.5 458.5 71.5 C 479.5 71.5 493 83.5 494 102 Z"/>
+    <path fill="#06283D" fill-rule="evenodd" d="M 576 71.5 A 57 58.5 0 1 1 576 188.5 A 57 58.5 0 1 1 576 71.5 Z M 576 89 A 37.5 41 0 1 0 576 171 A 37.5 41 0 1 0 576 89 Z"/>
+    <path fill="#06283D" d="M 655 74 H 674 V 169 H 723 V 186 H 655 Z"/>
+    <path fill="#06283D" d="M 735 74 H 756 L 804 153 V 74 H 823 V 186 H 802 L 754 107 V 186 H 735 Z"/>
+  </g>
+</svg>

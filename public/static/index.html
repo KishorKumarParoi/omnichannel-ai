@@ -1342,120 +1342,18 @@
            PANE 3: CALL INTELLIGENCE REPORTS & WARM LEAD RE-DIALER
            ===================================================================== -->
       <div class="owner-tab-pane" id="pane-calls">
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:18px; flex-wrap:wrap; gap:12px;">
-          <div>
-            <h4 style="font-size:16px; font-weight:800; color:#fff; margin:0 0 2px 0;">Caller Intelligence &amp; Lead Scoring Feed</h4>
-            <p style="font-size:12.5px; color:#94a3b8; margin:0;">Every phone call is transcribed, sentiment-analyzed, and scored for conversion potential.</p>
-          </div>
-          <div style="display:flex; gap:8px;">
-            <button onclick="triggerSimulateCallReport()" class="btn-ghost" style="padding:7px 14px; font-size:12px; border-radius:8px;">+ Simulate New Call</button>
-            <button onclick="triggerAngryCustomerSimulation()" class="btn-ghost" style="padding:7px 14px; font-size:12px; border-radius:8px; border-color:rgba(244,63,94,0.4); color:#fb7185;">🛡️ Test De-escalation</button>
-          </div>
-        </div>
-
-        <div class="call-reports-table" id="callReportsContainer">
-          <!-- Row 1: High Potential Unbooked Lead -->
-          <div class="call-report-row">
-            <div>
-              <div style="display:flex; align-items:center; gap:8px; margin-bottom:4px;">
-                <span style="font-size:14px; font-weight:800; color:#fff;">Jessica Miller</span>
-                <span class="lead-badge high">🔥 HIGH POTENTIAL ($1,400 LTV)</span>
-                <span style="font-size:11px; color:#94a3b8;">118s &bull; +1 (617) 271-8180</span>
-              </div>
-              <div style="font-size:12px; color:#cbd5e1; max-width:620px;">
-                Inquired about Marcus's availability for Saturday Balayage &amp; Foilayage ($280). Loved pricing, dropped off to verify schedule with partner.
-              </div>
-            </div>
-            <div style="display:flex; gap:8px; align-items:center;">
-              <button onclick="redialLeadAction('+16172718180', 'Jessica Miller', 'Signature Balayage')" class="btn-primary" style="padding:8px 16px; font-size:11.5px; font-weight:800; border-radius:8px; background:linear-gradient(135deg, #f59e0b, #d97706); color:#000;">
-                📞 Sofia Re-Dial Lead
-              </button>
-            </div>
-          </div>
-
-          <!-- Row 2: Converted Appointment -->
-          <div class="call-report-row">
-            <div>
-              <div style="display:flex; align-items:center; gap:8px; margin-bottom:4px;">
-                <span style="font-size:14px; font-weight:800; color:#fff;">David Kim</span>
-                <span class="lead-badge converted">🟢 CONVERTED ($1,850 LTV)</span>
-                <span style="font-size:11px; color:#94a3b8;">94s &bull; +1 (667) 307-0119</span>
-              </div>
-              <div style="font-size:12px; color:#cbd5e1; max-width:620px;">
-                HydraFacial MD Deluxe confirmed for Friday 3:00 PM with Elena. Calendar invite and WhatsApp auto-receipt sent.
-              </div>
-            </div>
-            <div style="display:flex; gap:8px; align-items:center;">
-              <span style="font-size:11.5px; color:#34d399; font-weight:700;">✓ Synced to Neon &amp; GCal</span>
-            </div>
-          </div>
-
-          <!-- Row 3: De-escalated Dissatisfied Customer -->
-          <div class="call-report-row" style="border-left:3px solid #f43f5e;">
-            <div>
-              <div style="display:flex; align-items:center; gap:8px; margin-bottom:4px;">
-                <span style="font-size:14px; font-weight:800; color:#fff;">Amanda Cross</span>
-                <span class="lead-badge lost">⚠️ PACIFIED / DE-ESCALATED</span>
-                <span style="font-size:11px; color:#fb7185;">Sentiment: Frustrated</span>
-              </div>
-              <div style="font-size:12px; color:#cbd5e1; max-width:620px;">
-                Customer complained about Newbury parking delay on previous visit. Sofia acknowledged with deep empathy, offered $50 voucher, and alerted salon owner on Slack.
-              </div>
-            </div>
-            <div style="display:flex; gap:8px; align-items:center;">
-              <span style="font-size:11.5px; color:#f59e0b; font-weight:700;">Slack Alert Dispatched</span>
-            </div>
-          </div>
+        <h4>Verified call reports</h4>
+        <p>Review AI-assessed call feedback and identify customers who may need follow-up.</p>
+        <button type="button" onclick="loadOwnerCallReports()" class="btn-ghost">Refresh reports</button>
+        <div class="call-reports-table" id="callReportsContainer" aria-live="polite">
+          Sign in to your business organization to view reports.
         </div>
       </div>
 
-      <!-- =====================================================================
-           PANE 4: 6-HOUR AUTOMATED REVIEWS & SLACK BOT ALERTS
-           ===================================================================== -->
       <div class="owner-tab-pane" id="pane-reviews">
-        <div style="display:grid; grid-template-columns:1fr 1fr; gap:20px; flex-wrap:wrap;">
-          <div>
-            <h4 style="font-size:16px; font-weight:800; color:#fff; margin:0 0 6px 0;">6-Hour Post-Service Review Engine</h4>
-            <p style="font-size:12.5px; color:#94a3b8; line-height:1.5;">
-              6 hours after service completion, Sofia dispatches an interactive 1-to-5 star rating link to the customer via WhatsApp and Email.
-            </p>
-
-            <div style="background:rgba(18,24,38,0.8); border:1px solid rgba(255,255,255,0.1); border-radius:14px; padding:16px; margin-top:14px;">
-              <div style="font-size:12px; font-weight:800; color:#fbbf24; margin-bottom:6px;">✦ Smart Rating Routing:</div>
-              <ul style="font-size:12px; color:#cbd5e1; padding-left:18px; margin:0; line-height:1.6;">
-                <li><b>5-Star Rating:</b> Customer is redirected to Google Maps / Yelp to leave a public review, and a celebration alert posts to Slack.</li>
-                <li><b>1 to 3 Star Rating:</b> Customer is thanked for feedback, and an <b>Urgent Alert</b> posts to owner's Slack so the owner can intervene before any public review!</li>
-              </ul>
-            </div>
-
-            <div style="display:flex; gap:10px; margin-top:18px; flex-wrap:wrap;">
-              <button onclick="simulateReviewSubmission(5)" class="btn-primary" style="padding:9px 18px; font-size:12px; font-weight:700; border-radius:8px; background:linear-gradient(135deg, #10b981, #059669);">
-                ⭐ Test 5-Star Review Flow
-              </button>
-              <button onclick="simulateReviewSubmission(2)" class="btn-ghost" style="padding:9px 18px; font-size:12px; font-weight:700; border-radius:8px; border-color:rgba(244,63,94,0.4); color:#fb7185;">
-                🚨 Test 2-Star Detractor Alert
-              </button>
-              <button onclick="triggerDispatch6hReview()" class="btn-ghost" style="padding:9px 18px; font-size:12px; font-weight:700; border-radius:8px; border-color:rgba(56,189,248,0.4); color:#38bdf8;">
-                📬 Dispatch 6h Review Request (WhatsApp/SMS)
-              </button>
-            </div>
-          </div>
-
-          <!-- Real-Time Slack Alert Simulator -->
-          <div>
-            <h4 style="font-size:16px; font-weight:800; color:#fff; margin:0 0 6px 0;">Live Slack Bot Notification Preview</h4>
-            <p style="font-size:12.5px; color:#94a3b8;">What you see on your Slack workspace (`U0A57CPCBRC`):</p>
-            <div class="slack-box-replica green" id="slackAlertPreview">
-              <div style="font-size:11px; font-weight:800; color:#2eb67d; text-transform:uppercase; margin-bottom:4px;">✦ SLACK BOT &bull; SALON REVIEWS</div>
-              <div style="font-size:14px; font-weight:800; color:#ffffff;">🌟 New 5-STAR Review Received!</div>
-              <div style="font-size:12px; color:#cbd5e1; margin:6px 0;">
-                <b>Customer:</b> Victoria Thorne &bull; <b>Rating:</b> ⭐⭐⭐⭐⭐ (5.0)<br>
-                <i>"Marcus is a master colorist. Balayage turned out beyond perfection! Sofia rebooking on WhatsApp was so seamless."</i>
-              </div>
-              <div style="font-size:10.5px; color:#2eb67d; font-weight:700;">✓ Customer redirected to Google Business Profile link</div>
-            </div>
-          </div>
-        </div>
+        <h4>Post-service reviews</h4>
+        <p>Email and WhatsApp review invitations are pending a verified service-completion workflow.</p>
+        <p>Use the call report to identify follow-ups. Review requests will use the same rules for every eligible customer.</p>
       </div>
 
       <!-- =====================================================================

@@ -1,0 +1,828 @@
+<!doctype html>
+<html lang="en" data-type="software" data-radius="soft" data-ground="sky" data-buttons="tonal" data-motion>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>OmniVoice.chat: AI receptionist for busy front desks</title>
+<meta name="description" content="OmniVoice answers phone calls, WhatsApp, Instagram, Messenger, and web chat around the clock and locks bookings into Google Calendar.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="OmniVoice.chat: AI receptionist for busy front desks">
+<meta property="og:description" content="24/7 phone and messaging receptionist with real-time Google Calendar slot locking.">
+<meta property="og:image" content="/share.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon.ico" sizes="32x32">
+<link rel="apple-touch-icon" href="/apple-touch-icon-180x180.png">
+<link rel="manifest" href="/site.webmanifest">
+<meta name="theme-color" content="#1c1c1c">
+<link rel="canonical" href="https://omnivoice.chat/">
+<meta name="site-kind" content="software">
+<meta name="page-type" content="software">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="preconnect" href="https://clerk.kishor.tech" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Host+Grotesk:wght@400..700&family=JetBrains+Mono:wght@400..500&display=swap" rel="stylesheet">
+<script>
+  window.__clerk_publishable_key = "pk_test_sample_placeholder";
+</script>
+<script
+  async
+  crossorigin="anonymous"
+  data-clerk-publishable-key="pk_test_sample_placeholder"
+  src="https://cdn.jsdelivr.net/npm/@clerk/clerk-js@5/dist/clerk.browser.js"
+></script>
+<link rel="stylesheet" href="/assets/system.css">
+<link rel="stylesheet" href="/assets/ui/cards.css">
+<link rel="stylesheet" href="/assets/motion/motion.css">
+<link rel="stylesheet" href="/assets/backgrounds/backgrounds.css">
+<link rel="stylesheet" href="/assets/layout/layout.css">
+<link rel="stylesheet" href="/assets/icons/icon.css">
+<link rel="stylesheet" href="/assets/ui/base.css">
+<link rel="stylesheet" href="/assets/ui/window/fragment.css">
+<link rel="stylesheet" href="/assets/ui/chat/fragment.css">
+<link rel="stylesheet" href="/assets/ui/voice/fragment.css">
+<link rel="stylesheet" href="/assets/ui/notify/fragment.css">
+<link rel="stylesheet" href="/assets/ui/toggles/fragment.css">
+<link rel="stylesheet" href="/assets/ui/checklist/fragment.css">
+<link rel="stylesheet" href="/assets/ui/calendar/fragment.css">
+<link rel="stylesheet" href="/assets/diagrams/diagram.css">
+<link rel="stylesheet" href="/assets/moments/counter-rolls/moment.css">
+<style>
+:root {
+  --p-bg: #1c1c1c; --p-surface: #262626; --p-ink: #f1f1ef; --p-muted: #9a9b96;
+  --p-accent: #8fa68e; --p-accent-ink: #1c1c1c; --p-action: #8fa68e; --p-action-ink: #1c1c1c;
+  --p-inv-bg: #c8c5ba; --p-inv-surface: #bab8ae; --p-inv-ink: #1c1c1c; --p-inv-muted: #454442;
+  --p-inv-accent: #1c1c1c; --p-inv-accent-ink: #c8c5ba; --p-inv-action: #1c1c1c; --p-inv-action-ink: #c8c5ba;
+  --font-display: "Host Grotesk", system-ui, sans-serif;
+  --font-text: "Host Grotesk", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  --display-weight: 500;
+  --display-tracking: -0.035em;
+  --display-tracking-xl: -0.04em;
+}
+</style>
+<script>document.documentElement.classList.add('m-enter');setTimeout(()=>document.documentElement.classList.add('m-enter-done'),700)</script>
+<script src="/assets/backgrounds/backgrounds.js"></script>
+<script>document.documentElement.classList.add('mo-js');setTimeout(()=>document.documentElement.classList.add('mo-safe'),2500)</script>
+<link rel="modulepreload" href="/assets/moments/moments.js">
+<link rel="modulepreload" href="/assets/moments/lib.js">
+<link rel="modulepreload" href="/assets/moments/counter-rolls/moment.js">
+<style>
+  /* Secondary button outline contrast on dark ground */
+  .hero .btn--secondary { border-color: color-mix(in oklab, var(--ink) 28%, transparent); }
+
+  /* Hero collage pieces sit cleanly over the painted landscape ground */
+  .hero__art > .ly-piece { z-index: 2; }
+  .hero__art .ui-win {
+    --fx-bg: #ffffff; --fx-surface: #f4f5f6; --fx-ink: #16181a; --fx-muted: #52575e; --fx-accent: #3f6a92; --fx-accent-ink: #ffffff;
+  }
+  .hero__art .ui-win__main { padding-right: var(--ly-cut-room); }
+  .hero__art .ui-win__age { display: none; }
+  .hero__art > .ly-piece--note {
+    left: var(--s-6); bottom: var(--s-6); width: 300px; z-index: 3;
+    background: #ffffff; color: #16181a; border-radius: 12px; padding: 14px 16px;
+    border: 1px solid rgb(0 0 0 / 0.08);
+    box-shadow: 0 18px 44px -20px rgb(0 0 0 / 0.45);
+    font: 400 13px/1.4 var(--font-text);
+  }
+  .hero__note-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 6px; }
+  .hero__note-head h4 { font: 600 14px/1.3 var(--font-text); color: #16181a; margin: 0; }
+  .hero__note-chip {
+    display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border-radius: 99px;
+    font-size: 12px; font-weight: 500; background: #e7f4ec; color: #17673f; white-space: nowrap;
+  }
+  .hero__note-row {
+    display: flex; align-items: center; gap: 8px; padding: 6px 0;
+    border-top: 1px solid rgb(0 0 0 / 0.07); color: #3d4247; font-size: 13px;
+  }
+  .hero__note-row b { font-weight: 500; color: #16181a; }
+  .hero__note-dot {
+    width: 18px; height: 18px; border-radius: 50%; flex: none; display: grid; place-items: center;
+    background: #e7f4ec; color: #17673f; font-size: 12px; font-weight: 600;
+  }
+  .hero__proof { font-size: var(--t-small); color: var(--muted); }
+  @media (max-width: 1023px) {
+    .hero__art > .ly-piece--note { left: var(--s-4); bottom: var(--s-4); width: 270px; }
+  }
+
+  /* App frame (sections-library.md app-frame) */
+  .app.ui {
+    display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    margin-top: var(--s-7);
+    --fx-bg: #222326; --fx-surface: #262626; --fx-ink: #f1f1ef; --fx-muted: #b0b1ac; --fx-accent: #8fa68e; --fx-accent-ink: #1c1c1c;
+    background: var(--u-bg); border: 1px solid var(--u-border); border-radius: var(--u-r); box-shadow: var(--u-shadow);
+  }
+  .app > .app__pane { position: relative; min-width: 0; min-height: 0; overflow: hidden; }
+  .app > .app__pane + .app__pane { border-left: 1px solid var(--u-line); }
+  .app > .app__pane > .ui-panel { width: 100%; border: 0; border-radius: 0; box-shadow: none; }
+  .app > .app__pane::after {
+    content: ""; position: absolute; inset: auto 0 0 0; height: 48px;
+    background: linear-gradient(transparent, var(--u-bg)); pointer-events: none;
+  }
+  @media (min-width: 1024px) and (max-width: 1279px) {
+    .app.ui { grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); }
+  }
+  @media (max-width: 1023px) {
+    .app.ui { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+    .app > .app__pane--list { max-height: 252px; }
+    .app > .app__pane--list::after { display: none; }
+    .app .ui-win__side { display: none; }
+    .app .ui-win__body { grid-template-columns: minmax(0, 1fr); }
+    .app > .app__pane + .app__pane { border-left: 0; border-top: 1px solid var(--u-line); }
+  }
+  @media (max-width: 639px) {
+    .app.ui { grid-template-rows: minmax(0, 1fr); }
+    .app > .app__pane--list { display: none; }
+    .app > .app__pane + .app__pane { border-top: 0; }
+  }
+
+  /* Features 2x2: keep muted text inside mocks readable (4.5:1+) and fit 1024/390 inside 2 screens */
+  #features .panel { --p-h: 264px; }
+  #features .stage { --fx-muted: #b8b9b4; --fade-h: 44px; }
+  @media (max-width: 639px) {
+    #features .panel { --p-h: 136px; }
+    #features .card { --c-pad: 18px; }
+    #features .card > .panel { margin-top: 16px; }
+    #features .stage { --fade-h: 32px; }
+  }
+
+  /* Counter-rolls stats band: fills 1 screen cleanly without leaving void on desktop or overflowing 1 screen on phone */
+  .facts-lead { margin-top: var(--s-4); max-width: 58ch; font-size: var(--t-lead); color: var(--ink); }
+  .facts-stats { margin-top: var(--s-7); row-gap: var(--s-7); }
+  .facts-stat { border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); padding-block: var(--s-6); display: grid; gap: var(--s-3); align-content: start; min-height: 220px; }
+  @media (max-width: 639px) {
+    .facts-lead { font-size: var(--t-body); margin-top: var(--s-3); }
+    .facts-stats { margin-top: var(--s-5); row-gap: var(--s-2); }
+    .facts-stat { min-height: 0; border-bottom: 0; padding-block: var(--s-3); gap: var(--s-1); }
+  }
+
+  /* Integrations diagram split frame: node tiles white on light sky ground */
+  #integrations .frame--split { --ratio: 0px; min-height: 540px; --card: #ffffff; }
+  #integrations .frame--split > .dg { width: 100%; height: 100%; --frag: #ffffff; }
+
+  /* Demo booking split frame with calendar UI */
+  #book .frame--split { --ratio: 0px; min-height: 560px; }
+  #book .stage { --fx-bg: #ffffff; --fx-surface: #f4f5f6; --fx-ink: #16181a; --fx-muted: #52575e; --fx-accent: #3f6a92; --fx-accent-ink: #ffffff; }
+  #book .form { margin-top: var(--s-2); }
+  .form--on-dark { --error: #ff8a80; }
+  @media (max-width: 639px) {
+    #book .form { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-3); }
+    #book .frame--split { min-height: 316px; }
+    #book .ui-cal__ev:nth-of-type(n+2) { display: none; }
+    .footer__legal { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: var(--gutter); row-gap: var(--s-2); align-items: center; }
+    .footer__legal-links { display: flex; gap: var(--s-4); }
+    .footer__legal > .socials, .footer__legal > .footer__credits { grid-column: 1 / -1; }
+  }
+
+  /* Phone close button height matches .xlOf (56px) so footer statement keeps single-action parity */
+  @media (max-width: 639px) {
+    footer.closing .close--type > .btn--xl { height: 56px; font-size: 20px; }
+  }
+</style>
+</head>
+<body>
+
+<header class="nav">
+  <div class="wrap nav__bar">
+    <a class="skip-link" href="#top">Skip to content</a>
+    <a class="nav__logo" href="#top"><svg viewBox="0 0 256 256" fill="none" aria-hidden="true" width="24" height="24"><path d="M 54.8 54.8 A 103.5 103.5 0 0 1 201.2 201.2 A 12 12 0 0 1 184.2 184.2 A 79.5 79.5 0 0 0 71.8 71.8 A 12 12 0 0 1 54.8 54.8 Z" fill="currentColor"/><path d="M 154.8 228 A 103.5 103.5 0 0 1 28 101.2 A 12 12 0 0 1 51.2 107.4 A 79.5 79.5 0 0 0 148.6 204.8 A 12 12 0 0 1 154.8 228 Z" fill="currentColor"/><path d="M 170.1 85.9 A 59.5 59.5 0 0 1 85.9 170.1 A 11 11 0 0 1 101.5 154.5 A 37.5 37.5 0 0 0 154.5 101.5 A 11 11 0 0 1 170.1 85.9 Z" fill="#09DD98"/><circle cx="128" cy="128" r="17" fill="currentColor"/></svg>OmniVoice</a>
+    <nav class="nav__links" aria-label="Main">
+      <div class="nav__item">
+        <a class="nav__link" href="#product">Inbox <svg class="chev" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+        <div class="nav__menu">
+          <div class="wrap grid">
+            <div class="menu-col span-3">
+              <p class="t-label">Receptionist</p>
+              <a href="#product">Inbox queue<span>Calls and messages together</span></a>
+              <a href="#features">Desk features<span>Hours, buffers, and transfers</span></a>
+              <a href="#facts">Timing specs<span>Latency and coverage hours</span></a>
+            </div>
+            <div class="menu-col span-3">
+              <p class="t-label">Connect</p>
+              <a href="#integrations">Integrations<span>Calendar, voice, and CRMs</span></a>
+              <a href="#book">Demo calendar<span>Test booking on your schedule</span></a>
+              <a href="workspace.html">Sample workspace<span>Explore the demo dashboard</span></a>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="nav__item"><a class="nav__link" href="#features">Features</a></div>
+      <div class="nav__item"><a class="nav__link" href="#integrations">Integrations</a></div>
+      <div class="nav__item"><a class="nav__link" href="#faq">Questions</a></div>
+    </nav>
+    <div class="nav__actions" style="gap:10px;">
+      <a class="nav__link" href="workspace.html" onclick="if(window.Clerk&&window.Clerk.openSignIn){event.preventDefault();window.Clerk.openSignIn({afterSignInUrl:'/workspace.html',afterSignUpUrl:'/workspace.html'});}">Log in</a>
+      <a class="nav__link" href="workspace.html" onclick="if(window.Clerk&&window.Clerk.openSignUp){event.preventDefault();window.Clerk.openSignUp({afterSignInUrl:'/workspace.html',afterSignUpUrl:'/workspace.html'});}">Sign up</a>
+      <a class="nav__link" href="workspace.html?sample=1">Sample</a>
+      <a class="btn btn--primary" href="#book">Book a demo</a>
+    </div>
+    <button class="nav__toggle" type="button" aria-expanded="false" aria-label="Menu">
+      <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M2 5h14M2 13h14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+    </button>
+  </div>
+</header>
+
+<main id="top">
+  <!-- Screen 1: Hero (hero-collage) -->
+  <section class="hero hero--collage" data-enter aria-labelledby="hero-h">
+    <div class="wrap">
+      <div class="hero-text grid hero__grid">
+        <div class="hero__text span-5">
+          <h1 id="hero-h">AI receptionist for busy front desks</h1>
+          <p class="hero__lead">OmniVoice answers phone calls, WhatsApp, Instagram, Messenger, and web chat 24/7, locking appointments straight into Google Calendar.</p>
+          <div class="btn-row">
+            <a class="btn btn--primary" href="#book">Book a demo<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a>
+            <a class="btn btn--secondary" href="workspace.html">Open workspace</a>
+          </div>
+          <p class="hero__proof">Target response under 500 ms across 5 live channels.</p>
+        </div>
+        <div class="hero__art frame span-6 start-7"
+             data-fx="painterly-landscape"
+             data-fx-palette='{"bg":"#a3b0b6","surface":"#c8d3d8","ink":"#25303a","accent":"#c49a6c"}'
+             data-fx-params='{"blur":1,"brush":0.35,"slope":0,"hillY":0.3,"horizon":0.62,"grain":0,"calm":0.55,"calmX":0.5,"calmY":0.55}'
+             data-fx-seed="7"
+             role="img"
+             aria-label="OmniVoice inbox across phone and messaging channels with a locked Thursday appointment card">
+          <div class="ly-piece ly-piece--main ui ui-panel ui-win" aria-hidden="true">
+            <div class="ui-win__bar">
+              <span class="ui-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="ui-win__crumb">OmniVoice <i>/</i> <b>Reception</b></span>
+              <span class="ui-spacer"></span>
+              <span class="ui-win__search"><svg class="ui-icon" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3"/></svg><span class="ui-win__ph">Search</span><span class="ui-kbd">/</span></span>
+            </div>
+            <div class="ui-win__body">
+              <nav class="ui-win__side">
+                <span class="ui-win__nav is-on"><svg class="ui-icon" viewBox="0 0 16 16"><path d="M2.5 9h3l1 1.5h3l1-1.5h3"/><path d="M2.5 9 4 3.5h8L13.5 9v3.5h-11z"/></svg>Inbox<em>14</em></span>
+                <span class="ui-win__nav"><svg class="ui-icon" viewBox="0 0 16 16"><circle cx="8" cy="6" r="2.5"/><path d="M3.5 13.5c.6-2.3 2.4-3.5 4.5-3.5s3.9 1.2 4.5 3.5"/></svg>Voice<em>3</em></span>
+                <span class="ui-win__nav"><svg class="ui-icon" viewBox="0 0 16 16"><path d="m3.5 8.4 2.8 2.8 6.2-6.4"/></svg>Booked<em>11</em></span>
+                <span class="ui-win__label">Channels</span>
+                <span class="ui-win__nav"><span class="ui-win__hash">#</span>WhatsApp</span>
+                <span class="ui-win__nav"><span class="ui-win__hash">#</span>Instagram</span>
+              </nav>
+              <div class="ui-win__main">
+                <div class="ui-win__cols"><span>Caller</span><span>Request</span><span>Status</span><span class="ui-win__age">Time</span></div>
+                <ul class="ui-win__rows">
+                  <li class="ui-win__row"><span class="ui-avatar" data-tone="1">HN</span><span class="ui-win__who">Hannah Novak</span><span class="ui-win__sub">Thu 14:30</span><span class="ui-win__st is-done">Booked</span><span class="ui-win__age">1m</span></li>
+                  <li class="ui-win__row"><span class="ui-avatar" data-tone="3">AL</span><span class="ui-win__who">Alvira</span><span class="ui-win__sub">Fri consult</span><span class="ui-win__st">Active</span><span class="ui-win__age">3m</span></li>
+                  <li class="ui-win__row"><span class="ui-avatar" data-tone="4">MC</span><span class="ui-win__who">Miriam Cohen</span><span class="ui-win__sub">Suite 2</span><span class="ui-win__st is-done">Booked</span><span class="ui-win__age">8m</span></li>
+                  <li class="ui-win__row"><span class="ui-avatar" data-tone="2">TH</span><span class="ui-win__who">Tomás Herrera</span><span class="ui-win__sub">Fees</span><span class="ui-win__st is-you">Handoff</span><span class="ui-win__age">12m</span></li>
+                  <li class="ui-win__row"><span class="ui-avatar" data-tone="5">CB</span><span class="ui-win__who">Claire Brennan</span><span class="ui-win__sub">First visit</span><span class="ui-win__st is-done">Booked</span><span class="ui-win__age">19m</span></li>
+                  <li class="ui-win__row"><span class="ui-avatar" data-tone="1">KS</span><span class="ui-win__who">Kenji Sato</span><span class="ui-win__sub">Night slot</span><span class="ui-win__st is-done">Booked</span><span class="ui-win__age">27m</span></li>
+                </ul>
+              </div>
+            </div>
+          </div>
+          <div class="ly-piece ly-piece--note" aria-hidden="true">
+            <div class="hero__note-head">
+              <h4>Google Calendar locked</h4>
+              <span class="hero__note-chip">Confirmed</span>
+            </div>
+            <div class="hero__note-row"><span class="hero__note-dot">✓</span><span><b>Thu 14:30</b> with Hannah Novak</span></div>
+            <div class="hero__note-row"><span class="hero__note-dot">✓</span><span><b>WhatsApp</b> confirmation queued</span></div>
+            <div class="hero__note-row"><span class="hero__note-dot">✓</span><span><b>Room 3</b> buffer verified</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Screen 2: App Frame -->
+  <section class="section" id="product" aria-labelledby="product-h">
+    <div class="wrap">
+      <div class="grid">
+        <div class="section-head span-5">
+          <h2 id="product-h">Every call and chat in one inbox</h2>
+        </div>
+        <div class="span-6 start-7 stack-4">
+          <p>Phone transcripts, WhatsApp, Instagram, Messenger, and web chat arrive in one queue next to the active thread and calendar hold.</p>
+          <p><a class="link" href="workspace.html">Explore the sample console</a></p>
+        </div>
+      </div>
+      <div class="ui app fill" role="img" aria-label="OmniVoice queue beside an active WhatsApp booking thread" data-ui-pause-host>
+        <div class="app__pane app__pane--list">
+          <div class="ui ui-panel ui-win" data-ui="window" data-open="Open" data-work="Checking" data-done="Booked">
+            <div class="ui-win__bar">
+              <span class="ui-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="ui-win__crumb">OmniVoice <i>/</i> <b>Inbox</b></span>
+              <span class="ui-spacer"></span>
+              <span class="ui-win__search" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3"/></svg><span class="ui-win__ph">Filter</span><span class="ui-kbd">/</span></span>
+            </div>
+            <div class="ui-win__body">
+              <nav class="ui-win__side" aria-hidden="true">
+                <span class="ui-win__nav is-on"><svg class="ui-icon" viewBox="0 0 16 16"><path d="M2.5 9h3l1 1.5h3l1-1.5h3"/><path d="M2.5 9 4 3.5h8L13.5 9v3.5h-11z"/></svg>Queue<em>18</em></span>
+                <span class="ui-win__nav"><svg class="ui-icon" viewBox="0 0 16 16"><circle cx="8" cy="6" r="2.5"/><path d="M3.5 13.5c.6-2.3 2.4-3.5 4.5-3.5s3.9 1.2 4.5 3.5"/></svg>Assigned<em>4</em></span>
+                <span class="ui-win__nav"><svg class="ui-icon" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5"/><path d="M8 5v3l2 1.5"/></svg>Hold<em>2</em></span>
+                <span class="ui-win__nav"><svg class="ui-icon" viewBox="0 0 16 16"><path d="m3.5 8.4 2.8 2.8 6.2-6.4"/></svg>Booked<em>12</em></span>
+                <span class="ui-win__label">Desk</span>
+                <span class="ui-win__nav"><span class="ui-win__hash">#</span>Phone</span>
+                <span class="ui-win__nav"><span class="ui-win__hash">#</span>WhatsApp</span>
+              </nav>
+              <div class="ui-win__main">
+                <div class="ui-win__cols" aria-hidden="true"><span>Contact</span><span>Thread</span><span>Status</span><span>Age</span></div>
+                <ul class="ui-win__rows">
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="1">HN</span><span class="ui-win__who">Hannah Novak</span><span class="ui-win__sub">Thu consult</span><span class="ui-win__st" data-st>Open</span><span class="ui-win__age">1m</span></li>
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="3">AL</span><span class="ui-win__who">Alvira</span><span class="ui-win__sub">Fri check-up</span><span class="ui-win__st" data-st>Open</span><span class="ui-win__age">4m</span></li>
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="4">MC</span><span class="ui-win__who">Miriam Cohen</span><span class="ui-win__sub">Fee quote</span><span class="ui-win__st" data-st>Open</span><span class="ui-win__age">7m</span></li>
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="2">TH</span><span class="ui-win__who">Tomás Herrera</span><span class="ui-win__sub">Plan check</span><span class="ui-win__st is-you" data-st>Staff</span><span class="ui-win__age">11m</span></li>
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="5">CB</span><span class="ui-win__who">Claire Brennan</span><span class="ui-win__sub">Intake sent</span><span class="ui-win__st is-done" data-st>Booked</span><span class="ui-win__age">15m</span></li>
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="1">KS</span><span class="ui-win__who">Kenji Sato</span><span class="ui-win__sub">Thu 17:15</span><span class="ui-win__st is-done" data-st>Booked</span><span class="ui-win__age">21m</span></li>
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="3">NB</span><span class="ui-win__who">Nadia Benali</span><span class="ui-win__sub">Reminder ok</span><span class="ui-win__st is-done" data-st>Booked</span><span class="ui-win__age">29m</span></li>
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="4">OG</span><span class="ui-win__who">Owen Gallagher</span><span class="ui-win__sub">Desk hours</span><span class="ui-win__st is-done" data-st>Booked</span><span class="ui-win__age">36m</span></li>
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="2">MK</span><span class="ui-win__who">Marta Kowalska</span><span class="ui-win__sub">Tue follow-up</span><span class="ui-win__st is-done" data-st>Booked</span><span class="ui-win__age">44m</span></li>
+                </ul>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="app__pane app__pane--open" data-ui-loop>
+          <div class="ui ui-panel ui-chat" data-ui="chat">
+            <div class="ui-head">
+              <span class="ui-agent" aria-hidden="true"></span>
+              <div class="ui-title">OmniVoice Reception</div>
+              <span class="ui-chat__online">Live</span>
+              <span class="ui-spacer"></span>
+            </div>
+            <div class="ui-chat__body">
+              <div class="ui-chat__day">Thursday, 14:30</div>
+              <div class="ui-msg ui-msg--me" data-chat-q>
+                <span class="ui-msg__text">Can I book a 60-minute session on Thursday afternoon at the main front desk?</span>
+              </div>
+              <div class="ui-msg ui-msg--bot" data-chat-a>
+                <span class="ui-agent ui-msg__av" aria-hidden="true"></span>
+                <span class="ui-msg__col">
+                  <span class="ui-chat__answer">Thursday at <b>14:30 in Suite 3</b> is open. Your calendar invite and WhatsApp reminder are locked.</span>
+                  <span class="ui-chat__srcs">
+                    <span class="ui-chat__src"><svg class="ui-icon" viewBox="0 0 16 16"><path d="M4 2.5h5l3 3v8H4z"/><path d="M9 2.5v3h3"/></svg>Google Calendar</span>
+                    <span class="ui-chat__src"><svg class="ui-icon" viewBox="0 0 16 16"><path d="m3.5 8.4 2.8 2.8 6.2-6.4"/></svg>WhatsApp dispatch</span>
+                  </span>
+                </span>
+              </div>
+              <div class="ui-msg ui-msg--me">
+                <span class="ui-msg__text">Thursday at 14:30 works great. Please send my calendar invite on WhatsApp.</span>
+              </div>
+            </div>
+            <div class="ui-chat__input">
+              <span class="ui-chat__ph">Reply on WhatsApp</span>
+              <span class="ui-chat__send" aria-hidden="true"><svg viewBox="0 0 16 16" width="14" height="14"><path d="M8 13V3.5M3.8 7.5 8 3.3l4.2 4.2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Screens 3–4: Features 2x2 -->
+  <section class="section g2 g2m" id="features" aria-labelledby="features-h">
+    <div class="wrap">
+      <div class="group">
+        <div class="section-head">
+          <h2 id="features-h">Built for every front desk. <span class="muted">Voice, messaging, rules, and calendar sync.</span></h2>
+        </div>
+        <div class="grid">
+          <article class="card card--row span-6">
+            <h3>Answers calls in under 500 ms</h3>
+            <p>Greets callers by business name, checks schedules live, and books by voice.</p>
+            <div class="panel panel--flush" data-fx="gradient-mesh" data-fx-params='{"speed":0,"drift":0}' data-fx-seed="11">
+              <div class="stage stage--fade-b">
+                <div class="at-rise fit to-edge" style="--fit-max:280px;--ax:max(24px, 50% - 140px);--ay:20px;--ay-sm:12px" data-ui-loop>
+                  <div class="ui ui-panel ui-voice" data-ui="voice">
+                    <div class="ui-voice__top">
+                      <span class="ui-chip ui-chip--ink">On a call</span>
+                      <span class="ui-spacer"></span>
+                      <span class="ui-voice__time" data-voice-time>01:18</span>
+                    </div>
+                    <div class="ui-voice__orb" data-voice-orb></div>
+                    <div class="ui-voice__who"><span class="ui-voice__name">OmniVoice</span><span class="ui-voice__with">with Alvira</span></div>
+                    <div class="ui-voice__cap" data-voice-cap>Friday at 10:00 is held.</div>
+                    <div class="ui-voice__bar">
+                      <span class="ui-voice__btn" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 16 16"><rect x="6" y="2" width="4" height="8" rx="2"/><path d="M3.5 8a4.5 4.5 0 0 0 9 0M8 12.5V14"/></svg></span>
+                      <span class="ui-voice__wave" aria-hidden="true"><i style="--h:4"></i><i style="--h:7"></i><i style="--h:12"></i><i style="--h:9"></i><i style="--h:16"></i><i style="--h:11"></i><i style="--h:20"></i><i style="--h:14"></i><i style="--h:8"></i><i style="--h:17"></i><i style="--h:12"></i><i style="--h:6"></i><i style="--h:10"></i><i style="--h:18"></i><i style="--h:13"></i><i style="--h:7"></i><i style="--h:15"></i><i style="--h:9"></i><i style="--h:5"></i><i style="--h:11"></i></span>
+                      <span class="ui-voice__btn ui-voice__end" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 16 16"><path d="M2.2 9.6c3.4-2.6 8.2-2.6 11.6 0l-1.1 1.9-2.5-.9V8.9a7.5 7.5 0 0 0-4.4 0v1.7l-2.5.9z"/></svg></span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </article>
+
+          <article class="card card--row span-6">
+            <h3>Sends WhatsApp and email reminders</h3>
+            <p>Dispatches invites and 24-hour check-in nudges when each booking locks.</p>
+            <div class="panel panel--flush" data-fx="gradient-mesh" data-fx-params='{"speed":0,"drift":0}' data-fx-seed="22">
+              <div class="stage stage--fade-b">
+                <div class="at-rise fit" style="--fit-max:380px;--ax:max(24px, 50% - 190px);--ay:calc(100% - 168px);--ay-sm:16px">
+                  <div class="ui ui-notify" data-ui="notify">
+                    <ul class="ui-notify__list" data-notify-list>
+                      <li class="ui-note"><span class="ui-agent ui-note__av" aria-hidden="true"></span><span class="ui-note__text"><span class="ui-note__title">WhatsApp invite sent<time>now</time></span><span class="ui-note__body">Hannah Novak · Thursday 14:30</span></span></li>
+                      <li class="ui-note"><span class="ui-avatar ui-note__av" data-tone="1">CB</span><span class="ui-note__text"><span class="ui-note__title">Claire Brennan confirmed<time>3m</time></span><span class="ui-note__body">Messenger · Intake link opened</span></span></li>
+                      <li class="ui-note"><span class="ui-note__ico"><svg class="ui-icon" viewBox="0 0 16 16"><path d="m3.5 8.4 2.8 2.8 6.2-6.4"/></svg></span><span class="ui-note__text"><span class="ui-note__title">Calendar slot held<time>9m</time></span><span class="ui-note__body">Suite 3 buffer checked</span></span></li>
+                    </ul>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </article>
+        </div>
+      </div>
+
+      <div class="grid">
+        <article class="card card--row span-6">
+          <h3>Follows business hours and handoff rules</h3>
+          <p>Applies room buffers, holiday schedules, and manual takeover triggers per branch.</p>
+          <div class="panel panel--flush" data-fx="gradient-mesh" data-fx-params='{"speed":0,"drift":0}' data-fx-seed="33">
+            <div class="stage stage--fade-b">
+              <div class="at-right to-edge" style="--ax:32px;--ay:28px;--ay-sm:12px">
+                <div class="ui ui-panel ui-toggles" data-ui="toggles">
+                  <div class="ui-head">
+                    <svg class="ui-icon ui-toggles__ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.8 13 4v3.6c0 3-2.1 5.4-5 6.6-2.9-1.2-5-3.6-5-6.6V4z"/><path d="m5.8 8 1.6 1.6 3-3.2"/></svg>
+                    <div class="ui-title">Desk guardrails</div>
+                    <span class="ui-spacer"></span>
+                    <div class="ui-meta" data-tg-count>4 of 5 on</div>
+                  </div>
+                  <ul class="ui-toggles__list">
+                    <li class="ui-tg">
+                      <span class="ui-tg__text"><span class="ui-tg__label">Atomic calendar lock</span><span class="ui-tg__sub">Prevents double bookings</span></span>
+                      <button class="ui-switch is-on" type="button" role="switch" aria-checked="true" aria-label="Atomic calendar lock"><i></i></button>
+                    </li>
+                    <li class="ui-tg">
+                      <span class="ui-tg__text"><span class="ui-tg__label">15-minute room buffer</span><span class="ui-tg__sub">Added between appointments</span></span>
+                      <button class="ui-switch is-on" type="button" role="switch" aria-checked="true" aria-label="15-minute room buffer"><i></i></button>
+                    </li>
+                    <li class="ui-tg">
+                      <span class="ui-tg__text"><span class="ui-tg__label">After-hours SMS fallback</span><span class="ui-tg__sub">Routes urgent voicemails</span></span>
+                      <button class="ui-switch" type="button" role="switch" aria-checked="false" aria-label="After-hours SMS fallback"><i></i></button>
+                    </li>
+                    <li class="ui-tg">
+                      <span class="ui-tg__text"><span class="ui-tg__label">Staff thread takeover</span><span class="ui-tg__sub">Pauses bot on manual reply</span></span>
+                      <button class="ui-switch is-on" type="button" role="switch" aria-checked="true" aria-label="Staff thread takeover"><i></i></button>
+                    </li>
+                    <li class="ui-tg">
+                      <span class="ui-tg__text"><span class="ui-tg__label">24-hour WhatsApp nudge</span><span class="ui-tg__sub">Includes reschedule link</span></span>
+                      <button class="ui-switch is-on" type="button" role="switch" aria-checked="true" aria-label="24-hour WhatsApp nudge"><i></i></button>
+                    </li>
+                  </ul>
+                </div>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <article class="card card--row span-6">
+          <h3>Locks slots into Google Calendar</h3>
+          <p>Verifies staff availability and writes confirmed appointments atomically.</p>
+          <div class="panel panel--flush" data-fx="gradient-mesh" data-fx-params='{"speed":0,"drift":0}' data-fx-seed="44">
+            <div class="stage stage--fade-b">
+              <div class="at-rise fit" style="--fit-max:340px;--ax:max(24px, 50% - 170px);--ay:28px;--ay-sm:12px">
+                <div class="ui ui-panel ui-checks" data-ui="checklist">
+                  <div class="ui-checks__head">
+                    <div class="ui-title">Booking steps</div>
+                    <span class="ui-spacer"></span>
+                    <div class="ui-meta" data-checks-count>3 of 5</div>
+                  </div>
+                  <div class="ui-checks__bar"><i data-checks-bar style="--k:0.6"></i></div>
+                  <ul class="ui-checks__list">
+                    <li class="ui-check is-done"><span class="ui-check__box"><svg viewBox="0 0 16 16"><path d="m4.5 8.2 2.3 2.3 4.7-5"/></svg></span><span class="ui-check__label">Read provider hours</span></li>
+                    <li class="ui-check is-done"><span class="ui-check__box"><svg viewBox="0 0 16 16"><path d="m4.5 8.2 2.3 2.3 4.7-5"/></svg></span><span class="ui-check__label">Verify room buffer</span></li>
+                    <li class="ui-check is-done"><span class="ui-check__box"><svg viewBox="0 0 16 16"><path d="m4.5 8.2 2.3 2.3 4.7-5"/></svg></span><span class="ui-check__label">Commit calendar event</span></li>
+                    <li class="ui-check"><span class="ui-check__box"><svg viewBox="0 0 16 16"><path d="m4.5 8.2 2.3 2.3 4.7-5"/></svg></span><span class="ui-check__label">Send WhatsApp summary</span></li>
+                    <li class="ui-check"><span class="ui-check__box"><svg viewBox="0 0 16 16"><path d="m4.5 8.2 2.3 2.3 4.7-5"/></svg></span><span class="ui-check__label">Log transcript in CRM</span></li>
+                  </ul>
+                </div>
+              </div>
+            </div>
+          </div>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- Screen 5: Dealt Moment Section (counter-rolls) -->
+  <section class="section" id="facts" aria-labelledby="facts-h">
+    <div class="wrap">
+      <div class="section-head">
+        <h2 id="facts-h">OmniVoice timing and channel coverage. <span class="muted">Built on explicit limits.</span></h2>
+        <p class="facts-lead">Every voice turn, chat reply, and Google Calendar booking runs against explicit channel and latency limits.</p>
+      </div>
+      <div class="grid facts-stats" data-moment="counter-rolls">
+        <div class="span-3 facts-stat">
+          <p class="t-stat">5</p>
+          <p>Connected channels in one inbox: Phone, WhatsApp, Instagram, Messenger, and Web Chat.</p>
+        </div>
+        <div class="span-3 facts-stat">
+          <p class="t-stat">24 h</p>
+          <p>Continuous receptionist coverage across time zones and holiday schedules.</p>
+        </div>
+        <div class="span-3 facts-stat">
+          <p class="t-stat">500 ms</p>
+          <p>Target response time on active voice tool-calling turns.</p>
+        </div>
+        <div class="span-3 facts-stat">
+          <p class="t-stat">14 days</p>
+          <p>Free trial to run live bookings on your own calendar.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Screen 6: Integrations (split-text-left + hub diagram) -->
+  <section class="section" id="integrations" aria-labelledby="integrations-h">
+    <div class="wrap">
+      <div class="grid">
+        <div class="span-5 stack-5">
+          <h2 id="integrations-h">Calendar and messaging integrations</h2>
+          <p>OmniVoice reads live availability from Google Calendar, routes local phone numbers over Twilio SIP, and replies across Meta channels from one webhook server.</p>
+          <ul class="rows">
+            <li><span class="rows__name">Google Calendar</span><span class="rows__value">2-way sync</span></li>
+            <li><span class="rows__name">Twilio SIP &amp; SMS</span><span class="rows__value">Local numbers</span></li>
+            <li><span class="rows__name">Meta channels</span><span class="rows__value">WhatsApp, IG, FB</span></li>
+          </ul>
+          <p><a class="link" href="#book">Schedule a channel walkthrough</a></p>
+        </div>
+        <div class="frame frame--split frame--lit span-6 start-7">
+          <div class="dg" data-diagram data-dg-still data-icon-base="/assets/icons">
+            <script type="application/json">
+            {
+              "layout": "hub",
+              "alt": "OmniVoice connects Phone, WhatsApp, Instagram, Messenger, Google Calendar, Twilio, Gmail and HubSpot.",
+              "center": { "label": "OmniVoice", "icon": "ui:phone-call" },
+              "spokes": [
+                { "label": "Google Calendar", "icon": "google-calendar" },
+                { "label": "WhatsApp", "icon": "whatsapp" },
+                { "label": "Instagram", "icon": "instagram" },
+                { "label": "Messenger", "icon": "messenger" },
+                { "label": "Twilio", "icon": "twilio" },
+                { "label": "Gmail", "icon": "gmail" },
+                { "label": "HubSpot", "icon": "hubspot" },
+                { "label": "Slack", "icon": "slack" }
+              ],
+              "motion": { "cycle": 3.2 }
+            }
+            </script>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Screen 7: Calm FAQ (all answers open) -->
+  <section class="section" id="faq" aria-labelledby="faq-h">
+    <div class="wrap">
+      <div class="grid">
+        <div class="span-5 stack-4">
+          <h2 id="faq-h">OmniVoice questions</h2>
+          <p>How voice latency, Google Calendar locks, and manual staff handoffs behave in daily front-desk operation.</p>
+          <p><a class="link" href="#book">Ask about your setup</a></p>
+        </div>
+        <div class="faq span-6 start-7">
+          <div class="faq__item">
+            <h3>How fast is OmniVoice voice latency on calls?</h3>
+            <p>Voice handlers target under 500 ms per turn with streaming transcription and low-latency speech output.</p>
+          </div>
+          <div class="faq__item">
+            <h3>Can OmniVoice double-book Google Calendar slots?</h3>
+            <p>No. Availability is checked live against Google Calendar before any event locks.</p>
+          </div>
+          <div class="faq__item">
+            <h3>Which channels share the OmniVoice inbox?</h3>
+            <p>Phone calls, WhatsApp, Instagram DMs, Facebook Messenger, and Web Chat feed into one queue.</p>
+          </div>
+          <div class="faq__item">
+            <h3>Can front-desk staff pause OmniVoice replies?</h3>
+            <p>Yes. Team members can take over any active conversation in the console and resume automation later.</p>
+          </div>
+          <div class="faq__item">
+            <h3>How do OmniVoice business hours and buffers update?</h3>
+            <p>Changes saved in Workspace Settings update service durations and hours on the next inbound call.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Screen 8: Demo Booking Form beside Live Calendar Visual -->
+  <section class="section" id="book" aria-labelledby="book-h" style="position:relative;z-index:2;overflow:visible;padding-bottom:64px;">
+    <div class="wrap">
+      <div class="grid">
+        <div class="span-5 stack-4">
+          <h2 id="book-h">Book a Demo with Tech &amp; Business Team</h2>
+          <p>Auto-generates a Google Meet link &amp; calendar invite for you and notifies our Tech &amp; Business team (kishor.ruet.cse@gmail.com, tasnim.works@gmail.com, ibrahimsarkerraiyan@gmail.com) plus your Clerk workspace login.</p>
+          <form class="form form--on-dark" id="omnivoice-demo-form" novalidate>
+            <div class="field">
+              <label for="f-name">Name</label>
+              <input id="f-name" name="name" type="text" autocomplete="name" required aria-describedby="f-name-err">
+              <p class="field__error" id="f-name-err" hidden>Write your name so we know who to address.</p>
+            </div>
+            <div class="field">
+              <label for="f-email">Work email</label>
+              <input id="f-email" name="email" type="email" autocomplete="email" inputmode="email" required aria-describedby="f-email-err">
+              <p class="field__error" id="f-email-err" hidden>Write a work email address with an @ sign.</p>
+            </div>
+            <div class="field">
+              <label for="f-business">Business type</label>
+              <input id="f-business" name="business" type="text" autocomplete="organization" required aria-describedby="f-business-err">
+              <p class="field__error" id="f-business-err" hidden>Write your clinic, salon, or service type.</p>
+            </div>
+            <div class="field">
+              <label for="f-locations">Locations</label>
+              <input id="f-locations" name="locations" type="text" inputmode="numeric" autocomplete="off" required aria-describedby="f-locations-err">
+              <p class="field__error" id="f-locations-err" hidden>Write the number of active front desks.</p>
+            </div>
+            <div class="field">
+              <label for="f-date">Preferred date</label>
+              <input id="f-date" name="date" type="date">
+            </div>
+            <div class="field">
+              <label for="f-time">Preferred time</label>
+              <select id="f-time" name="time_slot">
+                <option value="10:00 AM">10:00 AM</option>
+                <option value="11:30 AM">11:30 AM</option>
+                <option value="2:00 PM" selected>2:00 PM</option>
+                <option value="4:00 PM">4:00 PM</option>
+              </select>
+            </div>
+            <div class="btn-row">
+              <button class="btn btn--primary" type="submit" id="demo-submit-btn">Book Demo &amp; Send Workspace Invite</button>
+            </div>
+            <p class="form__status" role="status" data-form-status></p>
+            <div id="demo-result-card" hidden style="margin-top:16px;padding:16px;border-radius:14px;border:1px solid rgba(9,221,152,0.35);background:rgba(9,221,152,0.08);">
+              <p style="margin:0 0 8px;font-weight:600;color:#09DD98;" id="demo-result-title">Demo Confirmed &amp; Workspace Provisioned</p>
+              <p class="t-small" style="margin:0 0 12px;" id="demo-result-desc"></p>
+              <div style="display:flex;flex-wrap:wrap;gap:8px;">
+                <a id="demo-workspace-link" class="btn btn--primary" href="workspace.html" target="_blank" rel="noopener">Open Realtime Workspace (Clerk Login)</a>
+                <a id="demo-invite-link" class="btn btn--ghost" href="workspace.html?tab=team" target="_blank" rel="noopener">Invite Team Members</a>
+                <a id="demo-meet-link" class="btn btn--ghost" href="https://meet.google.com" target="_blank" rel="noopener">Join Google Meet</a>
+                <a id="demo-cal-link" class="btn btn--ghost" href="https://calendar.google.com" target="_blank" rel="noopener">Add to Calendar</a>
+              </div>
+            </div>
+          </form>
+        </div>
+        <div class="frame frame--split frame--lit span-6 start-7" role="img" aria-label="Sample OmniVoice booking calendar">
+          <div class="stage">
+            <div class="at-rise fit" style="--fit-max:440px;--ax:max(24px, 50% - 220px);--ay:36px;--ay-sm:12px">
+              <div class="ui ui-panel ui-calendar" data-ui="calendar" data-start="7" data-end="11" data-month="Dec">
+                <div class="ui-cal__head">
+                  <div class="ui-cal__month">December <span>2026</span></div>
+                  <span class="ui-spacer"></span>
+                  <span class="ui-chip ui-chip--plain ui-chip--ink" data-cal-range>Dec 7 – 11</span>
+                  <span class="ui-cal__nav" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 16 16"><path d="M10 4 6 8l4 4"/></svg></span>
+                  <span class="ui-cal__nav" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 16 16"><path d="m6 4 4 4-4 4"/></svg></span>
+                </div>
+                <div class="ui-cal__dow" aria-hidden="true"><span>Mo</span><span>Tu</span><span>We</span><span>Th</span><span>Fr</span><span>Sa</span><span>Su</span></div>
+                <div class="ui-cal__days">
+                  <span class="ui-cal__d is-out"><b>30</b></span><span class="ui-cal__d" data-d="1"><b>1</b></span><span class="ui-cal__d" data-d="2"><b>2</b></span><span class="ui-cal__d" data-d="3"><b>3</b></span><span class="ui-cal__d" data-d="4"><b>4</b></span><span class="ui-cal__d" data-d="5"><b>5</b></span><span class="ui-cal__d is-today" data-d="6"><b>6</b></span>
+                  <span class="ui-cal__d is-start" data-d="7"><b>7</b></span><span class="ui-cal__d is-in" data-d="8"><b>8</b></span><span class="ui-cal__d is-in" data-d="9"><b>9</b></span><span class="ui-cal__d is-in" data-d="10"><b>10</b></span><span class="ui-cal__d is-end" data-d="11"><b>11</b></span><span class="ui-cal__d" data-d="12"><b>12</b></span><span class="ui-cal__d" data-d="13"><b>13</b></span>
+                  <span class="ui-cal__d" data-d="14"><b>14</b></span><span class="ui-cal__d" data-d="15"><b>15</b></span><span class="ui-cal__d" data-d="16"><b>16</b></span><span class="ui-cal__d is-mark" data-d="17"><b>17</b></span><span class="ui-cal__d" data-d="18"><b>18</b></span><span class="ui-cal__d" data-d="19"><b>19</b></span><span class="ui-cal__d" data-d="20"><b>20</b></span>
+                  <span class="ui-cal__d" data-d="21"><b>21</b></span><span class="ui-cal__d" data-d="22"><b>22</b></span><span class="ui-cal__d" data-d="23"><b>23</b></span><span class="ui-cal__d" data-d="24"><b>24</b></span><span class="ui-cal__d" data-d="25"><b>25</b></span><span class="ui-cal__d" data-d="26"><b>26</b></span><span class="ui-cal__d" data-d="27"><b>27</b></span>
+                  <span class="ui-cal__d" data-d="28"><b>28</b></span><span class="ui-cal__d" data-d="29"><b>29</b></span><span class="ui-cal__d" data-d="30"><b>30</b></span><span class="ui-cal__d" data-d="31"><b>31</b></span><span class="ui-cal__d is-out"><b>1</b></span><span class="ui-cal__d is-out"><b>2</b></span><span class="ui-cal__d is-out"><b>3</b></span>
+                </div>
+                <div class="ui-cal__events">
+                  <div class="ui-cal__ev" data-ev="7">
+                    <span class="ui-cal__date"><b>7</b><i>Dec</i></span>
+                    <span class="ui-cal__evtext"><span class="ui-cal__evtitle">SIP &amp; Vapi line check</span><span class="ui-cal__evsub">Suite 1 live test call</span></span>
+                  </div>
+                  <div class="ui-cal__ev" data-ev="10">
+                    <span class="ui-cal__date"><b>10</b><i>Dec</i></span>
+                    <span class="ui-cal__evtext"><span class="ui-cal__evtitle">WhatsApp template sync</span><span class="ui-cal__evsub">24-hour reminder flow</span></span>
+                  </div>
+                  <div class="ui-cal__ev" data-ev="17">
+                    <span class="ui-cal__date"><b>17</b><i>Dec</i></span>
+                    <span class="ui-cal__evtext"><span class="ui-cal__evtitle">Calendar lock review</span><span class="ui-cal__evsub">Goes live at 14:30</span></span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<!-- Screen 9: Dealt Footer Statement + Close Type -->
+<footer class="footer closing footer--statement" id="contact" aria-labelledby="close-h">
+  <div class="wrap">
+    <div class="closing__cta close--type">
+      <div class="section-head">
+        <h2 id="close-h">Start OmniVoice calls and chats today</h2>
+      </div>
+      <a class="btn btn--primary btn--xl btn--wide" href="#book">Book a demo<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a>
+    </div>
+    <div class="closing__links">
+      <div class="grid">
+        <div class="span-4 stack-4">
+          <a class="nav__logo" href="#top"><svg viewBox="0 0 256 256" fill="none" aria-hidden="true" width="24" height="24"><path d="M 54.8 54.8 A 103.5 103.5 0 0 1 201.2 201.2 A 12 12 0 0 1 184.2 184.2 A 79.5 79.5 0 0 0 71.8 71.8 A 12 12 0 0 1 54.8 54.8 Z" fill="currentColor"/><path d="M 154.8 228 A 103.5 103.5 0 0 1 28 101.2 A 12 12 0 0 1 51.2 107.4 A 79.5 79.5 0 0 0 148.6 204.8 A 12 12 0 0 1 154.8 228 Z" fill="currentColor"/><path d="M 170.1 85.9 A 59.5 59.5 0 0 1 85.9 170.1 A 11 11 0 0 1 101.5 154.5 A 37.5 37.5 0 0 0 154.5 101.5 A 11 11 0 0 1 170.1 85.9 Z" fill="#09DD98"/><circle cx="128" cy="128" r="17" fill="currentColor"/></svg>OmniVoice</a>
+          <p class="footer__lede">AI receptionist for phone, WhatsApp, Instagram, Messenger, and web chat.</p>
+        </div>
+        <div class="span-2 footer__col">
+          <h3>Product</h3>
+          <ul>
+            <li><a href="#product">Inbox queue</a></li>
+            <li><a href="#features">Desk features</a></li>
+            <li><a href="#facts">Timing specs</a></li>
+          </ul>
+        </div>
+        <div class="span-2 footer__col">
+          <h3>Channels</h3>
+          <ul>
+            <li><a href="#integrations">Integrations</a></li>
+            <li><a href="#features">Voice calls</a></li>
+            <li><a href="#integrations">Calendar sync</a></li>
+          </ul>
+        </div>
+        <div class="span-2 footer__col">
+          <h3>Workspace</h3>
+          <ul>
+            <li><a href="workspace.html">Sample workspace</a></li>
+            <li><a href="#faq">Questions</a></li>
+          </ul>
+        </div>
+        <div class="span-2 footer__col">
+          <h3>Start</h3>
+          <ul>
+            <li><a href="#book">Book a demo</a></li>
+            <li><a href="#facts">Coverage limits</a></li>
+          </ul>
+        </div>
+      </div>
+      <div class="footer__legal">
+        <span>&copy; 2026 OmniVoice.chat</span>
+        <span class="footer__legal-links"><a href="privacy.html">Privacy</a><a href="terms.html">Terms</a></span>
+        <div class="socials"></div>
+        <span class="t-small muted footer__credits">Product names and logos are trademarks of their owners.</span>
+      </div>
+    </div>
+  </div>
+</footer>
+
+<script type="module" src="/assets/system.js"></script>
+<script type="module" src="/assets/motion/motion.js"></script>
+<script type="module" src="/assets/layout/layout.js"></script>
+<script type="module" src="/assets/diagrams/mount.js"></script>
+<script type="module">
+  const demoForm = document.getElementById('omnivoice-demo-form');
+  const dateInput = document.getElementById('f-date');
+  if (dateInput && !dateInput.value) {
+    const tomorrow = new Date(Date.now() + 86400000);
+    dateInput.value = tomorrow.toISOString().split('T')[0];
+  }
+  if (demoForm) {
+    demoForm.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const name = document.getElementById('f-name')?.value.trim() || '';
+      const email = document.getElementById('f-email')?.value.trim() || '';
+      const business = document.getElementById('f-business')?.value.trim() || '';
+      const locations = document.getElementById('f-locations')?.value.trim() || '1';
+      const date = document.getElementById('f-date')?.value || '';
+      const timeSlot = document.getElementById('f-time')?.value || '2:00 PM';
+      const statusEl = demoForm.querySelector('[data-form-status]');
+      const submitBtn = document.getElementById('demo-submit-btn');
+
+      if (!name || !email.includes('@') || !business) {
+        if (statusEl) statusEl.textContent = 'Please fill in your name, valid work email, and business type.';
+        return;
+      }
+      if (submitBtn) submitBtn.disabled = true;
+      if (statusEl) statusEl.textContent = 'Booking Google Calendar slot & provisioning your Clerk workspace...';
+
+      try {
+        const res = await fetch('/api/appointments/book-demo', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name,
+            email,
+            business_type: business,
+            locations,
+            date,
+            time_slot: timeSlot,
+          }),
+        });
+        const data = await res.json();
+        const card = document.getElementById('demo-result-card');
+        const desc = document.getElementById('demo-result-desc');
+        const wsLink = document.getElementById('demo-workspace-link');
+        const invLink = document.getElementById('demo-invite-link');
+        const meetLink = document.getElementById('demo-meet-link');
+        const calLink = document.getElementById('demo-cal-link');
+        if (desc) desc.textContent = data.message || `Confirmed for ${data.date} at ${data.time_slot}. Meet & Clerk workspace links sent to ${email}.`;
+        if (wsLink && data.clerk_login_url) wsLink.href = data.clerk_login_url;
+        if (invLink && data.invite_url) invLink.href = data.invite_url;
+        if (meetLink && data.meet_link) meetLink.href = data.meet_link;
+        if (calLink && data.calendar_link) calLink.href = data.calendar_link;
+        if (card) {
+          demoForm.querySelectorAll('.field, .btn-row').forEach((el) => {
+            el.style.display = 'none';
+          });
+          card.hidden = false;
+        }
+        if (statusEl) statusEl.textContent = 'Booked! Check your email for your Google Meet link and Clerk workspace invite.';
+      } catch (err) {
+        if (statusEl) statusEl.textContent = 'Could not reach booking API — please try again.';
+      } finally {
+        if (submitBtn) submitBtn.disabled = false;
+      }
+    });
+  }
+</script>
+</body>
+</html>

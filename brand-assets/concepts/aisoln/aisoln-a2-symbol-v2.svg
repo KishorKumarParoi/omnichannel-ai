@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="title">
+  <title id="title">AISOLN Keystone Prism symbol</title>
+  <g id="symbol">
+    <!-- Left ascending structural monolith (exact 60° rise) -->
+    <path fill="#06283D" d="M 28 224 L 116 32 H 164 L 76 224 Z"/>
+    <!-- Right ascending partner pillar (exact parallel 60° rise, clean 20px negative channel) -->
+    <path fill="#06283D" d="M 116 224 L 154 140 L 194 224 Z"/>
+    <!-- Upper-right Signal Mint architectural keystone completing the A-frame silhouette -->
+    <path fill="#09DD98" d="M 176 58 L 228 172 H 180 L 152 110 Z"/>
+  </g>
+</svg>

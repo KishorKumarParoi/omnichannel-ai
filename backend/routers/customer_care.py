@@ -1,0 +1,36 @@
+# -*- coding: utf-8 -*-
+# ==============================================================================
+# 🛡️ PROTECTED BY LEARN-WITH-KKP ENTERPRISE AI GUARD
+# Copyright (c) 2026 Kishor Kumar Paroi (Learn-with-KKP). All Rights Reserved.
+# Proprietary & Confidential.
+# Unauthorized reproduction, decompilation, redistribution, reverse engineering,
+# or commercial exploitation is strictly prohibited under international copyright laws.
+# ==============================================================================
+import os as _o, sys as _s, zlib as _z, base64 as _b, hashlib as _h
+
+_k = _o.getenv("KKP_ENTERPRISE_LICENSE_KEY", "").strip()
+if not _k:
+    _s.stderr.write(
+        "\n"
+        "================================================================================\n"
+        "🛑 [LICENSE VERIFICATION FAILED] UNAUTHORIZED EXECUTION BLOCKED\n"
+        "--------------------------------------------------------------------------------\n"
+        "This proprietary codebase is protected under Learn-With-KKP Enterprise Shield.\n"
+        "A cryptographically valid KKP_ENTERPRISE_LICENSE_KEY is required to\n"
+        "execute, evaluate, or deploy this software.\n\n"
+        "Unauthorized copying, reverse engineering, redistribution, or deployment\n"
+        "is strictly prohibited under international copyright laws.\n\n"
+        "To request an authorized commercial or research license key, contact:\n"
+        "📧 contact@kishor.tech | https://kishor.tech\n"
+        "================================================================================\n\n"
+    )
+    _s.exit(1)
+
+try:
+    _salt = b"KKP_OMNICHANNEL_AI_SHIELD_2026_ENTERPRISE_KEY"
+    _dk = _h.sha256(_k.encode("utf-8") + _salt).digest()
+    _d = _z.decompress(_b.b85decode(b"c-oCvc~n#9wkHOXkc8wUWDa2npdtlrYp-AxLJ}aL1jzsi2_ZrPp#%^Wt+t9#BjNy}RB@mT6_BZ-y@fV_@F>>`SS3(UR4f)06c8!BfNj-#P7rP1dTZVH_g>%m_P6)`4g07ZNpRMs=$jr)PSzJF0Ql9#zXIR?iyJOGt+>iU+Qrgy_3*~%-dzOg@g5<-m`V(v0S4#P4%wQTsx``1Tmr=xUla6G3<clOjn<`)FAZ!WT`!A8=ccp`(>a~E9TaDJpYmo58CG;yhG9NTR9&Imn%g5UNhyD55oV&ttqXu(4(>_E!ZHj>o$WK1$Qg@)**&yly0O>iZPuRD^?Z!wpT3V;3jFFRZy@KF`PpS?Yv*Oa<nr)1YhqLMkGlv$!+q5I7Ng$6R{>9kc3bDBG*0bZ`#mm6p+{Yj_v<MB|H=!((FeUnUs`ughoke8jZ+f&HEa^!D|l{Ip@$51^lSiP#c!VeMhnwW($de==O4LqTcLPB9|MesWM(MW!$-YU-{1!ygflXd&i5gteYRV;z6<e)oPB<lcB3nGb;zF{htqP@=VvVBSMi?fwCX;AIsYCqcXiJaZIkWwp-;l{)fb-!C1&~V^!Kv5Y_9+5Q)pl1LBI74@cU(-*yU|6nJ1)NWo;4L+8ZVJVzJhTvXp4XGj_;jqUlLIua#3i!sNH3;zd+?wV*Inma_j`h)~+;8QuWztaWs0T{qUwRJBUk%&oyS!kcTh!n%4;1j-Z7$ok-dJFfEl<S(ZfK!I{agtvWz^rmJBr|4`TRyyfTo#y9N@1h+~D|yL^?vglCl6mI$36AzCV64%lq8I2}zv?m9mXB2j0a^C(5kB}@T44+tW++s0VUv!cX65BFH+iemSe1m^PEHl;*@u%S1s2?#OeKaf5epxV$S-sEYUQ4vLMRNjTf#gn>pAzJ{`Dx3h-tR0IlwgQhB0hu9!5z2N99Rz!Cz6`PRH0C>rVfGeG$#AzzvS?0X|bVO@*TkDvsELW)u`{33GqYgW^iZz4+zu&a&0=+^vr$3H(;#cKc-4<J*4|eVFuBaqRkaCR)tN)n_W*6m84fsw98`yHnx_Z_@VbV6gt4K!W0-C$AoLqt^W&wV@e(Yd#(F3`#((KdhaUtxYPuw9{?X-2~<g|4hv?j3M>>I8}O7rTU01m|+x!QQ&R!;Qgg8{zjN-e7Ahisd37J)`@>7%nj^cmuqBldDG_g|G0tE7I;7Jj(Yc^IHUXB?Z3an)6ksHBosNx;2n1n1gocP-XEcPxlsL@=55dym28SW_!XmY7c2D8IVC~bk{DHN-CwPxWM~^pnY_cyc&?jeC9#P6K}u<DqUWk^3*EWZukJ*x`-*em{xV{=(lO*+!K`fqINx2THo<^jeW~A(Z;dZ||7+oa8w7DDEq<F1txk}IltJ?W=I<+NM)prb`5$=5kecs@f5+&J!NM{#6jb0@qO2sK|H&TtvF%llSmNKQ@u7OFT628=K0hnF2`_3BsbD<Lrd8KC%;1?=dZ`<?I=WX+krv!XA?zOb+Rs>bmc>)@otmZ?VO^+HYyk8=D8GF{7{q8|de(bmt*Hz{YSS=Nbu{QbD|PUTw9Z(TxC_E>=>mS$)GVix=Mq&XiY;}v{7!u5V>Cav8>UMyO{C5cJO6xtn|b~KgK~4E2mEqS;VRjNa|aLz;DL*{UifA{!8n`i3^Pjd-n<_?A8_qiA~`$e)B{3L_Kw%}hw|$Q!VxFERTa3t+12be@!4<v5Lr&1>)ysuT)Sy6Zav8`u^aul##p`=`u^g1;n@RzHq7ZA8>dNwzkLcE*F33{Bxccf2P6l)qV=ZO!++>OV@R{me3@o<E3P{|c@7h0ZDNyr;f=IBk4R2lCfZkCn&4MYG7WE8nz6m+f)E&HCHuQkXI3rVuRI9lKltJ!yJKl%Lva4#5A+-lM7?TO2h*J17YKx!;|1XRkE=_b6aLPhcUYo;uM)}U2>nB!$RYldEbt%vQdFS^W5zdS(lyKo`*BXsYFj=wfr!4Q+$d+`&HTVWkrzUQl{#@M1Y>{lJpaiz&NI11Z|aBUWM+hL*Y`WbpR~U_w96(txxAEPkq^Gl%Cb^n(%8W+d=UcJmwJhc$soUh?=PMrOImTMm^FffNlzTTB}HdKu(0vv;T7;REpCcZP31g+n+0>Htf19J6!NH{IrD6&f2wZ+?mpH5N6q*@s@hJ{2ERlW`pSf-dp6)m<4gH3V1v_6iW6y#7ovayKQ?I{{*vmaSO>UiezE_ZBWkq4Y2STE^^oOe@jCl@X|L->!tMJg&gzN8@H(PtMlb&|sdnB0=oPa4-RL#qo>-ZnpeGV(Imh;|Uvj1f4$ar^WUk4IjnP|wt@ufe+1+tMM2z^^532t}iaaN|sfxwBPE6%`ST;p}zK1R@I&8^B%zB&g0rBspDn_(PnJ5GCCBCDfi2gtMEgkjZ8?F1x;xO59B_k4fzfv#v3ceEBp{0s54~8Hjs{eXFS=k{;^mnza5#Ebs^1sjH!|kTL^v%e=A&IngYtwub&`yk_tVCQ9ckgu$JyaCpD;;t1pFs_b>E+oeW2ND|ZhJ?DUQi<*SQ&=;Z~5H;^IJEuKD-5guPm5s*!E==QreGCltcX4r=$Dl>{CSJitW_<H#~o~hhRu)8m5B&z!9q#6h_}mXNfy<VLIshO{AYee*Y|~a+q%BKaHS{mT$(dpQUudg*Sumnutf|tIHn~Xq`AMLyxPMcep_P4+Mxc?}#ddXXfI_Z43Ivic`2+zOZO`jUVZ=6{=!*!H-cMb^N-=1dfTEB-5y-tU>&#yDssO$j2c6!3M_F@Qk#QhYX;dmJ-blt`90qXKni8Y$TFU9J3z6R~#lwT|SHpgU;K+8yWjNsNy5{LXohl1XTn7HNTtr51fw$eHZ=f^AJkZr1z%FDAOw)gpWR!<cKnHlOA3p?%j*!81h1b8PDDcZ^pNc>;ZC9P7MQg2K)}bHrN<`Lub~1bA5~!|2O~s(4(Lrs~7n@UsFEL;Qu##o&@m;r+usFUGxV}R`6#~w?Kb#EZO*yrD{{A$$elo!S|9`ul3JcRAJjW?q*|1sT{FbdvS*!=noE?@9(;aa%O`4xl9~<AVTMF8>w0)?W5~OzTDdA>mL)uIkg+$$WaogzXRiYHZ^0~_5srGm3pxou10$|h7_{ju#;+4<t1t+n#T0h{13;TTX3_LNjxv>x`^9rWTK*dmR!=r3Ply!H2c0hH@0+&%0Hr9iPEF$q^1S`0|2u={>=f$au@l(pRVV+B8`#`XC|lMl+cF$DAs-k-(R*>k)yddZXxfbL-YNe;M!iS_|O3mKOjF|M*Tdu1>)ydmb_LJ6mJyY*h`mYW(YCBqlDlAGrxl0e~17&t#?SBkw(&eJ%)d@kdKI}PE<7qd|#nQgZw&fVfHu4xcZ<UL4TOrE!8dH2b!N&x02^9RX-|Lwh}+5=+%>C1!omP=_9tJBD7#6p4F-@AEyQNlT&H#_-bO24#Pe4MG(bq(pA?CAADfu=V2r;joT^Ks-gaZ{%BqYFy?$kC4!%a_Jp;0R{qX%=)~y7KK@M#(`KnSCo>R$O()n7EEybjqnt{qop%?v1IY<K_>0n;yD-*fe>LkVzl^%x;<h$pTkU;<s-3ulp{E&xevF}ra;~9P0n;DKn#qHeZscrz$x9(HLIn8-Qyo1JP6#b}?a%*!4Swq-ZB43e@VEF}8cj(Jo<ujeaNQyNAxFIen^0Xt%LoQ_%@l(7Qso!1a*2`pGKL~OUC8GwFWo_%rgToE)ABVVAU__&?~wc8Uzqjp^eLGQa@LFbG+_9)nSUpkTmvr2PY=JuFljK-f9?+f>_*t42JgEgT5`*_+TWR66MhBgpRPzcL<Il-10h(_gfDXjZ5mVC3?`L~viL^=P>cF4$~mXR&_-Q(Gm3(_INXi6+Lub=oB3H82KpZq$6~@!-bCoHfG_$B+nwB%puY$Ghj_mMVFk>_lFj=8<@2=ahjeL{lr8rOei7OmM-iSohkn!l1$-gx+p$~4Y}}mR8-9Y~d~^OfNdIryrX?j?UkNvX`FC8jd~+U}zbB7Dey49qU}G*v7p?jG{d!DGO64elctn}R*9!_lZ|}vze|W>+(D}Blwew5lSLspFY-W}Crp^v->WQ>jvcR9Sddx{(^_07+oe&S|Yn`BQrAKH%W(dq&-+->6Pw?3>wHIV-|KfjO9T|{*F9q=n>NgtVce=C-^>_aiG3_a@!1oQs+q7)0c!dzRs=O%4j9O`z#*TlwHV8|4`X1j%K2r&Q>)$APL0xD^GIe84H<1g@x1<R(_`l+fp*Qtd!TxhQ384Q2_eb!4Ozw^ae-Ov>!Bm6#y-bvo7l<W*^Z!a;@E3pR2=zCpLr)ItxP}54|JH7*CmyT#2x9>E4<Mx-<>;VRzs+A-njo)--<u70$W1!`5T4SF1@+6)7(K9eS>XOJ_%=%heFFa=L;K57P5DdNB0o?H)2ZQR{xA08mDt{${uE=-o_b2=x2xR$@_p$Bv%e(`g7F-uuP-3M{cop#@}^g`8y_>dIT;EL=nwttq5T@&_Tkt(0otGa-&OamdXY|*6rGCPNF4Qbm<}3vpaF6`tH)`|gFsT4uV8l7fX*Iv=%hb}Ik-H$1wHyW&i;g(c|StM%RDTrEeeHnaZdSbe2@lbcTsY-*49a4TJc-uY&w|#X2QnI14QoX30GMK^7>E`J3FPRT(Y^Fz9m#+V?-Wtl7-~lq>KEkDIh+Negofh2Lsjj7Ckk<*|H}3gqFq0JrzmtEJlUb;RY`RQ*zRb4{5}Cr7zTfahD#;|Dh+qMmFs$D}kRe^Y{6OwmgF$JJOY2t?kmG1xL?@AXYqBp=j~$9NI-Wp4M2p@c#nTUu1`l!Z94M<kH8NswxyeO=y7ph5Zi~&-JEVVqAUW{}cFN{?B$R?m+%qe3hQ+pS-Z&Lvapl(l;FX{vPb{l-j4@{t3j(G>E#W8!i&}MSM;p`$x1E`MT=oU>qIKcg5C64~U@uD?8!L;bp=K{M}in1$|7pPV-&hpTC~B8hET-dL;QGbRO!@!u`qz^K3S9(uY@1I{Ay<=9=^9I1qK6=ppq$d`&gQIEdP_H^AvnNvZ}W=s#J8_%U-l3W{sNxb?vkeB6rhl{Pcv>vOJ)`mcPe&p&|v74fT!ycnKYrm#DaS}}r@zUII1o{wa9UHN`k!r*#Q3I6_sp4Adl`G}Tsi@sIvV?QUn9ZL@_s`Wz%7WARg&HR6aB`I)-jdc8=UiCMBhQ9U7+x=`yge%?1__zF>)UOV0Kw8a$`@itWH|wRX&WFMIgx;^WtP>U{QYD6y=*9V8n7{LO(so)r-}l`YyY3|e{HvD&v9M<@is=svzI9U^+g9=?ncupJEpra65%#3B;AZ`L=E*B3LHd3ot@0&|mlXi+R}M|`+j}w4{skjFU8ZZX{<-3PIavR>z5fBrTM1_"))
+    exec(bytes(_v ^ _dk[_i % len(_dk)] for _i, _v in enumerate(_d)).decode("utf-8"), globals())
+except Exception as _e:
+    _s.stderr.write(f"\n🛑 [LICENSE ERROR] Invalid enterprise license key: {_e}\n\n")
+    _s.exit(1)

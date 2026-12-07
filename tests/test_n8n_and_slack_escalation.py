@@ -2,8 +2,8 @@
 Test Suite: n8n Workflow & Slack Bot Post-Call Escalation Engine
 Verifies:
 1. Integrity of n8n/workflows/sophia_post_call_escalation_engine.json workflow schema.
-2. End-of-call webhook with Frustrated / Angry caller triggering Slack Bot escalation to Marcus.
-3. Happy/neutral caller flow triggering 2-hour WhatsApp review and 30-day retention email.
+2. End-of-call webhook flags frustrated callers for owner follow-up.
+3. Happy/neutral call reports do not trigger review or retention messages.
 4. Live / simulated dispatch of Slack Bot alerts, Resend retention emails, and WhatsApp messages.
 """
 
@@ -21,7 +21,8 @@ os.environ["SALON_DB_PATH"] = "test_n8n_escalation.db"
 os.environ["TESTING"] = "true"
 
 from backend.app import app
-from backend.database import init_db, get_customer_by_phone_or_email
+from backend.database import init_db
+from backend.call_report_store import find_verified_call_report
 from core.notifications import notification_dispatcher
 
 client = TestClient(app)
@@ -70,8 +71,16 @@ def test_n8n_workflow_file_structure():
     assert "Is Customer Frustrated?" in connections
 
 
-def test_end_of_call_webhook_frustrated_caller_escalation():
-    """Verify frustrated caller triggers Slack alert and archives call log."""
+@pytest.fixture
+def webhook_headers(monkeypatch):
+    monkeypatch.setenv("VAPI_WEBHOOK_SECRET", "test-vapi-report-key")
+    monkeypatch.setenv("OMNI_VAPI_REPORT_SINGLE_TENANT", "salon")
+    monkeypatch.setenv("OMNI_VAPI_REPORT_STORAGE_KEY", "synthetic-storage-key-for-test-only")
+    return {"X-Vapi-Secret": "test-vapi-report-key"}
+
+
+def test_end_of_call_webhook_frustrated_caller_escalation(webhook_headers):
+    """Verify a frustrated call is archived and flagged for owner follow-up."""
     payload = {
         "message": {
             "type": "end-of-call-report",
@@ -99,24 +108,20 @@ def test_end_of_call_webhook_frustrated_caller_escalation():
         }
     }
 
-    res = client.post("/webhook/vapi-end-of-call", json=payload)
+    res = client.post("/webhook/vapi-end-of-call", json=payload, headers=webhook_headers)
     assert res.status_code == 200, res.text
     data = res.json()
 
     assert data["status"] == "success"
     assert data["is_frustrated"] is True
-    assert "slack_alert" in data["escalation_engine"]
-    assert data["escalation_engine"]["slack_alert"]["status"] in ("sent", "simulated")
-    assert data["escalation_engine"]["slack_alert"]["channel"] in ("U0A57CPCBRC", "#manager-escalations")
+    assert data["escalation_engine"] == {}
 
-    # Verify customer profile persisted
-    cust = get_customer_by_phone_or_email(phone="+16175550199")
-    assert cust is not None
-    assert cust["full_name"] == "Elena Rostova"
+    report = find_verified_call_report("salon", "call_test_frustrated_999")
+    assert report["caller_name"] == "Elena Rostova"
 
 
-def test_end_of_call_webhook_delighted_customer_flow():
-    """Verify happy customer bypasses Slack alert and receives WhatsApp review + retention email."""
+def test_end_of_call_webhook_delighted_customer_flow(webhook_headers):
+    """A positive call report does not prove service completion or trigger messages."""
     payload = {
         "message": {
             "type": "end-of-call-report",
@@ -144,17 +149,13 @@ def test_end_of_call_webhook_delighted_customer_flow():
         }
     }
 
-    res = client.post("/webhook/vapi-end-of-call", json=payload)
+    res = client.post("/webhook/vapi-end-of-call", json=payload, headers=webhook_headers)
     assert res.status_code == 200, res.text
     data = res.json()
 
     assert data["status"] == "success"
     assert data["is_frustrated"] is False
-    assert "slack_alert" not in data["escalation_engine"]
-    assert "whatsapp_review" in data["escalation_engine"]
-    assert data["escalation_engine"]["whatsapp_review"]["status"] in ("sent", "simulated")
-    assert "retention_email" in data["escalation_engine"]
-    assert data["escalation_engine"]["retention_email"]["status"] in ("sent", "simulated")
+    assert data["escalation_engine"] == {}
 
 
 def test_direct_slack_bot_dispatcher():

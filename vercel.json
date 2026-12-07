@@ -1,6 +1,9 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "version": 2,
+  "installCommand": "npm ci --prefix workspace-ui",
+  "buildCommand": "npm run build --prefix workspace-ui",
+  "outputDirectory": "workspace-ui/dist",
   "functions": {
     "api/index.py": {
       "includeFiles": "backend/**,core/**,integrations/**,web/**,public/**"
@@ -9,6 +12,15 @@
   "headers": [
     {
       "source": "/static/(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=31536000, immutable"
+        }
+      ]
+    },
+    {
+      "source": "/app-assets/(.*)",
       "headers": [
         {
           "key": "Cache-Control",
@@ -32,46 +44,26 @@
       "schedule": "0 9 * * *"
     }
   ],
-  "routes": [
+  "rewrites": [
     {
-      "src": "/",
-      "dest": "/index.html"
+      "source": "/workspace",
+      "destination": "/workspace.html"
     },
     {
-      "src": "/index.html",
-      "dest": "/index.html"
+      "source": "/vapi-call",
+      "destination": "/vapi_web_sdk_test.html"
     },
     {
-      "src": "/widget.js",
-      "dest": "/widget.js"
+      "source": "/call",
+      "destination": "/vapi_web_sdk_test.html"
     },
     {
-      "src": "/vapi-sdk.js",
-      "dest": "/vapi-sdk.js"
+      "source": "/vapi-test",
+      "destination": "/vapi_web_sdk_test.html"
     },
     {
-      "src": "/vapi-call",
-      "dest": "/vapi_web_sdk_test.html"
-    },
-    {
-      "src": "/call",
-      "dest": "/vapi_web_sdk_test.html"
-    },
-    {
-      "src": "/vapi-test",
-      "dest": "/vapi_web_sdk_test.html"
-    },
-    {
-      "src": "/static/(.*)",
-      "dest": "/static/$1"
-    },
-    {
-      "src": "/(api|webhook|health|admin|docs|openapi.json)(.*)",
-      "dest": "/api/index.py"
-    },
-    {
-      "src": "/(.*)",
-      "dest": "/api/index.py"
+      "source": "/(api|webhook|health|admin|docs|openapi.json)(.*)",
+      "destination": "/api/index.py"
     }
   ]
 }

@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Direction B · Three Channels, One Beat</title>
+<style>
+@font-face { font-family: "Inter"; src: url("../assets/fonts/Inter-var.woff") format("woff"); font-weight: 100 900; font-style: normal; }
+@font-face { font-family: "Poppins"; src: url("../assets/fonts/Poppins-600.woff") format("woff"); font-weight: 600; font-style: normal; }
+@font-face { font-family: "Poppins"; src: url("../assets/fonts/Poppins-700.woff") format("woff"); font-weight: 700; font-style: normal; }
+@font-face { font-family: "Poppins"; src: url("../assets/fonts/Poppins-800.woff") format("woff"); font-weight: 800; font-style: normal; }
+@font-face { font-family: "JetBrains Mono"; src: url("../assets/fonts/JetBrainsMono-var.woff2") format("woff2"); font-weight: 100 800; font-style: normal; }
+
+* { box-sizing: border-box; margin: 0; }
+html, body { width: 1920px; height: 1080px; overflow: hidden; background: #0062FF; color: #FFFFFF; font-family: "Poppins", "Inter", sans-serif; }
+.frame {
+  position: relative; width: 1920px; height: 1080px;
+  background: #0062FF;
+  overflow: hidden;
+  padding: 72px 96px;
+  display: flex; flex-direction: column; justify-content: space-between;
+}
+.mono { font-family: "JetBrains Mono", monospace; }
+
+/* Bauhaus color-field geometry */
+.geo-circle {
+  position: absolute; right: -160px; top: -180px; width: 760px; height: 760px;
+  border-radius: 50%; background: #06283D; opacity: 0.25;
+}
+.geo-mint {
+  position: absolute; right: 110px; bottom: -120px; width: 380px; height: 380px;
+  border-radius: 50%; background: #09DD98; opacity: 0.22;
+}
+
+.topbar { position: relative; z-index: 2; display: flex; justify-content: space-between; align-items: center; }
+.kicker {
+  background: #FFFFFF; color: #06283D; padding: 14px 28px; border-radius: 999px;
+  font-size: 26px; font-weight: 700; letter-spacing: 1px;
+}
+.lab { font-size: 26px; color: #DCEAFE; letter-spacing: 2px; text-transform: uppercase; }
+
+.center-stage { position: relative; z-index: 2; display: grid; grid-template-columns: 300px 1fr; gap: 72px; align-items: center; }
+.sculpture {
+  width: 300px; height: 300px; border-radius: 68px; background: #06283D;
+  display: flex; align-items: center; justify-content: center; gap: 26px;
+  box-shadow: 0 36px 70px -18px rgba(6, 40, 61, 0.55);
+}
+.bar1 { width: 28px; height: 72px; border-radius: 14px; background: #FFFFFF; }
+.bar2 { width: 28px; height: 176px; border-radius: 14px; background: #09DD98; }
+.bar3 { width: 28px; height: 132px; border-radius: 14px; background: #FFFFFF; }
+.bar4 { width: 28px; height: 72px; border-radius: 14px; background: #FFBD59; }
+
+.headline { font-size: 164px; font-weight: 800; line-height: 0.96; letter-spacing: -6px; }
+.headline .accent {
+  display: inline-block; background: #09DD98; color: #06283D;
+  padding: 4px 36px 12px; border-radius: 28px; margin-top: 14px;
+}
+
+.channel-strip { position: relative; z-index: 2; display: grid; grid-template-columns: repeat(3, 1fr); gap: 28px; }
+.pill-card {
+  background: #06283D; border-radius: 24px; padding: 30px 34px;
+  display: flex; flex-direction: column; gap: 10px;
+}
+.pill-top { display: flex; justify-content: space-between; align-items: center; font-size: 24px; color: #B6CBE0; }
+.pill-slot { font-size: 38px; font-weight: 700; color: #FFFFFF; }
+.pill-badge { font-size: 24px; font-weight: 600; color: #09DD98; }
+</style>
+</head>
+<body>
+<div class="frame" data-composition-id="b" data-width="1920" data-height="1080">
+  <div class="geo-circle"></div>
+  <div class="geo-mint"></div>
+
+  <header class="topbar">
+    <div class="kicker">OmniVoice.chat · Release</div>
+    <div class="lab mono">AISOLN Product Lab · 24/7</div>
+  </header>
+
+  <main class="center-stage">
+    <div class="sculpture">
+      <span class="bar1"></span>
+      <span class="bar2"></span>
+      <span class="bar3"></span>
+      <span class="bar4"></span>
+    </div>
+    <h1 class="headline">
+      Voice. Chat.<br>
+      <span class="accent">Booked.</span>
+    </h1>
+  </main>
+
+  <section class="channel-strip">
+    <div class="pill-card">
+      <div class="pill-top mono"><span>VOICE DESK</span><span style="color:#09DD98;">&lt;500ms</span></div>
+      <div class="pill-slot mono">TUE 4:30 PM</div>
+      <div class="pill-badge">Held for Patient</div>
+    </div>
+    <div class="pill-card">
+      <div class="pill-top mono"><span>WEB CHAT</span><span style="color:#09DD98;">Instant reply</span></div>
+      <div class="pill-slot mono">THU 1:15 PM</div>
+      <div class="pill-badge">Chair Reserved</div>
+    </div>
+    <div class="pill-card">
+      <div class="pill-top mono"><span>SMS THREAD</span><span style="color:#FFBD59;">Two way SMS</span></div>
+      <div class="pill-slot mono">9:15 AM</div>
+      <div class="pill-badge" style="color:#FFBD59;">Held via SMS</div>
+    </div>
+  </section>
+</div>
+</body>
+</html>

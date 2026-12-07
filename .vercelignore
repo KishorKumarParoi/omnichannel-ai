@@ -47,3 +47,10 @@ run_admin_portal.sh
 *.pid
 .live_tunnel_url
 .env.backup_preserved
+.env
+.env.*
+autoresearch/
+autoresearch-*/
+workspace-ui/node_modules/
+company-landing-page/node_modules/
+services/

@@ -41,3 +41,14 @@ nimbus-voice-agent/
 .LSOverride
 nimbus-voice-agent
 .vercel
+
+# Workspace React App
+workspace-ui/node_modules/
+workspace-ui/dist/
+workspace-ui/.env
+workspace-ui/.env.local
+company-landing-page/node_modules/
+company-landing-page/dist/
+.vercel/output/
+autoresearch/
+autoresearch-*/

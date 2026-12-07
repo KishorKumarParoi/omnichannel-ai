@@ -1,0 +1,522 @@
+<!doctype html>
+<html lang="en" data-composition-variables='[
+  {"id":"name","type":"string","label":"Product Name","default":"OmniVoice.chat"},
+  {"id":"tagline","type":"string","label":"Tagline","default":"24/7 AI voice, web chat, and SMS receptionist"},
+  {"id":"line1","type":"string","label":"Claim Line 1","default":"Sub-500ms."},
+  {"id":"line2a","type":"string","label":"Claim Line 2a","default":"24/7"},
+  {"id":"line2b","type":"string","label":"Claim Line 2b (pill)","default":"Booked."},
+  {"id":"studio","type":"string","label":"Studio Badge","default":"AISOLN Product Lab · Built for SME Front Desks"},
+  {"id":"ground","type":"color","label":"Ground","default":"#06283D"},
+  {"id":"surface","type":"color","label":"Panel Surface","default":"#0A3550"},
+  {"id":"brand","type":"color","label":"Brand Cobalt","default":"#0062FF"},
+  {"id":"accent","type":"color","label":"Signal Mint","default":"#09DD98"},
+  {"id":"amber","type":"color","label":"Warm Amber","default":"#FFBD59"},
+  {"id":"endHold","type":"number","label":"End hold (s)","default":2.5,"min":1,"max":6,"step":0.1,"group":"Timing"}
+]'>
+<head>
+<meta charset="utf-8">
+<title>OmniVoice.chat · Release Launch</title>
+<script src="vendor/gsap.min.js"></script>
+<script src="vendor/mo.js"></script>
+<style id="mo-fonts">
+@font-face { font-family: "Inter"; src: url("assets/fonts/Inter-var.woff") format("woff"); font-weight: 100 900; font-style: normal; }
+@font-face { font-family: "Poppins"; src: url("assets/fonts/Poppins-600.woff") format("woff"); font-weight: 600; font-style: normal; }
+@font-face { font-family: "Poppins"; src: url("assets/fonts/Poppins-700.woff") format("woff"); font-weight: 700; font-style: normal; }
+@font-face { font-family: "Poppins"; src: url("assets/fonts/Poppins-800.woff") format("woff"); font-weight: 800; font-style: normal; }
+@font-face { font-family: "JetBrains Mono"; src: url("assets/fonts/JetBrainsMono-var.woff2") format("woff2"); font-weight: 100 800; font-style: normal; }
+</style>
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: var(--ground); }
+  #film {
+    position: relative; width: 1920px; height: 1080px; overflow: hidden;
+    background: var(--ground); color: #FFFFFF;
+    font-family: "Poppins", "Inter", sans-serif; font-weight: 600;
+  }
+  .mono { font-family: "JetBrains Mono", monospace; }
+
+  .ambient-light {
+    position: absolute; inset: 0; pointer-events: none;
+    background:
+      radial-gradient(1250px 850px at 20% 14%, rgba(0, 98, 255, 0.24), transparent 65%),
+      radial-gradient(1000px 750px at 86% 90%, rgba(9, 221, 152, 0.14), transparent 60%);
+  }
+
+  /* ---- Top persistent mini-brand (appears when desk enters) ---- */
+  .top-mark {
+    position: absolute; left: 88px; top: 52px; z-index: 20;
+    display: flex; align-items: center; gap: 18px;
+    font-size: 36px; font-weight: 700; letter-spacing: -0.5px;
+    opacity: 0; visibility: hidden;
+  }
+  .top-pill {
+    position: absolute; right: 88px; top: 52px; z-index: 20;
+    display: inline-flex; align-items: center; gap: 12px;
+    padding: 12px 24px; border-radius: 999px;
+    background: var(--surface); border: 2px solid #194D6E;
+    font-size: 26px; font-weight: 600; color: var(--accent);
+    opacity: 0; visibility: hidden;
+  }
+  .top-pill .dot { width: 12px; height: 12px; border-radius: 50%; background: var(--accent); }
+
+  /* ---- Scene 1: Hook ---- */
+  #hook {
+    position: absolute; inset: 0;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 38px;
+  }
+  .hook-brand {
+    display: flex; align-items: center; gap: 40px;
+  }
+  .ov-badge {
+    width: 148px; height: 148px; border-radius: 38px; background: var(--brand);
+    display: flex; align-items: center; justify-content: center; gap: 14px;
+    box-shadow: 0 28px 64px -18px rgba(0, 98, 255, 0.55);
+  }
+  .ov-badge span { width: 14px; border-radius: 7px; display: block; transform-origin: 50% 50%; }
+  .ov-b1 { height: 34px; background: #FFFFFF; }
+  .ov-b2 { height: 84px; background: var(--accent); }
+  .ov-b3 { height: 62px; background: #FFFFFF; }
+  .ov-b4 { height: 34px; background: var(--amber); }
+  .hook-brand h1 {
+    font-size: 144px; font-weight: 800; letter-spacing: -4px; line-height: 1; color: #FFFFFF;
+  }
+  .hook-tag-wrap { overflow: hidden; padding: 4px 0; }
+  .hook-tag {
+    font-size: 46px; font-weight: 600; color: #B6CBE0; letter-spacing: -0.4px;
+    opacity: 0; visibility: hidden;
+  }
+
+  /* ---- Scene 2–3: Live Dental Clinic Desk ---- */
+  #cam {
+    position: absolute; inset: 0;
+    transform-origin: 1410px 710px;
+    opacity: 0; visibility: hidden;
+  }
+  .desk-wrap {
+    position: absolute; left: 88px; right: 88px; top: 148px; bottom: 84px;
+    display: grid; grid-template-columns: 1.18fr 0.82fr; gap: 40px; align-items: stretch;
+  }
+  .desk-card {
+    background: var(--surface); border: 2px solid #194D6E; border-radius: 28px; padding: 42px;
+    display: flex; flex-direction: column; justify-content: space-between; gap: 26px;
+    box-shadow: 0 40px 80px -24px rgba(2, 16, 26, 0.72);
+  }
+  .card-head {
+    display: flex; align-items: center; justify-content: space-between;
+    padding-bottom: 22px; border-bottom: 2px solid #194D6E;
+    font-size: 26px; color: #B6CBE0;
+  }
+  .badge-latency {
+    color: var(--accent); font-weight: 600;
+  }
+  .wave-row { display: flex; align-items: center; gap: 10px; height: 68px; }
+  .wbar { width: 10px; border-radius: 999px; background: var(--accent); transform-origin: 50% 50%; }
+  .wbar.dim { background: rgba(182, 203, 224, 0.28); }
+
+  .msg-user {
+    background: #104261; border-radius: 20px 20px 20px 4px; padding: 28px 32px; max-width: 92%;
+    opacity: 0; visibility: hidden;
+  }
+  .msg-tag { font-size: 24px; color: #B6CBE0; margin-bottom: 8px; text-transform: uppercase; letter-spacing: 0.8px; }
+  .msg-body { font-size: 32px; line-height: 1.38; font-weight: 600; color: #FFFFFF; }
+
+  .msg-ai {
+    align-self: flex-end; background: var(--brand); border-radius: 20px 20px 4px 20px; padding: 28px 32px; max-width: 94%;
+    opacity: 0; visibility: hidden;
+  }
+  .msg-ai .msg-tag { color: #DCEAFE; display: flex; justify-content: space-between; gap: 20px; }
+
+  .right-col { display: flex; flex-direction: column; justify-content: space-between; gap: 32px; }
+  .hero-stat {
+    background: var(--surface); border: 2px solid #194D6E; border-radius: 28px; padding: 40px;
+  }
+  .kicker { font-size: 26px; color: var(--accent); letter-spacing: 1.5px; text-transform: uppercase; margin-bottom: 12px; }
+  .big-claim { font-size: 80px; font-weight: 800; line-height: 1.04; letter-spacing: -2.2px; }
+  .big-claim span { color: var(--accent); }
+
+  .calendar-card {
+    position: relative; overflow: hidden;
+    background: var(--surface); border: 2px solid #194D6E; border-radius: 28px; padding: 38px;
+    display: flex; flex-direction: column; gap: 22px; flex: 1; justify-content: center;
+  }
+  .cal-head { display: flex; justify-content: space-between; align-items: center; font-size: 26px; color: #B6CBE0; }
+  .slot-old {
+    display: flex; justify-content: space-between; align-items: center; gap: 16px;
+    padding: 24px 26px; border-radius: 18px; background: #104261;
+    font-size: 30px; color: #B6CBE0; position: relative;
+  }
+  .slot-old .slot-time { position: relative; }
+  .slot-strike {
+    position: absolute; left: 0; right: 0; top: 50%; height: 4px; background: #FFBD59;
+    transform-origin: 0 50%; transform: scaleX(0);
+  }
+  .slot-old .slot-status { color: var(--amber); font-weight: 600; opacity: 0; visibility: hidden; }
+
+  .slot-new {
+    display: flex; justify-content: space-between; align-items: center; gap: 16px;
+    padding: 26px 28px; border-radius: 18px; background: var(--accent); color: #06283D;
+    font-size: 30px; font-weight: 700;
+    opacity: 0; visibility: hidden;
+  }
+  .ripple {
+    position: absolute; left: 50%; top: 68%; width: 120px; height: 120px; margin: -60px 0 0 -60px;
+    border-radius: 50%; border: 6px solid var(--accent); opacity: 0; pointer-events: none;
+  }
+
+  /* ---- Scene 4: 3-Channel Beat Montage ---- */
+  #channels {
+    position: absolute; inset: 0; z-index: 30;
+    display: flex; align-items: center; justify-content: center;
+    opacity: 0; visibility: hidden;
+  }
+  .ch-slide {
+    position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    opacity: 0; visibility: hidden;
+  }
+  .ch-slide.voice-bg { background: #06283D; }
+  .ch-slide.chat-bg { background: #0062FF; }
+  .ch-slide.sms-bg { background: #0A3550; }
+  .ch-box {
+    width: 1460px; border-radius: 36px; padding: 72px 84px;
+    background: #0A3550; border: 3px solid #194D6E;
+    display: flex; flex-direction: column; gap: 32px;
+    box-shadow: 0 48px 96px -24px rgba(2, 16, 26, 0.72);
+  }
+  .ch-slide.chat-bg .ch-box { background: #06283D; border-color: #09DD98; }
+  .ch-slide.sms-bg .ch-box { background: #06283D; border-color: #FFBD59; }
+  .ch-meta { display: flex; justify-content: space-between; align-items: center; font-size: 32px; color: #B6CBE0; }
+  .ch-title { font-size: 92px; font-weight: 800; letter-spacing: -3px; line-height: 1.04; color: #FFFFFF; }
+  .ch-result {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 28px 36px; border-radius: 22px; background: var(--accent); color: #06283D;
+    font-size: 40px; font-weight: 700;
+  }
+  .ch-slide.sms-bg .ch-result { background: var(--amber); }
+
+  /* ---- Scene 5: Kinetic Claim Drop ---- */
+  #line {
+    position: absolute; inset: 0; z-index: 40;
+    background: #06283D;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 36px;
+    opacity: 0; visibility: hidden;
+  }
+  .line-glow {
+    position: absolute; inset: 0; pointer-events: none;
+    background: radial-gradient(1200px 760px at 50% 45%, rgba(0, 98, 255, 0.30), transparent 70%);
+  }
+  .l1, .l2 {
+    position: relative; z-index: 2;
+    font-size: 176px; font-weight: 800; letter-spacing: -6px; line-height: 1; text-align: center;
+  }
+  .l1 { opacity: 0; visibility: hidden; }
+  .l2 { display: flex; align-items: center; gap: 32px; }
+  .l2a { opacity: 0; visibility: hidden; color: #DCEAFE; }
+  .booked-pill { position: relative; display: inline-block; padding: 8px 44px 16px; }
+  .booked-pill .bg {
+    position: absolute; inset: 0; border-radius: 32px; background: var(--accent);
+    transform-origin: 0 50%; transform: scaleX(0);
+  }
+  .booked-pill .t { position: relative; z-index: 1; color: #06283D; opacity: 0; visibility: hidden; }
+
+  /* ---- Scene 6: End Lockup ---- */
+  #end {
+    position: absolute; inset: 0; z-index: 50;
+    background: var(--ground);
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 44px;
+    opacity: 0; visibility: hidden;
+  }
+  .end-brand { display: flex; align-items: center; gap: 38px; opacity: 0; visibility: hidden; }
+  .end-brand h2 { font-size: 136px; font-weight: 800; letter-spacing: -4px; line-height: 1; color: #FFFFFF; }
+  .end-chip {
+    padding: 22px 44px; border-radius: 20px; background: var(--surface); border: 2px solid #194D6E;
+    font-size: 34px; color: var(--accent); font-weight: 600;
+    opacity: 0; visibility: hidden;
+  }
+</style>
+</head>
+<body>
+<div id="film" data-composition-id="film" data-width="1920" data-height="1080">
+  <audio id="mo-sound" src="assets/sound.wav" data-start="0" data-duration="20" data-track-index="8" data-volume="1"></audio>
+  <div class="ambient-light"></div>
+
+  <div class="top-mark" data-mo-id="top-mark">
+    <svg width="48" height="48" viewBox="0 0 36 36" fill="none">
+      <rect width="36" height="36" rx="10" fill="#0062FF"/>
+      <rect x="9" y="15" width="3" height="6" rx="1.5" fill="#FFFFFF"/>
+      <rect x="14" y="10" width="3" height="16" rx="1.5" fill="#09DD98"/>
+      <rect x="19" y="12" width="3" height="12" rx="1.5" fill="#FFFFFF"/>
+      <rect x="24" y="15" width="3" height="6" rx="1.5" fill="#FFBD59"/>
+    </svg>
+    <span data-var-text="name">OmniVoice.chat</span>
+  </div>
+  <div class="top-pill mono" data-mo-id="top-pill"><span class="dot"></span><span>DENTAL_RESCHEDULE</span></div>
+
+  <!-- Scene 1: Hook -->
+  <section id="hook" data-mo-id="hook">
+    <div class="hook-brand" data-mo-id="hook-brand">
+      <div class="ov-badge">
+        <span class="ov-b1"></span>
+        <span class="ov-b2"></span>
+        <span class="ov-b3"></span>
+        <span class="ov-b4"></span>
+      </div>
+      <h1 data-mo-id="name" data-var-text="name">OmniVoice.chat</h1>
+    </div>
+    <div class="hook-tag-wrap">
+      <p class="hook-tag" data-mo-id="tagline" data-var-text="tagline">24/7 AI voice, web chat, and SMS receptionist</p>
+    </div>
+  </section>
+
+  <!-- Scenes 2-3: Live Dental Clinic Desk -->
+  <div id="cam">
+    <section class="desk-wrap" data-mo-id="desk">
+      <div class="desk-card">
+        <div class="card-head mono">
+          <span>Inbound Call Preview · Dental Clinic Desk</span>
+          <span class="badge-latency">Sub-500ms</span>
+        </div>
+        <div class="wave-row" id="wave-row">
+          <span class="wbar" style="height:26px"></span>
+          <span class="wbar" style="height:48px"></span>
+          <span class="wbar" style="height:64px"></span>
+          <span class="wbar" style="height:40px"></span>
+          <span class="wbar" style="height:22px"></span>
+          <span class="wbar" style="height:58px"></span>
+          <span class="wbar" style="height:44px"></span>
+          <span class="wbar" style="height:30px"></span>
+          <span class="wbar" style="height:54px"></span>
+          <span class="wbar" style="height:68px"></span>
+          <span class="wbar" style="height:36px"></span>
+          <span class="wbar dim" style="height:18px"></span>
+          <span class="wbar dim" style="height:14px"></span>
+        </div>
+        <div class="msg-user" data-mo-id="msg-user">
+          <div class="msg-tag mono">Patient · Nadia Rahman</div>
+          <div class="msg-body">“Hi, I need to move my Tuesday dental cleaning to later in the afternoon if Dr. Patel has an opening.”</div>
+        </div>
+        <div class="msg-ai" data-mo-id="msg-ai">
+          <div class="msg-tag mono"><span>OmniVoice.chat</span><span>Google &amp; Outlook Sync</span></div>
+          <div class="msg-body">“I see your Tuesday 2:00 PM cleaning with Dr. Patel. We have an opening at 4:30 PM the same day. Should I move your booking and text your confirmation?”</div>
+        </div>
+      </div>
+
+      <aside class="right-col">
+        <div class="hero-stat" data-mo-id="hero-stat">
+          <div class="kicker mono">Built for SME Front Desks</div>
+          <div class="big-claim"><span>Sub-500ms</span><br>turnaround.</div>
+        </div>
+        <div class="calendar-card" data-mo-id="calendar-card">
+          <div class="cal-head mono">
+            <span>Calendar Sync</span>
+            <span style="color:#09DD98;">Google &amp; Outlook Sync</span>
+          </div>
+          <div class="slot-old mono">
+            <span class="slot-time">TUE 2:00 PM<span class="slot-strike"></span></span>
+            <span class="slot-status">Released Slot</span>
+          </div>
+          <div class="slot-new mono">
+            <span>TUE 4:30 PM</span>
+            <span>Held for Patient</span>
+          </div>
+          <div class="ripple"></div>
+        </div>
+      </aside>
+    </section>
+  </div>
+
+  <!-- Scene 4: 3-Channel Beat Montage -->
+  <section id="channels" data-mo-id="channels">
+    <div class="ch-slide voice-bg" id="ch-voice">
+      <div class="ch-box">
+        <div class="ch-meta mono"><span>Voice Receptionist</span><span style="color:#09DD98;">Sub-500ms</span></div>
+        <div class="ch-title">Dental Clinic Desk</div>
+        <div class="ch-result mono"><span>TUE 4:30 PM</span><span>Held for Patient</span></div>
+      </div>
+    </div>
+    <div class="ch-slide chat-bg" id="ch-chat">
+      <div class="ch-box">
+        <div class="ch-meta mono"><span>Web Chat Receptionist</span><span style="color:#09DD98;">Instant reply</span></div>
+        <div class="ch-title">Hair &amp; Beauty Salon</div>
+        <div class="ch-result mono"><span>THU 1:15 PM</span><span>Chair Reserved</span></div>
+      </div>
+    </div>
+    <div class="ch-slide sms-bg" id="ch-sms">
+      <div class="ch-box">
+        <div class="ch-meta mono"><span>SMS &amp; WhatsApp</span><span style="color:#FFBD59;">Two way SMS</span></div>
+        <div class="ch-title">Local Service Practice</div>
+        <div class="ch-result mono"><span>TOMORROW 9:15 AM</span><span>Held via SMS</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Scene 5: Kinetic Claim -->
+  <section id="line" data-mo-id="line">
+    <div class="line-glow"></div>
+    <h2 class="l1" data-mo-id="line1" data-var-text="line1">Sub-500ms.</h2>
+    <div class="l2" data-mo-id="line2">
+      <span class="l2a" data-var-text="line2a">24/7</span>
+      <span class="booked-pill"><span class="bg"></span><span class="t" data-var-text="line2b">Booked.</span></span>
+    </div>
+  </section>
+
+  <!-- Scene 6: End Lockup -->
+  <section id="end" data-mo-id="end">
+    <div class="end-brand" data-mo-id="end-brand">
+      <div class="ov-badge">
+        <span class="ov-b1"></span>
+        <span class="ov-b2"></span>
+        <span class="ov-b3"></span>
+        <span class="ov-b4"></span>
+      </div>
+      <h2 data-var-text="name">OmniVoice.chat</h2>
+    </div>
+    <div class="end-chip mono" data-mo-id="studio" data-var-text="studio">AISOLN Product Lab · Built for SME Front Desks</div>
+  </section>
+</div>
+
+<script type="text/vnd.abc" id="mo-score">
+X:1
+T:OmniVoice.chat · Live Desk Launch (20s · 120 BPM)
+M:4/4
+L:1/8
+Q:1/4=120
+K:Em
+V:PLK inst=synpluck role=melody gain=0.65
+!mark:hook! !mf! E/B/e/B/ G/B/e/B/ E/B/e/B/ G/B/e/B/ |
+!mark:call! !mp! E/B/e/B/ G/B/e/B/ E/B/e/B/ G/B/e/B/ | C/G/e/G/ E/G/e/G/ C/G/e/G/ E/G/e/G/ |
+!mark:sync! D/A/d/A/ F/A/d/A/ D/A/d/A/ F/A/d/A/ | !filter(! !crescendo(! B,/F/B/F/ D/F/B/F/ B,/F/B/F/ !filter)! !stop(! D/F/B/F/ !stop)! !crescendo)! |
+!mark:channels! !f! E/B/e/B/ G/B/e/B/ C/G/e/G/ !rise(! D/A/d/A/ !rise)! |
+!mark:line! !ff! E/B/e/B/ G/B/e/B/ E/B/e/B/ G/B/e/B/ | C/G/e/G/ E/G/e/G/ D/A/d/A/ F/A/d/A/ |
+!mark:end! !mf! E2 G2 B2 e2 | [EBe]2 z6 |
+V:PAD inst=warmpad gain=0.38
+!mp! [E,G,B,]8 |
+[E,G,B,]8 | [C,E,G,]8 |
+[D,F,A,]8 | !crescendo(! [B,,D,F,]6 !crescendo)! z2 |
+!f! [E,G,B,]4 [C,E,G,]2 [D,F,A,]2 |
+!ff! [E,G,B,]8 | [C,E,G,]4 [D,F,A,]4 |
+!mf! [E,G,B,]8 | [E,G,B,]4 z4 |
+V:LEAD inst=saw role=melody gain=0.45
+z8 |
+z8 | z8 |
+z8 | z8 |
+z8 |
+!ff! e4 g2 b2 | c'4 d'2 b2 |
+!mf! e4 z4 | z8 |
+V:BAS inst=synbass gain=0.78
+!mf! E,,2 z2 E,,2 z2 |
+!mp! E,,3 E,,3 E,,2 | C,,3 C,,3 C,,2 |
+D,,3 D,,3 D,,2 | B,,,3 B,,,3 z2 |
+!f! E,,2 E,,2 C,,2 D,,2 |
+!ff! E,,E, E,,E, E,,E, E,,E, | C,,C, C,,C, D,,D, D,,D, |
+!mf! E,,2 z6 | z8 |
+V:DR inst=drums kit=pop gain=0.82
+!mf! [^C,C,,^F,,]^F,, [D,,^F,,]^F,, C,,^F,, [D,,^F,,]^F,, |
+!mp! C,,^F,, ^F,,^F,, [D,,^F,,]^F,, ^F,,^F,, | C,,^F,, ^F,,^F,, [D,,^F,,]^F,, ^F,,^F,, |
+C,,^F,, ^F,,^F,, [D,,^F,,]^F,, ^F,,^F,, | !crescendo(! C,,^F,, D,,^F,, D,,D,, z2 !crescendo)! |
+!f! [C,,^F,,]^F,, [D,,^F,,]^F,, [C,,^F,,]^F,, !rise(! D,,/D,,/D,,/D,,/ !rise)! |
+!hit! !ff! [^C,C,,^F,,]^F,, [D,,^F,,]^F,, [C,,^F,,]^F,, [D,,^F,,]^F,, | [C,,^F,,]^F,, [D,,^F,,]^F,, [C,,^F,,]^F,, [D,,^F,,]D,,/D,,/ |
+!mf! [^C,C,,]2 z6 | z8 |
+</script>
+
+<script>
+  const V = MO.vars();
+  MO.music({ bpm: 120 });
+  const B = (n) => MO.beat(n);       // 0.50 s per beat
+  const BAR = (n) => MO.beat(4 * n); // 2.00 s per bar
+
+  const tl = gsap.timeline({ paused: true, defaults: { ease: 'expo.out' } });
+
+  // ---- Bar 1 (0.0–2.0s): Hook — 4-bar waveform pulsing on frame 1
+  tl.addLabel('scene:hook', 0)
+    .fromTo('.hook-brand', { scale: 1.14 }, { scale: 1, duration: 0.75, ease: 'expo.out' }, 0)
+    .fromTo('#hook .ov-badge span', { scaleY: 0.5 }, { scaleY: 1, duration: 0.45, stagger: 0.08, ease: MO.spring(0.18) }, 0)
+    .fromTo('.hook-tag', { autoAlpha: 0, y: 42 }, { autoAlpha: 1, y: 0, duration: 0.6, immediateRender: false }, B(2));
+  MO.sfx('thud', 0.08, { gain: 0.45 });
+  MO.sfx('slide', B(2), { gain: 0.35 });
+
+  // ---- Bars 2–3 (2.0–6.0s): Live Dental Clinic Desk
+  const C0 = BAR(1); // 2.0s
+  tl.addLabel('scene:call', C0)
+    .to('#hook', { y: -120, scale: 0.9, autoAlpha: 0, duration: 0.32, ease: 'power3.in' }, C0 - 0.2)
+    .fromTo('#cam', { autoAlpha: 0, y: 90 }, { autoAlpha: 1, y: 0, duration: 0.65, immediateRender: false }, C0)
+    .fromTo(['.top-mark', '.top-pill'], { autoAlpha: 0, y: -16 }, { autoAlpha: 1, y: 0, duration: 0.45, stagger: 0.08, immediateRender: false }, C0 + 0.15)
+    .fromTo('.msg-user', { autoAlpha: 0, y: 28 }, { autoAlpha: 1, y: 0, duration: 0.5, immediateRender: false }, C0 + B(2))
+    .fromTo('.msg-ai', { autoAlpha: 0, y: 28 }, { autoAlpha: 1, y: 0, duration: 0.5, immediateRender: false }, C0 + B(5));
+  MO.sfx('whoosh', C0 + 0.05, { gain: 0.45 });
+  MO.sfx('pop', C0 + B(2) + 0.1, { gain: 0.4, note: 1 });
+  MO.sfx('ding', C0 + B(5) + 0.12, { gain: 0.45, note: 4 });
+
+  // Continuous deterministic waveform motion across bars 2–5
+  const wbars = [...document.querySelectorAll('#wave-row .wbar')];
+  wbars.forEach((bar, i) => {
+    tl.to(bar, {
+      scaleY: 0.42,
+      duration: 0.25,
+      repeat: 28,
+      yoyo: true,
+      ease: 'sine.inOut'
+    }, C0 + (i % 4) * 0.08);
+  });
+
+  // ---- Bars 4–5 (6.0–10.0s): Spotlight Calendar Sync; 2:00 PM -> 4:30 PM
+  const S0 = BAR(3); // 6.0s
+  tl.addLabel('scene:sync', S0)
+    .to(['.desk-card', '.hero-stat'], { opacity: 0.36, duration: 0.6, ease: 'power2.inOut' }, S0)
+    .to('.calendar-card', { scale: 1.06, borderColor: '#09DD98', duration: 0.65, ease: 'expo.out' }, S0)
+    .to('.slot-strike', { scaleX: 1, duration: 0.32, ease: 'expo.out' }, S0 + B(2))
+    .fromTo('.slot-status', { autoAlpha: 0, x: 12 }, { autoAlpha: 1, x: 0, duration: 0.28, immediateRender: false }, S0 + B(2) + 0.12)
+    .fromTo('.slot-new', { autoAlpha: 0, scale: 0.92, y: 18 }, { autoAlpha: 1, scale: 1, y: 0, duration: 0.5, ease: MO.spring(0.15), immediateRender: false }, BAR(4))
+    .fromTo('.ripple', { scale: 0.3, opacity: 0.9 }, { scale: 6, opacity: 0, duration: 0.9, ease: 'expo.out', immediateRender: false }, BAR(4));
+  MO.sfx('tick', S0 + B(2), { gain: 0.5 });
+  MO.sfx('sparkle', BAR(4) + 0.05, { gain: 0.55 });
+  MO.sfx('reverse', BAR(5), { dur: 0.9, gain: 0.5 });
+
+  // ---- Bar 6 (10.0–12.0s): Beat-locked 3-channel montage burst
+  const CH0 = BAR(5); // 10.0s
+  tl.addLabel('scene:channels', CH0)
+    .set(['#cam', '.top-mark', '.top-pill'], { visibility: 'hidden' }, CH0)
+    .set('#channels', { autoAlpha: 1 }, CH0)
+    .set('#ch-voice', { autoAlpha: 1 }, CH0)
+    .fromTo('#ch-voice .ch-box', { scale: 1.07 }, { scale: 1, duration: B(1), ease: 'expo.out', immediateRender: false }, CH0)
+    .set('#ch-voice', { autoAlpha: 0 }, CH0 + B(1))
+    .set('#ch-chat', { autoAlpha: 1 }, CH0 + B(1))
+    .fromTo('#ch-chat .ch-box', { scale: 1.07 }, { scale: 1, duration: B(1), ease: 'expo.out', immediateRender: false }, CH0 + B(1))
+    .set('#ch-chat', { autoAlpha: 0 }, CH0 + B(2))
+    .set('#ch-sms', { autoAlpha: 1 }, CH0 + B(2))
+    .fromTo('#ch-sms .ch-box', { scale: 1.07 }, { scale: 1, duration: B(2), ease: 'expo.out', immediateRender: false }, CH0 + B(2));
+  MO.sfx('hit', CH0, { gain: 0.5, pitch: 1.0 });
+  MO.sfx('hit', CH0 + B(1), { gain: 0.55, pitch: 1.08 });
+  MO.sfx('hit', CH0 + B(2), { gain: 0.6, pitch: 1.16 });
+
+  // ---- Bars 7–8 (12.0–16.0s): Drop — Kinetic Claim
+  const L0 = BAR(6); // 12.0s
+  tl.addLabel('scene:line', L0)
+    .set('#channels', { autoAlpha: 0 }, L0)
+    .set('#line', { autoAlpha: 1 }, L0)
+    .fromTo('.l1', { autoAlpha: 1, y: 46, scale: 1.16 }, { y: 0, scale: 1, duration: 0.42, ease: 'expo.out', immediateRender: false }, L0)
+    .fromTo('.l2a', { autoAlpha: 0, x: 340, y: 40 }, { autoAlpha: 1, x: 340, y: 0, duration: 0.36, ease: 'expo.out', immediateRender: false }, L0 + B(2))
+    .fromTo('.l2a', { x: 340 }, { x: 0, duration: 0.38, ease: 'expo.inOut', immediateRender: false }, BAR(7))
+    .fromTo('.booked-pill .bg', { scaleX: 0 }, { scaleX: 1, duration: 0.42, ease: 'expo.inOut', immediateRender: false }, BAR(7))
+    .fromTo('.booked-pill .t', { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.22, immediateRender: false }, BAR(7) + 0.14);
+  MO.sfx('impact', L0, { gain: 0.7 });
+  MO.sfx('subdrop', L0, { gain: 0.6 });
+  MO.sfx('hit', L0 + B(2), { gain: 0.5 });
+  MO.sfx('draw', BAR(7), { gain: 0.45 });
+  MO.sfx('thud', BAR(7) + 0.18, { gain: 0.55 });
+
+  // ---- Bars 9–10 (16.0–20.0s): Resolve & Hold (last element lands at 16.65s, held ~3.35s)
+  const E0 = BAR(8); // 16.0s
+  tl.addLabel('scene:end', E0)
+    .set('#line', { autoAlpha: 0 }, E0)
+    .set('#end', { autoAlpha: 1 }, E0)
+    .fromTo('.end-brand', { autoAlpha: 1, scale: 1.08 }, { scale: 1, duration: 0.45, ease: 'expo.out', immediateRender: false }, E0)
+    .fromTo('#end .ov-badge span', { scaleY: 0.5 }, { scaleY: 1, duration: 0.4, stagger: 0.06, ease: MO.spring(0.18), immediateRender: false }, E0)
+    .fromTo('.end-chip', { autoAlpha: 0, y: 28 }, { autoAlpha: 1, y: 0, duration: 0.4, ease: 'expo.out', immediateRender: false }, E0 + 0.25)
+    .to({}, { duration: Math.max(0, BAR(10) - V.endHold - (E0 + 0.65)) }, E0 + 0.65)
+    .to({}, { duration: V.endHold });
+  MO.sfx('chime', E0 + 0.06, { gain: 0.5 });
+
+  window.__timelines['film'] = tl;
+</script>
+</body>
+</html>

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="title">
+  <title id="title">AISOLN Keystone Prism symbol (dark surface)</title>
+  <g id="symbol">
+    <path fill="#FFFFFF" d="M 30 223 L 117 33 H 163 L 76 223 Z"/>
+    <path fill="#FFFFFF" d="M 118 223 L 154 143 L 192 223 Z"/>
+    <path fill="#09DD98" d="M 176 60 L 226 171 H 181 L 154 111 Z"/>
+  </g>
+</svg>

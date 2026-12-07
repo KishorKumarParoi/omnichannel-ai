@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="title">
+  <title id="title">OmniVoice Resonant O symbol</title>
+  <g id="symbol">
+    <!-- Left incoming acoustic O-arc -->
+    <path fill="#0062FF" d="M 76 218.1 A 104 104 0 0 1 76 37.9 A 18 18 0 0 1 94 69.1 A 68 68 0 0 0 94 186.9 A 18 18 0 0 1 76 218.1 Z"/>
+    <!-- Right outgoing acoustic O-arc -->
+    <path fill="#0062FF" d="M 180 37.9 A 104 104 0 0 1 180 218.1 A 18 18 0 0 1 162 186.9 A 68 68 0 0 0 162 69.1 A 18 18 0 0 1 180 37.9 Z"/>
+    <!-- Centered Signal Mint live AI voice core (harmonizes directly with AISOLN's mint node) -->
+    <circle cx="128" cy="128" r="32" fill="#09DD98"/>
+  </g>
+</svg>
