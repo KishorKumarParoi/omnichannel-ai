@@ -89,7 +89,7 @@ jobs:
           env -i PATH="$PATH" HOME="$RUNNER_TEMP" PYTHON_DOTENV_DISABLED=1 \
             python evals/compare_ingress.py --voice services/voice-ingress/target/release/voice-ingress \
             --meta "$RUNNER_TEMP/meta-ingress" --runs 60 | tee "$RUNNER_TEMP/ingress-eval.txt"
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ingress-eval
           path: ${{ runner.temp }}/ingress-eval.txt
