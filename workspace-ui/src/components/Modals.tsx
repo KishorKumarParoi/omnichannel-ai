@@ -403,6 +403,8 @@ export function SignInModal({
   onShowToast,
   onAuthenticated,
 }: SignInModalProps) {
+  const [mode, setMode] = useState<'signin' | 'signup'>('signin');
+  const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [remember, setRemember] = useState(true);
@@ -410,9 +412,15 @@ export function SignInModal({
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
     if (!email.trim() || !password.trim()) return;
+    if (mode === 'signup' && !fullName.trim()) return;
     setPassword('');
     onClose();
-    onShowToast('Authenticated! Opening your Omnichat Workspace Console.', 'success');
+    onShowToast(
+      mode === 'signup'
+        ? 'Account created! Opening your Omnichat Workspace Console.'
+        : 'Authenticated! Opening your Omnichat Workspace Console.',
+      'success'
+    );
     onAuthenticated?.();
   }
 
@@ -427,17 +435,59 @@ export function SignInModal({
         <DialogHeader>
           <div className="flex items-center gap-2.5">
             <BrandBadge size="sm" shape="circle" />
-            <DialogTitle>Sign In to OmniVoice.chat</DialogTitle>
+            <DialogTitle>
+              {mode === 'signin' ? 'Sign In to OmniVoice.chat' : 'Create OmniVoice.chat Account'}
+            </DialogTitle>
           </div>
           <DialogDescription>
-            Access your multi-tenant AI receptionist console and call logs.
+            {mode === 'signin'
+              ? 'Access your multi-tenant AI receptionist console and call logs.'
+              : 'Create your clinic workspace to configure AI voice & chat agents.'}
           </DialogDescription>
         </DialogHeader>
+
+        <div className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1">
+          <button
+            type="button"
+            onClick={() => setMode('signin')}
+            className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+              mode === 'signin'
+                ? 'bg-background text-foreground shadow-sm'
+                : 'text-muted-foreground hover:text-foreground'
+            }`}
+          >
+            Sign In
+          </button>
+          <button
+            type="button"
+            onClick={() => setMode('signup')}
+            className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+              mode === 'signup'
+                ? 'bg-background text-foreground shadow-sm'
+                : 'text-muted-foreground hover:text-foreground'
+            }`}
+          >
+            Sign Up
+          </button>
+        </div>
 
         <Separator />
 
         <form onSubmit={handleSubmit} className="flex flex-col gap-4">
           <FieldGroup className="gap-3.5">
+            {mode === 'signup' && (
+              <Field>
+                <FieldLabel htmlFor="signup-name">Full Name</FieldLabel>
+                <Input
+                  id="signup-name"
+                  type="text"
+                  required
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                  placeholder="Alex Rivera"
+                />
+              </Field>
+            )}
             <Field>
               <FieldLabel htmlFor="signin-email">Clinic Work Email</FieldLabel>
               <Input

@@ -43,6 +43,8 @@ nimbus-voice-agent
 .vercel
 
 # Workspace React App
+node_modules/
+brain/
 workspace-ui/node_modules/
 workspace-ui/dist/
 workspace-ui/.env
@@ -52,3 +54,4 @@ company-landing-page/dist/
 .vercel/output/
 autoresearch/
 autoresearch-*/
+.env*.local

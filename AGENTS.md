@@ -6,7 +6,7 @@ Omnichannel AI Voice & Chat Receptionist (`salon-voice-ai-receptionist`): a Pyth
 ## Commands (agents may run these without asking)
 - install: `.venv/bin/python -m pip install -r requirements.txt` (or `make install`)
 - run server: `make run`
-- test: `.venv/bin/python -m pytest tests/ -v` (or `make test`)
+- test: `.venv/bin/python -m pytest tests/ -q --tb=short` (or `make test`)
 - quick check: `./test_quick.sh`
 
 ## Ownership
@@ -18,7 +18,7 @@ Omnichannel AI Voice & Chat Receptionist (`salon-voice-ai-receptionist`): a Pyth
 - `tests/`              → pytest unit/integration tests (use SQLite/test DB, never prod)
 
 ## Done means
-- `.venv/bin/python -m pytest tests/ -v` passes with no skipped or relaxed assertions
+- `.venv/bin/python -m pytest tests/ -q --tb=short` passes with no skipped or relaxed assertions
 - no changes leak into `.env*`, `credentials/`, or live `salon_bookings.db`
 - every claim in a report has a repo-relative path + 1-based line number
 - post "@verifier [done]" with a summary under 15 lines
