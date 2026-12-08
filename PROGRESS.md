@@ -44,3 +44,13 @@ Follow `docs/pilot-onboarding-and-investor-pack.md` for real-world actions that 
 1. Consenting salon owner interviews & first signed paid pilot (15-min onboarding checklist).
 2. Live payment collection, registrar domain checkout approvals, Google Search Console verification, and production Vercel/DNS cutover.
 3. Investor pitch using measured post-pilot retention, kept bookings, and reconciled provider unit economics.
+
+## Salon receptionist agent memory (2026-12-07)
+- Captured the 25-answer interview in brain/AGENTS.md, brain/me.md, brain/voice.md, brain/facts.md, brain/decisions.md, brain/taste.md, and brain/inbox.md.
+- Verified the seven Markdown files exist and are nonempty, and ran git diff --check on PROGRESS.md. Application tests and builds were not run for this documentation step.
+- Next step is the booking and callback testing skill and ten-case eval, anchored on booking the next available slot when the preferred time is taken (brain/inbox.md:3).
+
+## Booking and callback testing skill
+- Created .agents/skills/booking-callback-testing/SKILL.md:1 and updated brain/inbox.md:3 to track the ten-case eval as the next step.
+- Skill Creator quick_validate.py passed using system python3. The isolated pytest command in the skill passed both webhook smoke tests with exit 0 and two existing datetime.utcnow deprecation warnings (integrations/google_calendar.py:115).
+- Full application suite and conversational eval remain unrun. The skill documents how to collect and score dialogue and tool evidence (SKILL.md:9).
