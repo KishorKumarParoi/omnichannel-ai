@@ -31,7 +31,7 @@
     "motion": "^12.23.24",
     "next-themes": "^0.4.6",
     "react": "^19.0.1",
-    "react-aria-components": "^1.17.0",
+    "react-aria-components": "^1.23.0",
     "react-dom": "^19.0.1",
     "recharts": "^3.8.0",
     "shadcn": "^4.23.1",
