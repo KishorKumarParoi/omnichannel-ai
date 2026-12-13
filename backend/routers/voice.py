@@ -469,6 +469,7 @@ def get_vapi_web_sdk_config(
         "publicKey": public_key,
         "assistantId": assistant_id,
         "rileyId": riley_id,
+        "alviraId": assistant_id,
         "sophiaId": assistant_id,
         "marcusId": marcus_id,
         "kishorId": kishor_id,
@@ -477,6 +478,7 @@ def get_vapi_web_sdk_config(
         "squadId": squad_id,
         "assistants": {
             "riley": riley_id,
+            "alvira": assistant_id,
             "sophia": assistant_id,
             "marcus": marcus_id,
             "kishor": kishor_id,
@@ -486,7 +488,7 @@ def get_vapi_web_sdk_config(
         },
         "roster": [
             {"id": riley_id, "key": "riley", "name": "Riley", "role": "👑 Salon Owner & Managing Partner"},
-            {"id": assistant_id, "key": "sophia", "name": "Sophia", "role": "Lead Concierge & Receptionist"},
+            {"id": assistant_id, "key": "alvira", "name": "Alvira", "role": "Lead Concierge & Receptionist"},
             {"id": marcus_id, "key": "marcus", "name": "Marcus Vance", "role": "Creative Director & Master Stylist"},
             {"id": kishor_id, "key": "kishor", "name": "Kishor", "role": "AI Forward Deployment Engineer"},
             {"id": tasnim_id, "key": "tasnim", "name": "Tasnim", "role": "Head of Sales & Growth Strategy"},

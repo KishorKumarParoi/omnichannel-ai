@@ -1203,7 +1203,7 @@ class NotificationDispatcher:
         if ref_id:
             self._recent_dispatches[dispatch_key] = now_ts
 
-        cal_base = os.getenv("APP_BASE_URL", "https://omnivoice.chat")
+        cal_base = os.getenv("APP_BASE_URL", "https://ai-voice-receptionist.kishor.tech")
         cal_add_url = f"{cal_base}/api/calendar/add/{ref_id}"
         
         # WhatsApp Luxury Template
@@ -1218,12 +1218,12 @@ class NotificationDispatcher:
         )
 
         sms_text = (
-            f"✨ Luxe Saloon: Booking #{ref_id} confirmed for {service} with {stylist} on {start_time}. "
-            f"Add to calendar: {cal_add_url}. Reply CANCEL to cancel."
+            f"Luxe Salon & Spa: Booking #{ref_id} confirmed for {service} with {stylist} on {start_time}. "
+            f"Calendar: {cal_add_url}. Reply CANCEL to cancel."
         )
 
         results = {}
-        # 1. WhatsApp Confirmation first (preferring Telnyx WhatsApp BSP); fall back to SMS if WhatsApp failed
+        # 1. WhatsApp Confirmation + Telnyx SMS Confirmation to caller's phone number
         if caller_phone:
             results["whatsapp"] = self.send_whatsapp(
                 caller_phone,
@@ -1231,8 +1231,11 @@ class NotificationDispatcher:
                 quick_replies=["Confirm", "Reschedule", "Cancel"],
                 prefer_telnyx=True,
             )
-            if results["whatsapp"].get("live_failed") or results["whatsapp"].get("status") not in ("sent", "simulated"):
-                results["sms"] = self.send_sms(caller_phone, sms_text)
+            results["telnyx_sms"] = self.send_telnyx_sms(
+                to_phone=caller_phone,
+                text=sms_text,
+                tenant_id=booking_record.get("tenant_id"),
+            )
 
         # 2. Automatic Email Confirmation (HTML with .ics calendar invite and 1-click Google Calendar add button)
         if email and "@" in email:

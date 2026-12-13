@@ -312,7 +312,7 @@
       $("vapiCallStatus").textContent = isSquad ? "Connecting to 6-Agent Squad..." : "Connecting microphone...";
       appendVoiceLog(
         isSquad
-          ? `Starting Squad call (${squadId}) — Sophia will handle booking & warm-transfer across all 6 specialists...`
+          ? `Starting Squad call (${squadId}) — Alvira will handle booking & warm-transfer across all 6 specialists...`
           : `Starting call with ${selected} (${assistantId})...`
       );
 

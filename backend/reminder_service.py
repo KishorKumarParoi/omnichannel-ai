@@ -10,6 +10,10 @@ try:
     from backend.database import (
         get_pending_24h_reminders,
         mark_24h_reminder_sent,
+        get_pending_3h_reminders,
+        mark_3h_reminder_sent,
+        get_pending_6h_feedback,
+        mark_6h_feedback_sent,
         get_pending_1h_call_reminders,
         mark_1h_call_sent
     )
@@ -17,6 +21,10 @@ except ImportError:
     from database import (
         get_pending_24h_reminders,
         mark_24h_reminder_sent,
+        get_pending_3h_reminders,
+        mark_3h_reminder_sent,
+        get_pending_6h_feedback,
+        mark_6h_feedback_sent,
         get_pending_1h_call_reminders,
         mark_1h_call_sent
     )
@@ -209,105 +217,110 @@ def trigger_vapi_outbound_reminder_call(client_phone: str, client_name: str, ser
     else:
         # Development / Simulation mode
         logger.info(f"📞 [VAPI OUTBOUND 1-HOUR CALL SIMULATION] Dialing: {clean_phone}")
-        logger.info(f"   Spoken Script: 'Hi {client_name}! This is Sophia from Luxe Salon. Your {service} with {stylist} begins in 1 hour!'")
+        logger.info(f"   Spoken Script: 'Hi {client_name}! This is Alvira from Luxe Salon. Your {service} with {stylist} begins in 1 hour!'")
         return True
+
+def _dispatch_omni_alert(phone: str, email: str, wa_msg: str, sms_msg: str, email_subject: str, appt: Dict[str, Any]):
+    """Send reminder/feedback across WhatsApp, Telnyx SMS, and Email."""
+    from core.notifications import notification_dispatcher
+    if phone:
+        try:
+            notification_dispatcher.send_whatsapp(phone, wa_msg, prefer_telnyx=True)
+        except Exception as e:
+            logger.debug(f"WhatsApp alert bypassed: {e}")
+        try:
+            notification_dispatcher.send_telnyx_sms(phone, sms_msg, tenant_id=appt.get("tenant_id"))
+        except Exception as e:
+            logger.debug(f"Telnyx SMS alert bypassed: {e}")
+    if email and "@" in email:
+        try:
+            notification_dispatcher.send_email(to_email=email, subject=email_subject, body=sms_msg, booking_data=appt)
+        except Exception as e:
+            logger.debug(f"Email alert bypassed: {e}")
+
 
 def run_reminder_cycle():
     """
-    Executes one scanning cycle for both 24-hour WhatsApp/SMS/Email reminders and 1-hour automated calls.
+    Executes one scanning cycle:
+    - 1st Reminder: 24 hours before appointment (WhatsApp + Telnyx SMS + Email)
+    - 2nd Reminder: 3 hours before appointment (WhatsApp + Telnyx SMS + Email)
+    - Post-Visit Feedback: 6 hours after appointment (WhatsApp + Telnyx SMS + Email)
     """
-    stats = {"processed_24h": 0, "processed_1h": 0}
+    stats = {"processed_24h": 0, "processed_3h": 0, "processed_6h_feedback": 0, "processed_1h": 0}
 
-    # 1. Process 24-Hour WhatsApp & Email Reminders
+    # 1. Process 24-Hour Reminders (1st Reminder)
     pending_24h = get_pending_24h_reminders()
-    if pending_24h:
-        logger.info(f"Found {len(pending_24h)} pending 24-hour reminders.")
-        for appt in pending_24h:
-            b_id = appt["id"]
-            name = appt["caller_name"]
-            phone = appt["caller_phone"]
-            service = appt["service_name"]
-            stylist = appt["stylist_name"]
-            st_dt = datetime.fromisoformat(appt["start_time"]).strftime("%A at %I:%M %p")
+    for appt in pending_24h:
+        b_id = appt["id"]
+        name = appt["caller_name"]
+        phone = appt["caller_phone"]
+        service = appt["service_name"]
+        stylist = appt["stylist_name"]
+        st_dt = datetime.fromisoformat(appt["start_time"]).strftime("%A at %I:%M %p")
+        cust_email = appt.get("caller_email", "")
 
-            msg = (
-                f"✨ *Luxe Saloon & Spa Reminder* ✨\n\n"
-                f"Hi {name}, you have a *{service}* appointment scheduled tomorrow, *{st_dt}*, with {stylist}.\n\n"
-                f"📍 Location: 120 Newbury Street, Back Bay, Boston, MA\n"
-                f"Booking ID: `#{b_id}`\n\n"
-                f"Please reply *CONFIRM* to let us know you'll be there, or reply to this message if you need to reschedule!"
-            )
-            
-            # Send via Telnyx/Twilio SMS
-            sms_text = (
-                f"Luxe Salon Reminder: Hi {name}, your {service} appointment is scheduled for tomorrow, {st_dt}, with {stylist}. "
-                f"Reply CONFIRM to confirm or call +1(617)271-8180 to reschedule."
-            )
-            send_sms_message(phone, sms_text)
+        wa_msg = (
+            f"✨ *Luxe Salon & Spa — 24h Reminder* ✨\n\n"
+            f"Hi {name}, your *{service}* with {stylist} is tomorrow, *{st_dt}*.\n"
+            f"Booking ID: `#{b_id}`\nReply CONFIRM or RESCHEDULE anytime."
+        )
+        sms_msg = f"Luxe Salon (24h Reminder): Hi {name}, your {service} with {stylist} is tomorrow at {st_dt}. Ref #{b_id}."
+        _dispatch_omni_alert(phone, cust_email, wa_msg, sms_msg, f"24-Hour Reminder: {service} at Luxe Salon (#{b_id})", appt)
+        mark_24h_reminder_sent(b_id)
+        stats["processed_24h"] += 1
 
-            # Send via WhatsApp
-            success = send_whatsapp_message(phone, msg)
+    # 2. Process 3-Hour Reminders (2nd Reminder)
+    pending_3h = get_pending_3h_reminders()
+    for appt in pending_3h:
+        b_id = appt["id"]
+        name = appt["caller_name"]
+        phone = appt["caller_phone"]
+        service = appt["service_name"]
+        stylist = appt["stylist_name"]
+        st_time = datetime.fromisoformat(appt["start_time"]).strftime("%I:%M %p")
+        cust_email = appt.get("caller_email", "")
 
-            # Send 24-Hour Reminder Email
-            cust_email = appt.get("caller_email", "")
-            if not cust_email:
-                try:
-                    from backend.database import get_customer_by_phone_or_email
-                    cust = get_customer_by_phone_or_email(phone=phone)
-                    if cust and cust.get("email"):
-                        cust_email = cust["email"]
-                except Exception:
-                    pass
+        wa_msg = (
+            f"⏰ *Luxe Salon & Spa — 3h Reminder* ✨\n\n"
+            f"Hi {name}, see you in 3 hours at *{st_time}* for your *{service}* with {stylist}!\n"
+            f"📍 120 Newbury Street, Boston · Ref `#{b_id}`"
+        )
+        sms_msg = f"Luxe Salon (3h Reminder): Hi {name}, your {service} with {stylist} starts in 3 hours ({st_time}). Ref #{b_id}."
+        _dispatch_omni_alert(phone, cust_email, wa_msg, sms_msg, f"3-Hour Reminder: {service} Today at {st_time} (#{b_id})", appt)
+        mark_3h_reminder_sent(b_id)
+        stats["processed_3h"] += 1
 
-            if cust_email:
-                try:
-                    from core.notifications import notification_dispatcher
-                    notification_dispatcher.send_email(
-                        to_email=cust_email,
-                        subject=f"🔔 24-Hour Reminder: Your {service} Appointment Tomorrow at Luxe Salon (#{b_id})",
-                        booking_data=appt
-                    )
-                except Exception as e:
-                    logger.debug(f"24h email reminder dispatch bypassed: {e}")
+    # 3. Process 6-Hour Post-Appointment Feedback
+    pending_6h = get_pending_6h_feedback()
+    for appt in pending_6h:
+        b_id = appt["id"]
+        name = appt["caller_name"]
+        phone = appt["caller_phone"]
+        service = appt["service_name"]
+        stylist = appt["stylist_name"]
+        cust_email = appt.get("caller_email", "")
 
-            if success:
-                mark_24h_reminder_sent(b_id)
-                stats["processed_24h"] += 1
-                logger.info(f"Marked 24h WhatsApp sent for {b_id}")
+        wa_msg = (
+            f"💛 *Thank you for visiting Luxe Salon & Spa, {name}!*\n\n"
+            f"How was your *{service}* with {stylist} today? Reply with a rating *1–5* or any feedback—we'd love to hear from you!"
+        )
+        sms_msg = f"Luxe Salon & Spa: Hi {name}, how was your {service} with {stylist}? Reply 1-5 with your feedback. Thank you!"
+        _dispatch_omni_alert(phone, cust_email, wa_msg, sms_msg, f"How was your {service} at Luxe Salon & Spa?", appt)
+        mark_6h_feedback_sent(b_id)
+        stats["processed_6h_feedback"] += 1
 
-    # 2. Process 1-Hour Automated Voice Calls & WhatsApp Alerts
+    # 4. Process 1-Hour Automated Voice Calls
     pending_1h = get_pending_1h_call_reminders()
-    if pending_1h:
-        logger.info(f"Found {len(pending_1h)} pending 1-hour automated calls.")
-        for appt in pending_1h:
-            b_id = appt["id"]
-            name = appt["caller_name"]
-            phone = appt["caller_phone"]
-            service = appt["service_name"]
-            stylist = appt["stylist_name"]
-            st_time = datetime.fromisoformat(appt["start_time"]).strftime("%I:%M %p")
-
-            # 1-Hour WhatsApp Alert
-            wa_msg = (
-                f"⏰ *Starting in 1 Hour!*\n\n"
-                f"Hi {name}, {stylist} is preparing your station for your *{service}* today at *{st_time}*.\n"
-                f"Valet and garage parking are available at 120 Newbury Street, Boston. See you soon!"
-            )
-            send_whatsapp_message(phone, wa_msg)
-
-            # 1-Hour SMS Alert (Telnyx / Twilio)
-            sms_1h = (
-                f"Luxe Salon Alert: Hi {name}, your {service} with {stylist} starts in 1 hour ({st_time})! "
-                f"See you at 120 Newbury Street, Boston."
-            )
-            send_sms_message(phone, sms_1h)
-
-            # 1-Hour Automated Voice Call
-            call_success = trigger_vapi_outbound_reminder_call(phone, name, service, stylist, st_time)
-            if call_success:
-                mark_1h_call_sent(b_id)
-                stats["processed_1h"] += 1
-                logger.info(f"Marked 1h call sent for {b_id}")
+    for appt in pending_1h:
+        b_id = appt["id"]
+        name = appt["caller_name"]
+        phone = appt["caller_phone"]
+        service = appt["service_name"]
+        stylist = appt["stylist_name"]
+        st_time = datetime.fromisoformat(appt["start_time"]).strftime("%I:%M %p")
+        if trigger_vapi_outbound_reminder_call(phone, name, service, stylist, st_time):
+            mark_1h_call_sent(b_id)
+            stats["processed_1h"] += 1
 
     return stats
 

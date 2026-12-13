@@ -1652,7 +1652,7 @@ def get_schedule_availability(tenant_id: str = "salon"):
     appts = list_all_appointments(tenant_id)
     hours = ["09:00 AM", "10:30 AM", "12:00 PM", "01:30 PM", "03:00 PM", "04:30 PM", "06:00 PM"]
     stylists = [
-        {"name": "Sofia Alston", "role": "Master Stylist & Director", "avatar": "💇‍♀️"},
+        {"name": "Alvira Alston", "role": "Master Stylist & Director", "avatar": "💇‍♀️"},
         {"name": "Marcus Vance", "role": "Balayage & Color Director", "avatar": "🎨"},
         {"name": "Elena Rostova", "role": "Medical Aesthetician", "avatar": "✨"},
         {"name": "Chloe Laurent", "role": "Nail Artist & Spa Specialist", "avatar": "💅"}
