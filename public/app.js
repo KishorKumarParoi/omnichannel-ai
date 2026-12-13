@@ -466,10 +466,89 @@
     }
   });
 
+  // Ops, Monitoring, Eval, Campaigns & Board
+  async function loadOpsOverview() {
+    try {
+      const data = await apiJson(`/api/testing/ops-overview?tenant_id=${TENANT_ID}`);
+      const m = data.monitoring || {};
+      $("opsCalls").textContent = m.total_calls ?? 0;
+      $("opsAvgDur").textContent = `${m.avg_duration_sec ?? 0}s`;
+      $("opsStructured").textContent = m.structured_output_count ?? 0;
+      $("opsSquadTools").textContent = `${m.squad_members ?? 6} / ${m.active_tools ?? 13}`;
+
+      const cols = [
+        { key: "confirmed", label: "Confirmed" },
+        { key: "reminded_24h", label: "24h Reminded" },
+        { key: "reminded_3h", label: "3h Reminded" },
+        { key: "feedback_6h", label: "6h Feedback" },
+      ];
+      const board = data.board || {};
+      $("opsBoardGrid").innerHTML = cols.map((c) => {
+        const items = board[c.key] || [];
+        return `
+          <div class="board-col">
+            <div class="board-col-head">
+              <span>${c.label}</span>
+              <span class="badge badge-gold">${items.length}</span>
+            </div>
+            ${items.length
+              ? items.slice(0, 5).map((a) => `
+                  <div class="board-item">
+                    <strong>${escapeHtml(a.caller_name || "Guest")}</strong>
+                    <div class="muted">${escapeHtml(a.service_name || "Service")}</div>
+                    <div class="muted">${escapeHtml((a.start_time || a.appointment_datetime || "").slice(0, 16).replace("T", " "))}</div>
+                  </div>
+                `).join("")
+              : `<div class="muted">No items</div>`}
+          </div>
+        `;
+      }).join("");
+
+      const camps = data.campaigns || [];
+      $("opsCampaignList").innerHTML = camps.map((c) => `
+        <div class="stylist-row">
+          <div>
+            <strong>${escapeHtml(c.name)}</strong>
+            <div class="muted">${escapeHtml((c.channels || []).join(" · "))}</div>
+          </div>
+          <span class="badge badge-ok">${c.sent ?? 0} sent</span>
+        </div>
+      `).join("");
+    } catch (err) {
+      $("opsBoardGrid").innerHTML = `<div class="muted">Ops load error: ${escapeHtml(err.message)}</div>`;
+    }
+  }
+
+  $("refreshOpsBtn")?.addEventListener("click", loadOpsOverview);
+
+  $("runEvalBtn")?.addEventListener("click", async () => {
+    const log = $("opsEvalLog");
+    log.textContent = "Running live Eval suite...";
+    try {
+      const res = await apiJson(`/api/testing/ops-eval?tenant_id=${TENANT_ID}`, { method: "POST" });
+      log.textContent = `Score: ${res.score} (${res.pass_rate}%)\n` + JSON.stringify(res.cases, null, 2);
+    } catch (err) {
+      log.textContent = `Eval failed: ${err.message}`;
+    }
+  });
+
+  $("runCampaignBtn")?.addEventListener("click", async () => {
+    const out = $("opsCampaignResult");
+    out.innerHTML = `<div class="result-banner">Running 24h / 3h / 6h campaign cycle...</div>`;
+    try {
+      const res = await apiJson("/api/testing/ops-run-reminders", { method: "POST" });
+      out.innerHTML = `<div class="result-banner ok">Cycle complete (${res.latency_ms}ms): <code>${escapeHtml(JSON.stringify(res.stats))}</code></div>`;
+      loadOpsOverview();
+    } catch (err) {
+      out.innerHTML = `<div class="result-banner err">Cycle failed: ${escapeHtml(err.message)}</div>`;
+    }
+  });
+
   // Boot
   setDefaultBookingTime();
   loadIntegrationsHealth();
   loadDashboard();
+  loadOpsOverview();
   initVapiConfig();
   setInterval(loadDashboard, 15000);
 })();

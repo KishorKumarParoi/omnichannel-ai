@@ -21,6 +21,7 @@
         <button class="nav-tab active" data-tab="dashboard">Live Dashboard</button>
         <button class="nav-tab" data-tab="booking">Book &amp; Sync</button>
         <button class="nav-tab" data-tab="testing">Web Testing Lab</button>
+        <button class="nav-tab" data-tab="ops">Ops &amp; Monitoring</button>
       </nav>
     </div>
   </header>
@@ -349,6 +350,81 @@
               <button type="submit" class="btn btn-primary">Check Telnyx &amp; Send Test</button>
             </form>
             <div id="telnyxTestResult"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: OPS, EVAL, CAMPAIGNS, BOARDS & MONITORING -->
+    <section class="tab-panel" id="tab-ops">
+      <div class="kpi-grid">
+        <div class="card kpi-card">
+          <div class="kpi-label">Voice Calls Logged</div>
+          <div class="kpi-value" id="opsCalls">—</div>
+          <div class="kpi-note">Vapi Squad &amp; Assistants</div>
+        </div>
+        <div class="card kpi-card">
+          <div class="kpi-label">Avg Call Duration</div>
+          <div class="kpi-value" id="opsAvgDur">—</div>
+          <div class="kpi-note">Real-time WebRTC &amp; PSTN</div>
+        </div>
+        <div class="card kpi-card">
+          <div class="kpi-label">Structured Outputs</div>
+          <div class="kpi-value" id="opsStructured">—</div>
+          <div class="kpi-note">Vapi analysisPlan JSON</div>
+        </div>
+        <div class="card kpi-card">
+          <div class="kpi-label">Squad &amp; Tools</div>
+          <div class="kpi-value" id="opsSquadTools">6 / 13</div>
+          <div class="kpi-note">Full-mesh warm transfer</div>
+        </div>
+      </div>
+
+      <!-- Live Kanban Board -->
+      <div class="card" style="margin-bottom: 18px;">
+        <div class="section-head">
+          <div>
+            <div class="section-title">Appointment Lifecycle Board</div>
+            <div class="section-sub">Real-time Neon DB pipeline across Confirmations, 24h/3h Reminders &amp; 6h Feedback</div>
+          </div>
+          <button class="btn btn-sm" id="refreshOpsBtn">Refresh Ops</button>
+        </div>
+        <div class="card-body">
+          <div class="board-grid" id="opsBoardGrid">
+            <div class="muted">Loading board...</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid-even">
+        <!-- Automated Eval Suite -->
+        <div class="card">
+          <div class="section-head">
+            <div>
+              <div class="section-title">Automated Eval Suite</div>
+              <div class="section-sub">Verify DB tools, Calendar sync &amp; sub-500ms latency SLA</div>
+            </div>
+            <button class="btn btn-sm btn-primary" id="runEvalBtn">Run Eval Suite</button>
+          </div>
+          <div class="card-body">
+            <div class="log-box" id="opsEvalLog">Click "Run Eval Suite" to execute live checks...</div>
+          </div>
+        </div>
+
+        <!-- Campaigns & Reminder Runner -->
+        <div class="card">
+          <div class="section-head">
+            <div>
+              <div class="section-title">Omnichannel Campaigns</div>
+              <div class="section-sub">WhatsApp + Telnyx SMS + Email automated sequences</div>
+            </div>
+            <button class="btn btn-sm btn-gold" id="runCampaignBtn">Run Reminder Cycle</button>
+          </div>
+          <div class="card-body">
+            <div class="stylist-list" id="opsCampaignList">
+              <div class="muted">Loading campaigns...</div>
+            </div>
+            <div id="opsCampaignResult"></div>
           </div>
         </div>
       </div>

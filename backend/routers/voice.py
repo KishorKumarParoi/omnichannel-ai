@@ -1268,6 +1268,34 @@ async def handle_vapi_tools(request: Request, payload: VapiWebhookPayload, tenan
                 res_text = f"I could not locate an active booking to cancel under {phone}. Please check the number and let me know."
             results.append(ToolResult(toolCallId=call_id, result=res_text))
 
+        elif fn_name == "transfer_to_specialist":
+            target = (args.get("target_agent") or "Alvira").strip()
+            reason = (args.get("reason") or "Specialist assistance requested").strip()
+            summary = (args.get("context_summary") or "").strip()
+            name = (args.get("caller_name") or extracted_name or "Guest").strip()
+            phone = (args.get("caller_phone") or extracted_phone or inbound_phone or "").strip()
+            assistant_map = {
+                "alvira": "Luxe Salon Voice Receptionist - Alvira",
+                "sophia": "Luxe Salon Voice Receptionist - Alvira",
+                "marcus": "Luxe Salon Director - Marcus",
+                "riley": "Luxe Salon Owner - Riley",
+                "tasnim": "Head of Sales - Tasnim",
+                "kishor": "AI Forward Deployment Engineer - Kishor",
+                "raiyan": "Director of Communications - Raiyan",
+            }
+            target_full = assistant_map.get(target.lower(), "Luxe Salon Voice Receptionist - Alvira")
+            if phone:
+                try:
+                    save_customer_profile(phone=phone, full_name=name, email=extracted_email or "", tenant_id=resolved_tenant_id)
+                except Exception:
+                    pass
+            logger.info(f"🔄 Warm Squad Handoff logged: {name} ({phone}) -> {target_full} | Reason: {reason} | Summary: {summary}")
+            res_text = (
+                f"Warm handoff context logged for {name}. "
+                f"Now immediately execute the squad transfer to '{target_full}'."
+            )
+            results.append(ToolResult(toolCallId=call_id, result=res_text))
+
         elif fn_name in ("transfer_call", "transfer_to_human", "transfer_to_manager", "transferCall"):
             reason = args.get("escalation_reason") or args.get("reason") or "Customer requested human supervisor"
             dept = args.get("target_department") or "Front Desk"
