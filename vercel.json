@@ -1,6 +1,7 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "version": 2,
+  "cleanUrls": true,
   "installCommand": "npm ci --prefix workspace-ui",
   "buildCommand": "npm run build --prefix workspace-ui",
   "outputDirectory": "workspace-ui/dist",
@@ -10,6 +11,24 @@
     }
   },
   "headers": [
+    {
+      "source": "/(|workspace|privacy|terms|refund)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=0, s-maxage=300, stale-while-revalidate=86400"
+        }
+      ]
+    },
+    {
+      "source": "/src/assets/(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=31536000, immutable"
+        }
+      ]
+    },
     {
       "source": "/static/(.*)",
       "headers": [
@@ -29,6 +48,15 @@
       ]
     },
     {
+      "source": "/assets/(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=31536000, immutable"
+        }
+      ]
+    },
+    {
       "source": "/(.*\\.(?:js|css|svg|png|jpg|jpeg|webp|ico|woff2))",
       "headers": [
         {
@@ -36,6 +64,34 @@
           "value": "public, max-age=86400, stale-while-revalidate=604800"
         }
       ]
+    },
+    {
+      "source": "/(.*)",
+      "has": [
+        {
+          "type": "host",
+          "value": "(?!omnivoice\\.chat$)(?!.*\\.omnivoice\\.chat$).*"
+        }
+      ],
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow"
+        }
+      ]
+    }
+  ],
+  "redirects": [
+    {
+      "source": "/(.*)",
+      "has": [
+        {
+          "type": "host",
+          "value": "www\\.omnivoice\\.chat"
+        }
+      ],
+      "destination": "https://omnivoice.chat/$1",
+      "permanent": true
     }
   ],
   "crons": [
@@ -46,24 +102,116 @@
   ],
   "rewrites": [
     {
-      "source": "/workspace",
-      "destination": "/workspace.html"
+      "source": "/checkout/(.*)",
+      "has": [
+        {
+          "type": "host",
+          "value": "pay\\.omnivoice\\.chat"
+        }
+      ],
+      "destination": "/api"
+    },
+    {
+      "source": "/",
+      "has": [
+        {
+          "type": "host",
+          "value": "(?<subdomain>(?!www$|clerk$|api$|pay$|app$)[a-z0-9-]+)\\.omnivoice\\.chat"
+        }
+      ],
+      "destination": "/api"
+    },
+    {
+      "source": "/terms-of-service",
+      "destination": "/terms"
+    },
+    {
+      "source": "/terms-of-service/",
+      "destination": "/terms"
+    },
+    {
+      "source": "/privacy-policy",
+      "destination": "/privacy"
+    },
+    {
+      "source": "/privacy-policy/",
+      "destination": "/privacy"
+    },
+    {
+      "source": "/refund-policy",
+      "destination": "/refund"
+    },
+    {
+      "source": "/refund-policy/",
+      "destination": "/refund"
+    },
+    {
+      "source": "/sitemap.xml",
+      "destination": "/search-map.xml"
+    },
+    {
+      "source": "/health",
+      "destination": "/api/fast?route=health"
+    },
+    {
+      "source": "/api/health",
+      "destination": "/api/fast?route=health"
+    },
+    {
+      "source": "/api/config",
+      "destination": "/api/fast?route=config"
+    },
+    {
+      "source": "/api/voice/vapi-config",
+      "destination": "/api/fast?route=vapi-config"
+    },
+    {
+      "source": "/(api|webhook|health|admin|docs|openapi.json|site|sites|checkout|static)(.*)",
+      "destination": "/api"
+    },
+    {
+      "source": "/workspace/",
+      "destination": "/workspace"
+    },
+    {
+      "source": "/workspace/(.*)",
+      "destination": "/workspace"
+    },
+    {
+      "source": "/:userId/workspace",
+      "destination": "/workspace"
+    },
+    {
+      "source": "/:userId/workspace/",
+      "destination": "/workspace"
+    },
+    {
+      "source": "/:userId/workspace/(.*)",
+      "destination": "/workspace"
+    },
+    {
+      "source": "/:userId/:userName/workspace",
+      "destination": "/workspace"
+    },
+    {
+      "source": "/:userId/:userName/workspace/",
+      "destination": "/workspace"
+    },
+    {
+      "source": "/:userId/:userName/workspace/(.*)",
+      "destination": "/workspace"
     },
     {
       "source": "/vapi-call",
-      "destination": "/vapi_web_sdk_test.html"
+      "destination": "/vapi_web_sdk_test"
     },
     {
       "source": "/call",
-      "destination": "/vapi_web_sdk_test.html"
+      "destination": "/vapi_web_sdk_test"
     },
     {
       "source": "/vapi-test",
-      "destination": "/vapi_web_sdk_test.html"
-    },
-    {
-      "source": "/(api|webhook|health|admin|docs|openapi.json)(.*)",
-      "destination": "/api/index.py"
+      "destination": "/vapi_web_sdk_test"
     }
   ]
 }

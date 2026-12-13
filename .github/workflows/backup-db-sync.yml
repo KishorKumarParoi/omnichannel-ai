@@ -1,0 +1,39 @@
+name: Hourly Neon Backup Replica Sync
+
+on:
+  schedule:
+    - cron: "0 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backup-db-sync
+  cancel-in-progress: false
+
+jobs:
+  sync-backup-replica:
+    name: Sync Primary Neon DB to Backup Replica
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install database sync dependency
+        run: python -m pip install --upgrade pip psycopg2-binary
+
+      - name: Run Neon primary -> backup sync
+        env:
+          PRIMARY_DATABASE_URL: ${{ secrets.PRIMARY_DATABASE_URL }}
+          BACKUP_DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
+          PREFER_PG_DUMP: "0"
+        run: python scripts/sync_backup_db.py

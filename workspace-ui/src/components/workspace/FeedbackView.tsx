@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   RiEmotionHappyLine,
   RiErrorWarningLine,
@@ -8,8 +8,9 @@ import {
   RiSparkling2Line,
   RiStarLine,
 } from '@remixicon/react';
-import { ArrowUpRight, Frown, Meh, MessageSquareHeart, Smile } from 'lucide-react';
-import { Sentiment, WorkspaceTenant } from '../../types/workspace';
+import { ArrowUpRight, Flame, Frown, Headphones, Meh, MessageSquareHeart, Smile } from 'lucide-react';
+import { type FeedbackSummaryPayload, getFeedbackSummary } from '../../data/apiClient';
+import { FeedbackRecord, Sentiment, WorkspaceTenant } from '../../types/workspace';
 import { formatNumber, pluralize } from '../../utils/formatters';
 import {
   BoardInnerCard,
@@ -54,41 +55,89 @@ export function FeedbackView({
   onInspectCustomer,
 }: FeedbackViewProps) {
   const [sentimentFilter, setSentimentFilter] = useState<'All' | Sentiment>('All');
+  const [tempFilter, setTempFilter] = useState<'All' | 'Hot' | 'Warm' | 'Cold'>('All');
   const [page, setPage] = useState(1);
+  const [liveSummary, setLiveSummary] = useState<FeedbackSummaryPayload | null>(null);
   const pageSize = 10;
 
-  const hasFeedback = workspace.feedback.length > 0;
-  const positiveCount = workspace.feedback.filter((f) => f.sentiment === 'Positive').length;
-  const neutralCount = workspace.feedback.filter((f) => f.sentiment === 'Neutral').length;
-  const negativeCount = workspace.feedback.filter((f) => f.sentiment === 'Negative').length;
-  const totalCount = Math.max(1, workspace.feedback.length);
+  useEffect(() => {
+    let active = true;
+    getFeedbackSummary(workspace.id).then(({ data, source }) => {
+      if (!active || source !== 'live') return;
+      setLiveSummary(data);
+    });
+    return () => {
+      active = false;
+    };
+  }, [workspace.id]);
+
+  const enrichedRecords: Array<FeedbackRecord & { recordingUrl?: string }> =
+    liveSummary && liveSummary.records.length > 0
+      ? liveSummary.records
+      : workspace.feedback.map((f) => ({
+          ...f,
+          engagementStatus: f.sentiment === 'Negative' ? 'Inactive' : 'Active',
+          temperature:
+            f.sentiment === 'Positive' && f.qualityScore >= 88
+              ? 'Hot'
+              : f.sentiment === 'Negative'
+                ? 'Cold'
+                : 'Warm',
+        }));
+
+  const hasFeedback = enrichedRecords.length > 0;
+  const positiveCount = enrichedRecords.filter((f) => f.sentiment === 'Positive').length;
+  const neutralCount = enrichedRecords.filter((f) => f.sentiment === 'Neutral').length;
+  const negativeCount = enrichedRecords.filter((f) => f.sentiment === 'Negative').length;
+  const totalCount = Math.max(1, enrichedRecords.length);
+
+  const activeCustomersCount =
+    liveSummary?.activeCustomers ??
+    enrichedRecords.filter((f) => f.engagementStatus === 'Active').length;
+  const inactiveCustomersCount =
+    liveSummary?.inactiveCustomers ??
+    enrichedRecords.filter((f) => f.engagementStatus === 'Inactive').length;
+  const hotLeadsCount =
+    liveSummary?.hotLeads ?? enrichedRecords.filter((f) => f.temperature === 'Hot').length;
+  const warmLeadsCount =
+    liveSummary?.warmLeads ?? enrichedRecords.filter((f) => f.temperature === 'Warm').length;
+  const coldLeadsCount =
+    liveSummary?.coldLeads ?? enrichedRecords.filter((f) => f.temperature === 'Cold').length;
 
   const avgRatingNum = hasFeedback
-    ? Number((workspace.feedback.reduce((sum, f) => sum + f.rating, 0) / totalCount).toFixed(1))
+    ? Number((enrichedRecords.reduce((sum, f) => sum + f.rating, 0) / totalCount).toFixed(1))
     : null;
-  const avgQuality = hasFeedback
-    ? Math.round(workspace.feedback.reduce((sum, f) => sum + f.qualityScore, 0) / totalCount)
-    : null;
+  const avgQuality =
+    liveSummary && liveSummary.avgQualityScore > 0
+      ? Math.round(liveSummary.avgQualityScore)
+      : hasFeedback
+        ? Math.round(enrichedRecords.reduce((sum, f) => sum + f.qualityScore, 0) / totalCount)
+        : null;
 
-  const filtered = workspace.feedback.filter(
-    (f) => sentimentFilter === 'All' || f.sentiment === sentimentFilter
+  const filtered = enrichedRecords.filter(
+    (f) =>
+      (sentimentFilter === 'All' || f.sentiment === sentimentFilter) &&
+      (tempFilter === 'All' || f.temperature === tempFilter)
   );
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const safePage = Math.min(page, totalPages);
   const paginatedFeedback = filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
 
-  const csatTrend = hasFeedback && avgQuality !== null
-    ? [
-        { label: 'W1', value: 89 },
-        { label: 'W2', value: 91 },
-        { label: 'W3', value: 93 },
-        { label: 'W4', value: 92 },
-        { label: 'W5', value: 95 },
-        { label: 'W6', value: avgQuality },
-      ]
-    : [];
+  const csatTrend = useMemo(() => {
+    if (!hasFeedback || enrichedRecords.length === 0) return [];
+    const recent = enrichedRecords.slice(0, 6).reverse();
+    return recent.map((rec, idx) => ({
+      label: `#${idx + 1}`,
+      value: Math.round(rec.qualityScore || (rec.rating ? rec.rating * 20 : avgQuality ?? 0)),
+    }));
+  }, [hasFeedback, enrichedRecords, avgQuality]);
 
-  const positiveShare = hasFeedback ? Math.round((positiveCount / totalCount) * 100) : 0;
+  const positiveShare =
+    liveSummary && liveSummary.positivePct > 0
+      ? Math.round(liveSummary.positivePct)
+      : hasFeedback
+        ? Math.round((positiveCount / totalCount) * 100)
+        : 0;
 
   const feedbackStats: Stat[] = [
     {
@@ -118,7 +167,7 @@ export function FeedbackView({
       delta: `${positiveShare}% share`,
       deltaColor: 'lime',
       tone: 'emerald',
-      caption: `Of ${pluralize(workspace.feedback.length, 'review')}`,
+      caption: `Of ${pluralize(enrichedRecords.length, 'review')}`,
       hint: 'Total reviews classified with positive caller sentiment.',
     },
     {
@@ -141,6 +190,67 @@ export function FeedbackView({
       />
 
       <StatCards variant="footer" stats={feedbackStats} columns={4} />
+
+      {/* Customer Engagement & Lead Temperature Strip */}
+      <BoardTrayCard
+        title="Funnel & Social Message Classification"
+        description="Automated segmentation across Active/Inactive engagement and Hot/Warm/Cold lead temperature"
+        icon={Flame}
+        iconTone="warning"
+        bodyVariant="tray"
+        action={
+          <SegmentedControl
+            aria-label="Filter by lead temperature"
+            selectedKeys={[tempFilter]}
+            onSelectionChange={(keys) => {
+              const next = [...keys][0] as 'All' | 'Hot' | 'Warm' | 'Cold' | undefined;
+              if (next) {
+                setTempFilter(next);
+                setPage(1);
+              }
+            }}
+          >
+            {(['All', 'Hot', 'Warm', 'Cold'] as const).map((t) => (
+              <SegmentedControlItem key={t} id={t}>
+                {t}
+              </SegmentedControlItem>
+            ))}
+          </SegmentedControl>
+        }
+      >
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+          <BoardInnerCard className="p-3 text-xs">
+            <div className="text-muted-foreground">Active Customers</div>
+            <div className="mt-1 font-mono text-lg font-bold text-emerald-600">
+              {activeCustomersCount}
+            </div>
+          </BoardInnerCard>
+          <BoardInnerCard className="p-3 text-xs">
+            <div className="text-muted-foreground">Inactive Customers</div>
+            <div className="mt-1 font-mono text-lg font-bold text-muted-foreground">
+              {inactiveCustomersCount}
+            </div>
+          </BoardInnerCard>
+          <BoardInnerCard className="p-3 text-xs">
+            <div className="text-muted-foreground">Hot Leads</div>
+            <div className="mt-1 font-mono text-lg font-bold text-orange-500">
+              {hotLeadsCount}
+            </div>
+          </BoardInnerCard>
+          <BoardInnerCard className="p-3 text-xs">
+            <div className="text-muted-foreground">Warm Leads</div>
+            <div className="mt-1 font-mono text-lg font-bold text-brand">
+              {warmLeadsCount}
+            </div>
+          </BoardInnerCard>
+          <BoardInnerCard className="p-3 text-xs">
+            <div className="text-muted-foreground">Cold Leads</div>
+            <div className="mt-1 font-mono text-lg font-bold text-slate-500">
+              {coldLeadsCount}
+            </div>
+          </BoardInnerCard>
+        </div>
+      </BoardTrayCard>
 
       {/* Charts Row */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
@@ -247,9 +357,9 @@ export function FeedbackView({
                   <MessageSquareHeart aria-hidden="true" />
                 </EmptyMedia>
                 <EmptyTitle>
-                  {workspace.feedback.length === 0
+                  {enrichedRecords.length === 0
                     ? 'No customer feedback recorded yet'
-                    : `No feedback entries match "${sentimentFilter}"`}
+                    : `No feedback entries match "${sentimentFilter}" / "${tempFilter}"`}
                 </EmptyTitle>
                 <EmptyDescription>
                   Survey scores and caller sentiment reviews will appear here after completed conversations.
@@ -285,6 +395,28 @@ export function FeedbackView({
                     <Badge variant="outline" className="shrink-0 font-mono text-[10px]">
                       {fb.channel}
                     </Badge>
+                    {fb.engagementStatus && (
+                      <Badge
+                        variant={fb.engagementStatus === 'Active' ? 'success' : 'secondary'}
+                        className="shrink-0 font-mono text-[10px]"
+                      >
+                        {fb.engagementStatus}
+                      </Badge>
+                    )}
+                    {fb.temperature && (
+                      <Badge
+                        variant={
+                          fb.temperature === 'Hot'
+                            ? 'warning'
+                            : fb.temperature === 'Warm'
+                              ? 'info'
+                              : 'outline'
+                        }
+                        className="shrink-0 font-mono text-[10px]"
+                      >
+                        {fb.temperature}
+                      </Badge>
+                    )}
                     <span className="shrink-0 font-mono text-[11px] font-semibold whitespace-nowrap text-text-primary tabular-nums">
                       {fb.rating.toFixed(1)} / 5 · Quality {fb.qualityScore}%
                     </span>
@@ -305,15 +437,26 @@ export function FeedbackView({
                     <strong className="text-text-primary">AI Summary:</strong>{' '}
                     {fb.aiCallSummary}
                   </span>
-                  <BoardPillAction
-                    variant="secondary"
-                    size="xs"
-                    trailingIcon={ArrowUpRight}
-                    onClick={() => onInspectCall(fb.callId)}
-                  >
-                    Inspect Call
-                  </BoardPillAction>
+                  <div className="flex items-center gap-2">
+                    {fb.recordingUrl && (
+                      <span className="inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-[10px] text-brand">
+                        <Headphones className="size-3" />
+                        AI Call Sample
+                      </span>
+                    )}
+                    <BoardPillAction
+                      variant="secondary"
+                      size="xs"
+                      trailingIcon={ArrowUpRight}
+                      onClick={() => onInspectCall(fb.callId)}
+                    >
+                      Inspect Call
+                    </BoardPillAction>
+                  </div>
                 </div>
+                {fb.recordingUrl && (
+                  <audio controls preload="metadata" src={fb.recordingUrl} className="mt-1 h-8 w-full" />
+                )}
               </BoardInnerCard>
             ))}
           </div>

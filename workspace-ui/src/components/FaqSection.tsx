@@ -21,7 +21,7 @@ const FAQS = [
   },
   {
     q: 'Which calendars and practice management tools are supported?',
-    a: 'OmniVoice.chat integrates natively with Google Calendar, Microsoft Outlook 365, Mindbody, Jane App, Acuity Scheduling, Twilio Voice, WhatsApp Cloud API, and Email SMTP.',
+    a: 'OmniVoice.chat integrates natively with Google Calendar, Microsoft Outlook 365, Mindbody, Jane App, Acuity Scheduling, Cloud Voice Telephony, WhatsApp Cloud API, and Email SMTP.',
   },
   {
     q: 'How do automated WhatsApp and email reminders work?',

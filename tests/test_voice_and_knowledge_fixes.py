@@ -209,3 +209,41 @@ def test_knowledge_upload_pdf_preserves_400_on_oversized_or_http_400_error(monke
     )
     assert resp.status_code == 400
     assert "maximum allowed size" in resp.json()["detail"]
+
+
+def test_vapi_tools_midcall_fast_shared_memory_recall_and_faq():
+    """Mid-call /webhook/vapi-tools recalls shared memory & customer context in sub-500ms."""
+    import time
+    from core.shared_memory import clear_shared_memory_cache, upsert_shared_memory
+
+    clear_shared_memory_cache()
+    upsert_shared_memory(
+        tenant_id="salon",
+        scope="skill",
+        entity_key="valet_policy",
+        content="Complimentary valet parking is available every Friday and Saturday evening.",
+        updated_by_agent="owner_brain",
+    )
+
+    t0 = time.perf_counter()
+    faq_payload = _vapi_tool_payload(
+        "query_knowledge_base",
+        {"query": "Do you offer valet parking on Friday?"},
+        customer_number="+16175553322",
+    )
+    faq_resp = client.post("/webhook/vapi-tools?tenant_id=salon", json=faq_payload)
+    elapsed_ms = (time.perf_counter() - t0) * 1000.0
+
+    assert faq_resp.status_code == 200
+    assert elapsed_ms < 500.0
+    assert "valet parking" in faq_resp.json()["results"][0]["result"].lower()
+
+    recall_payload = _vapi_tool_payload(
+        "recall_customer_context",
+        {},
+        customer_number="+16175553322",
+    )
+    recall_resp = client.post("/webhook/vapi-tools?tenant_id=salon", json=recall_payload)
+    assert recall_resp.status_code == 200
+    assert "valet parking" in recall_resp.json()["results"][0]["result"].lower()
+

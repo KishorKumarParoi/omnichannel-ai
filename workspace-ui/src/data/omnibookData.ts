@@ -62,7 +62,7 @@ export const CHANNEL_META: Record<ChannelKey, ChannelMeta> = {
     tabLabel: 'Voice Call',
     headerTitle: 'Inbound Phone Line (+1 888-555-OMNI)',
     latencyLabel: 'Voice P95: 980ms',
-    sourceLabel: 'Twilio Voice Trunk',
+    sourceLabel: 'OmniVoice Cloud Trunk',
     dotColorClass: 'bg-channel-voice',
     activeTabClass: 'bg-badge-voice-bg text-badge-voice-text font-bold shadow-xs',
     avatarClass: 'bg-badge-voice-bg text-badge-voice-text',
@@ -309,10 +309,10 @@ export const CHANNEL_DETAILS: ChannelDetailInfo[] = [
     title: 'Ultra-Low Latency Telephony',
     tag: 'P95 < 1.1s Latency',
     desc: 'Natural turn-taking, barge-in cancellation, and medical pronunciation awareness. Handles complex phone scheduling without robotic transfers.',
-    footerLeft: 'SIP & Twilio Trunking',
+    footerLeft: 'SIP & Cloud Trunking',
     footerAction: 'Test Voice Agent →',
     latency: '< 980ms P95',
-    protocol: 'Twilio Voice / WebRTC SIP',
+    protocol: 'Cloud Voice / WebRTC SIP',
   },
 ];
 
@@ -323,7 +323,7 @@ export const INTEGRATIONS: IntegrationItem[] = [
   { id: 'mindbody', name: 'Mindbody', shortName: 'Mindbody', subLabel: 'Certified Partner', latencyMs: 24 },
   { id: 'jane', name: 'Jane App', shortName: 'Jane App', subLabel: 'Direct API', latencyMs: 19 },
   { id: 'acuity', name: 'Acuity Scheduling', shortName: 'Acuity', subLabel: 'Sub-second', latencyMs: 16 },
-  { id: 'twilio', name: 'Twilio Voice', shortName: 'Twilio Voice', subLabel: 'SIP Native', latencyMs: 14 },
+  { id: 'cloud-voice', name: 'OmniVoice Telephony', shortName: 'Cloud Voice', subLabel: 'SIP Native', latencyMs: 14 },
   { id: 'sendgrid', name: 'Email Reminders', shortName: 'Email SMTP', subLabel: 'Auto-Dispatch', latencyMs: 15 },
 ];
 

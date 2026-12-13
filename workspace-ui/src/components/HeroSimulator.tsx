@@ -1,4 +1,4 @@
-import { FormEvent } from 'react';
+import { FormEvent, useState } from 'react';
 import { motion } from 'motion/react';
 import {
   ArrowLeftRight,
@@ -143,6 +143,89 @@ export function HeroSimulator({
 }: HeroSimulatorProps) {
   const channelMeta = CHANNEL_META[currentChannel];
   const channelTabs: ChannelKey[] = ['whatsapp', 'ig', 'messenger', 'web', 'voice'];
+  const [liveReplyNote, setLiveReplyNote] = useState<string | null>(null);
+  const [callbackPhone, setCallbackPhone] = useState('');
+  const [callbackStatus, setCallbackStatus] = useState<string | null>(null);
+  const [callingBack, setCallingBack] = useState(false);
+
+  async function handleSimulatorSend(e: FormEvent) {
+    const outgoing = simInput.trim();
+    onSendMessage(e);
+    if (!outgoing) return;
+    try {
+      const res = await fetch('/api/chat/message', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          message: outgoing,
+          tenant_id: 'salon',
+          channel: currentChannel,
+          caller_name: bookingDetails.clientName,
+          caller_phone: bookingDetails.clientPhone,
+          session_id: `hero-sim-${currentChannel}`,
+        }),
+      });
+      if (res.ok) {
+        const json = await res.json();
+        if (json.reply) {
+          setLiveReplyNote(String(json.reply));
+        }
+      }
+    } catch {
+      // Simulator remains responsive offline
+    }
+  }
+
+  async function handleConfirmSlotWithSync() {
+    onConfirmInChatSlot();
+    try {
+      await fetch('/api/chat/message', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          message: `Confirm booking for ${bookingDetails.service} on ${bookingDetails.date} at ${selectedSlotTime} for ${bookingDetails.clientName}`,
+          tenant_id: 'salon',
+          channel: currentChannel,
+          caller_name: bookingDetails.clientName,
+          caller_phone: bookingDetails.clientPhone,
+          session_id: 'hero-sim-booking',
+        }),
+      });
+    } catch {
+      // Offline safe fallback
+    }
+  }
+
+  async function handleLiveCallbackTest() {
+    const phone = callbackPhone.trim();
+    if (phone.replace(/\D/g, '').length < 7) {
+      setCallbackStatus('Enter a valid phone number (e.g. +14155550199)');
+      return;
+    }
+    setCallingBack(true);
+    setCallbackStatus(`Initiating AI voice callback to ${phone}...`);
+    try {
+      const res = await fetch('/api/voice/call-user', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          phone_number: phone,
+          caller_name: bookingDetails.clientName || 'Demo Visitor',
+          tenant_id: 'salon',
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (res.ok && json.status === 'success') {
+        setCallbackStatus(`Calling ${phone} now!`);
+      } else {
+        setCallbackStatus(String(json.detail || `Callback queued for ${phone}`));
+      }
+    } catch {
+      setCallbackStatus(`Callback request logged for ${phone}`);
+    } finally {
+      setCallingBack(false);
+    }
+  }
 
   return (
     <section className="rc-hero-backdrop relative w-full overflow-hidden pt-28 pb-12 lg:pt-32 lg:pb-16">
@@ -425,7 +508,7 @@ export function HeroSimulator({
                                               <Button
                                                 type="button"
                                                 size="sm"
-                                                onClick={onConfirmInChatSlot}
+                                                onClick={() => void handleConfirmSlotWithSync()}
                                                 disabled={isSlotCommitted}
                                                 className={cn(
                                                   'flex-1 rounded-full',
@@ -456,7 +539,22 @@ export function HeroSimulator({
 
                     <Separator className="my-3" />
 
-                    <form onSubmit={onSendMessage}>
+                    {liveReplyNote && (
+                      <div className="mb-2.5 flex items-center justify-between gap-2 rounded-xl border border-brand/25 bg-brand/5 px-3 py-2 text-[11px] text-foreground">
+                        <span className="line-clamp-2">
+                          <strong className="text-brand">Live Engine:</strong> {liveReplyNote}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setLiveReplyNote(null)}
+                          className="shrink-0 text-[10px] text-muted-foreground hover:text-foreground"
+                        >
+                          Dismiss
+                        </button>
+                      </div>
+                    )}
+
+                    <form onSubmit={(e) => void handleSimulatorSend(e)}>
                       <InputGroup className="h-10 rounded-full bg-background pr-1">
                         <InputGroupInput
                           ref={simInputRef}
@@ -471,7 +569,7 @@ export function HeroSimulator({
                             type="submit"
                             variant="default"
                             size="icon-sm"
-                            aria-label="Send simulated message"
+                            aria-label="Send message to AI receptionist"
                             className="rounded-full"
                           >
                             <Send />
@@ -479,6 +577,33 @@ export function HeroSimulator({
                         </InputGroupAddon>
                       </InputGroup>
                     </form>
+
+                    {currentChannel === 'voice' && (
+                      <div className="mt-2.5 flex flex-wrap items-center gap-2 rounded-xl border border-border bg-background/80 px-3 py-2 text-xs">
+                        <PhoneCall className="size-3.5 shrink-0 text-brand" aria-hidden="true" />
+                        <input
+                          type="tel"
+                          value={callbackPhone}
+                          onChange={(e) => setCallbackPhone(e.target.value)}
+                          placeholder="Enter phone for live AI callback (+1...)"
+                          className="min-w-0 flex-1 bg-transparent text-xs outline-none"
+                        />
+                        <Button
+                          type="button"
+                          size="xs"
+                          variant="secondary"
+                          disabled={callingBack}
+                          onClick={() => void handleLiveCallbackTest()}
+                        >
+                          {callingBack ? 'Calling...' : 'Call Me Live'}
+                        </Button>
+                        {callbackStatus && (
+                          <span className="w-full font-mono text-[10px] text-brand">
+                            {callbackStatus}
+                          </span>
+                        )}
+                      </div>
+                    )}
                   </CardContent>
                 </Card>
 

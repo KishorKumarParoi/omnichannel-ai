@@ -14,7 +14,7 @@ const BUBBLE_INTEGRATIONS = [
   { label: 'WhatsApp', tone: 'text-badge-whatsapp-text bg-badge-whatsapp-bg' },
   { label: 'Mindbody', tone: 'text-badge-voice-text bg-badge-voice-bg' },
   { label: 'Jane App', tone: 'text-badge-web-text bg-badge-web-bg' },
-  { label: 'Twilio', tone: 'text-badge-instagram-text bg-badge-instagram-bg' },
+  { label: 'Cloud Voice', tone: 'text-badge-instagram-text bg-badge-instagram-bg' },
   { label: 'Acuity', tone: 'text-foreground bg-secondary' },
 ];
 

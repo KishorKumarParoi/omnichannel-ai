@@ -2,7 +2,7 @@ import { ClerkUserProfile } from '../types/workspace';
 
 const DEFAULT_CLERK_PUB_KEY = 'pk_live_Y2xlcmsub21uaXZvaWNlLmNoYXQk';
 const CLERK_BROWSER_JS_URL =
-  'https://clerk.omnivoice.chat/npm/@clerk/clerk-js@5/dist/clerk.browser.js';
+  'https://clerk.omnivoice.chat/npm/@clerk/clerk-js@6/dist/clerk.browser.js';
 
 export interface ClerkGlobal {
   loaded?: boolean;
@@ -43,16 +43,22 @@ export async function ensureClerkLoaded(): Promise<ClerkGlobal | null> {
   clerkInitPromise = (async () => {
     try {
       let pubKey = win.__clerk_publishable_key || DEFAULT_CLERK_PUB_KEY;
-      try {
-        const res = await fetch('/api/config');
-        if (res.ok) {
-          const cfg = (await res.json()) as { clerk_publishable_key?: string };
-          if (cfg.clerk_publishable_key?.trim()) {
-            pubKey = cfg.clerk_publishable_key.trim();
+      const isProdDomain =
+        typeof window !== 'undefined' &&
+        (window.location.hostname === 'omnivoice.chat' ||
+          window.location.hostname.endsWith('.omnivoice.chat'));
+      if (!isProdDomain && !win.__clerk_publishable_key) {
+        try {
+          const res = await fetch('/api/config');
+          if (res.ok) {
+            const cfg = (await res.json()) as { clerk_publishable_key?: string };
+            if (cfg.clerk_publishable_key?.trim()) {
+              pubKey = cfg.clerk_publishable_key.trim();
+            }
           }
+        } catch {
+          // Use DEFAULT_CLERK_PUB_KEY
         }
-      } catch {
-        // Use DEFAULT_CLERK_PUB_KEY
       }
 
       if (!win.Clerk) {

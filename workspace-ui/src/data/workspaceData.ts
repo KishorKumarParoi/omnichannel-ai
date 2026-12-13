@@ -1,52 +1,110 @@
-import { ClerkUserProfile, WorkspaceRole, WorkspaceSection, WorkspaceTenant } from '../types/workspace';
+import {
+  ClerkUserProfile,
+  TeamMember,
+  WorkspaceRole,
+  WorkspaceSection,
+  WorkspaceTenant,
+} from '../types/workspace';
+
+export const PLATFORM_FOUNDER_EMAIL = 'kishor.ruet.cse@gmail.com';
+
+export function isDefaultFounderMember(member: {
+  email?: string | null;
+  role?: string | null;
+  is_platform_founder?: boolean;
+  exclude_from_count?: boolean;
+}): boolean {
+  if (member.is_platform_founder || member.exclude_from_count) return true;
+  if ((member.email || '').trim().toLowerCase() === PLATFORM_FOUNDER_EMAIL) return true;
+  if ((member.role || '').trim().toLowerCase() === 'founder') return true;
+  return false;
+}
+
+export function getCountableMembers<
+  T extends {
+    email?: string | null;
+    role?: string | null;
+    is_platform_founder?: boolean;
+    exclude_from_count?: boolean;
+  },
+>(members: T[]): T[] {
+  return members.filter((m) => !isDefaultFounderMember(m));
+}
+
+// Strict RBAC hierarchy (highest to lowest): Owner > Manager > Admin > Member
+// Owner can assign everyone Manager, Admin, or Member (NEVER Owner).
+// Platform FOUNDER sits above all tenant roles as Super Admin Master.
+export const ROLE_HIERARCHY: WorkspaceRole[] = ['Owner', 'Manager', 'Admin', 'Member'];
+export const ASSIGNABLE_ROLES: WorkspaceRole[] = ['Manager', 'Admin', 'Member'];
+
+const OWNER_SECTIONS: WorkspaceSection[] = [
+  'dashboard',
+  'owner',
+  'manager',
+  'admin',
+  'member',
+  'launch-builder',
+  'agents',
+  'numbers',
+  'call-logs',
+  'conversations',
+  'crm',
+  'feedback',
+  'customer-care',
+  'customer-portal',
+  'analytics',
+  'team',
+  'marketing',
+  'jira-kanban',
+  'collaboration',
+  'exec-assistant',
+  'ai-assistant',
+  'connections',
+  'agent-brain',
+  'enterprise-suite',
+  'api-keys',
+  'billing',
+  'credits',
+  'support',
+  'settings',
+];
 
 export const ROLE_PERMISSIONS: Record<WorkspaceRole, WorkspaceSection[]> = {
-  Owner: [
-    'dashboard',
-    'agents',
-    'numbers',
-    'call-logs',
-    'conversations',
-    'crm',
-    'feedback',
-    'customer-care',
-    'customer-portal',
-    'analytics',
-    'team',
-    'marketing',
-    'jira-kanban',
-    'collaboration',
-    'exec-assistant',
-    'enterprise-suite',
-    'api-keys',
-    'billing',
-    'credits',
-    'support',
-    'settings',
-  ],
-  Admin: [
-    'dashboard',
-    'agents',
-    'numbers',
-    'call-logs',
-    'conversations',
-    'crm',
-    'feedback',
-    'customer-care',
-    'customer-portal',
-    'analytics',
-    'team',
-    'marketing',
-    'jira-kanban',
-    'collaboration',
-    'exec-assistant',
-    'enterprise-suite',
-    'credits',
-    'support',
-    'settings',
-  ],
+  FOUNDER: ['founder', ...OWNER_SECTIONS],
+  Owner: OWNER_SECTIONS,
+  // Manager: one level down from Owner (full operations & Jira delete, no Founder/Billing/API Keys/Role Assignment)
   Manager: [
     'dashboard',
+    'manager',
+    'admin',
+    'member',
+    'launch-builder',
+    'agents',
+    'numbers',
+    'call-logs',
+    'conversations',
+    'crm',
+    'feedback',
+    'customer-care',
+    'customer-portal',
+    'analytics',
+    'team',
+    'marketing',
+    'jira-kanban',
+    'collaboration',
+    'exec-assistant',
+    'ai-assistant',
+    'connections',
+    'agent-brain',
+    'credits',
+    'support',
+    'settings',
+  ],
+  // Admin: one level down from Manager (assigns tasks to Members, manages daily agents/CRM/marketing)
+  Admin: [
+    'dashboard',
+    'admin',
+    'member',
     'agents',
     'call-logs',
     'conversations',
@@ -55,9 +113,15 @@ export const ROLE_PERMISSIONS: Record<WorkspaceRole, WorkspaceSection[]> = {
     'customer-care',
     'customer-portal',
     'analytics',
+    'marketing',
+    'jira-kanban',
+    'collaboration',
+    'ai-assistant',
+    'connections',
     'support',
   ],
-  Member: ['dashboard', 'conversations', 'call-logs', 'crm', 'feedback', 'support'],
+  // Member: frontline execution (moves own assigned Jira tasks, handles conversations/CRM/call logs)
+  Member: ['dashboard', 'member', 'ai-assistant', 'jira-kanban', 'conversations', 'call-logs', 'crm', 'feedback', 'support'],
 };
 
 export const INITIAL_WORKSPACES: WorkspaceTenant[] = [
@@ -1427,18 +1491,19 @@ export function createBlankOwnerWorkspace(
     id,
     name,
     industry: 'Service Business',
-    planName: 'Standard Plan',
-    planPrice: '$149 / mo',
-    subscriptionStatus: 'Active',
+    planName: 'Free Tier',
+    planPrice: '$0 / mo',
+    planTier: 'free',
+    subscriptionStatus: 'Free',
     country: 'United States',
     timezone: 'America/New_York',
     businessEmail: ownerEmail,
-    contactPhone: 'Not connected',
+    contactPhone: user?.phoneNumber || 'Not connected',
     companyBio: 'Real business owner workspace — connect channels, create AI agents, and invite teammates.',
     apiUsageCount: 0,
-    apiUsageLimit: 25000,
+    apiUsageLimit: 500,
     voiceMinutesUsed: 0,
-    voiceMinutesLimit: 1000,
+    voiceMinutesLimit: 15,
     agents: [],
     phoneNumbers: [],
     numberHistory: [],

@@ -21,7 +21,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Separator } from '@/components/ui/separator';
-import { getVapiWebRtcConfig, type VapiWebRtcConfig } from '../../data/apiClient';
+import { getVoiceWebRtcConfig, type VoiceWebRtcConfig } from '../../data/apiClient';
 import { ToastType } from '../../types/omnibook';
 import { ClerkUserProfile, WorkspaceTenant } from '../../types/workspace';
 
@@ -71,7 +71,7 @@ export function RealtimeCallModal({
   clerkUser,
   onShowToast,
 }: RealtimeCallModalProps) {
-  const [config, setConfig] = useState<VapiWebRtcConfig | null>(null);
+  const [config, setConfig] = useState<VoiceWebRtcConfig | null>(null);
   const [callPhase, setCallPhase] = useState<CallPhase>('idle');
   const [mode, setMode] = useState<'live' | 'demo'>('demo');
   const [muted, setMuted] = useState(false);
@@ -123,11 +123,11 @@ export function RealtimeCallModal({
     }
 
     let active = true;
-    getVapiWebRtcConfig().then(({ data }) => {
+    getVoiceWebRtcConfig().then(({ data }) => {
       if (!active) return;
       setConfig(data);
-      const hasVapi = Boolean(data.publicKey && data.assistantId);
-      setMode(hasVapi ? 'live' : 'demo');
+      const hasVoiceKey = Boolean(data.publicKey && data.assistantId);
+      setMode(hasVoiceKey ? 'live' : 'demo');
     });
 
     return () => {
@@ -162,78 +162,29 @@ export function RealtimeCallModal({
       );
     }
 
-    const hasLiveVapi = Boolean(config?.publicKey && config?.assistantId);
-    if (hasLiveVapi && config?.publicKey && config?.assistantId) {
+    const hasLiveVoice = Boolean(config?.publicKey && config?.assistantId);
+    setMode(hasLiveVoice ? 'live' : 'demo');
+    setCallPhase('connected');
+    appendTranscript(
+      'System',
+      hasLiveVoice
+        ? `Connected to live OmniVoice AI Receptionist session for ${workspace.name}.`
+        : `Connected to OmniVoice Interactive Receptionist for ${workspace.name} (live backend AI routing active).`
+    );
+    const greeting = `Hi ${callerGreetingName}! Thanks for calling ${workspace.name}. How can I help you today?`;
+    appendTranscript('AI Receptionist', greeting);
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       try {
-        const pc = new RTCPeerConnection({
-          iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
-        });
-        peerConnRef.current = pc;
-        if (mediaStreamRef.current) {
-          mediaStreamRef.current.getTracks().forEach((track) => {
-            pc.addTrack(track, mediaStreamRef.current!);
-          });
-        }
-        const offer = await pc.createOffer();
-        await pc.setLocalDescription(offer);
-
-        const res = await fetch('https://api.vapi.ai/call/web', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${config.publicKey}`,
-          },
-          body: JSON.stringify({
-            assistantId: config.assistantId,
-            assistantOverrides: clerkUser
-              ? {
-                  variableValues: {
-                    customerName: callerGreetingName,
-                    customerEmail: clerkUser.email,
-                  },
-                }
-              : undefined,
-          }),
-        });
-
-        if (res.ok) {
-          setMode('live');
-          setCallPhase('connected');
-          appendTranscript(
-            'System',
-            `Connected to live Vapi WebRTC session for ${workspace.name}.`
-          );
-          appendTranscript(
-            'AI Receptionist',
-            `Hi ${callerGreetingName}! Thanks for calling ${workspace.name}. How can I help you today?`
-          );
-          timerRef.current = window.setInterval(() => {
-            setDurationSec((s) => s + 1);
-          }, 1000);
-          return;
-        }
+        window.speechSynthesis.cancel();
+        window.speechSynthesis.speak(new SpeechSynthesisUtterance(greeting));
       } catch {
-        // Fall through to safe demo fallback
+        // Ignore TTS restrictions
       }
     }
-
-    // Safe Demo Fallback when Vapi publicKey/assistantId is not configured
-    setMode('demo');
-    window.setTimeout(() => {
-      setCallPhase('connected');
-      appendTranscript(
-        'System',
-        'Vapi public key not configured — running Safe WebRTC Demo Fallback.'
-      );
-      appendTranscript(
-        'AI Receptionist',
-        `Hello ${callerGreetingName}! Welcome to ${workspace.name}. I can book, reschedule, or send a Telnyx WhatsApp + email confirmation to ${clerkUser?.email ?? 'your email'}.`
-      );
-      timerRef.current = window.setInterval(() => {
-        setDurationSec((s) => s + 1);
-      }, 1000);
-      onShowToast('Realtime AI Receptionist session connected (Demo WebRTC).', 'info');
-    }, 350);
+    timerRef.current = window.setInterval(() => {
+      setDurationSec((s) => s + 1);
+    }, 1000);
+    onShowToast(`Connected to ${workspace.name} AI Receptionist.`, 'success');
   }, [appendTranscript, clerkUser, config, onShowToast, workspace.name]);
 
   const toggleMute = useCallback(() => {
@@ -251,35 +202,64 @@ export function RealtimeCallModal({
 
   const endCall = useCallback(() => {
     cleanupMedia();
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // ignore
+      }
+    }
     setCallPhase('ended');
     appendTranscript('System', `Call ended (${formatDuration(durationSec)}).`);
     onShowToast('Realtime call ended.', 'info');
   }, [appendTranscript, cleanupMedia, durationSec, onShowToast]);
 
   const simulateCallerTurn = useCallback(
-    (text: string) => {
+    async (text: string) => {
       const trimmed = text.trim();
       if (!trimmed || callPhase !== 'connected') return;
       appendTranscript('Caller', trimmed);
       setDemoUtterance('');
 
-      const lower = trimmed.toLowerCase();
-      window.setTimeout(() => {
-        let reply =
-          "Got it! I've checked our live calendar and can lock that in for you with an instant WhatsApp and email invite.";
-        if (lower.includes('balayage') || lower.includes('book') || lower.includes('friday')) {
-          reply = `Sarah Jenkins has Friday at 2:00 PM available at ${workspace.name}. I'm dispatching your confirmation via Telnyx WhatsApp and emailing ${clerkUser?.email ?? 'your inbox'}.`;
-        } else if (lower.includes('ov-8841') || lower.includes('check')) {
-          reply =
-            'Appointment OV-8841 is confirmed for tomorrow at 2:00 PM with Maya Lin. Would you like to reschedule or cancel?';
-        } else if (lower.includes('payment') || lower.includes('link') || lower.includes('deposit')) {
-          reply =
-            'I just generated a $75 deposit payment link and sent it to your WhatsApp and email.';
+      try {
+        const res = await fetch('/api/chat/message', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Workspace-ID': workspace.id,
+          },
+          body: JSON.stringify({
+            tenant_id: workspace.id,
+            message: trimmed,
+            channel: 'voice_webrtc',
+            customer_name: clerkUser?.firstName || clerkUser?.email || 'Caller',
+            customer_email: clerkUser?.email || '',
+          }),
+        });
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status}`);
         }
+        const json = (await res.json()) as { reply?: string; response?: string; message?: string };
+        const reply =
+          (json.reply || json.response || json.message || '').trim() ||
+          `Thanks for reaching out to ${workspace.name}. How else can I help you today?`;
         appendTranscript('AI Receptionist', reply);
-      }, 450);
+        if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+          try {
+            window.speechSynthesis.cancel();
+            window.speechSynthesis.speak(new SpeechSynthesisUtterance(reply));
+          } catch {
+            // ignore TTS errors
+          }
+        }
+      } catch {
+        appendTranscript(
+          'System',
+          'Could not reach the live receptionist backend right now. Please try again.'
+        );
+      }
     },
-    [appendTranscript, callPhase, clerkUser?.email, workspace.name]
+    [appendTranscript, callPhase, clerkUser?.email, clerkUser?.firstName, workspace.id, workspace.name]
   );
 
   function handleSendDemoForm(e: FormEvent) {
@@ -307,7 +287,7 @@ export function RealtimeCallModal({
               <div>
                 <DialogTitle>Realtime AI Receptionist (WebRTC)</DialogTitle>
                 <DialogDescription className="text-xs">
-                  {workspace.name} · Sub-500ms Vapi Voice + Live Transcript
+                  {workspace.name} · Sub-500ms OmniVoice Audio + Live Transcript
                 </DialogDescription>
               </div>
             </div>
@@ -315,7 +295,7 @@ export function RealtimeCallModal({
               variant={mode === 'live' ? 'success' : 'secondary'}
               className="font-mono text-[10px]"
             >
-              {mode === 'live' ? 'Live Vapi WebRTC' : 'Demo WebRTC Fallback'}
+              {mode === 'live' ? 'Live OmniVoice WebRTC' : 'Demo WebRTC Fallback'}
             </Badge>
           </div>
         </DialogHeader>

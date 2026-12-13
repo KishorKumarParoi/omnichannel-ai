@@ -31,8 +31,10 @@ import {
   cancelAppointmentApi,
   type CustomerAppointment,
   dispatchBookingConfirmationApi,
-  type EnterpriseVapiSquad,
-  getEnterpriseVapiSquad,
+  type EnterprisePaymentsSummary,
+  type EnterpriseVoiceSquad,
+  getEnterprisePayments,
+  getEnterpriseVoiceSquad,
   lookupAppointments,
   requestCallbackApi,
   rescheduleAppointmentApi,
@@ -115,15 +117,15 @@ function buildInitialTrend(baseLatencyMs = 415): RealtimeTrendPoint[] {
 
 function normalizeChannel(raw: string): ChannelBreakdownPoint['channel'] {
   const lower = raw.toLowerCase();
-  if (lower.includes('whatsapp') || lower.includes('telnyx')) return 'WhatsApp';
-  if (lower.includes('voice') || lower.includes('phone') || lower.includes('vapi') || lower.includes('call')) {
+  if (lower.includes('whatsapp')) return 'WhatsApp';
+  if (lower.includes('voice') || lower.includes('phone') || lower.includes('call')) {
     return 'Voice Call';
   }
   if (lower.includes('instagram') || lower.includes('ig')) return 'Instagram';
   return 'Web Portal';
 }
 
-function computeAvgLatencyMs(squad: EnterpriseVapiSquad | null): number {
+function computeAvgLatencyMs(squad: EnterpriseVoiceSquad | null): number {
   const members = Array.isArray(squad?.members) ? squad.members : [];
   if (members.length === 0) return 415;
   const sum = members.reduce((acc, m) => acc + (m.avgLatencyMs || 415), 0);
@@ -167,7 +169,8 @@ export function CustomerPortalView({
   const [liveRefresh, setLiveRefresh] = useState(true);
   const [refreshingCharts, setRefreshingCharts] = useState(false);
   const [lastUpdatedLabel, setLastUpdatedLabel] = useState(() => formatClockLabel());
-  const [squadData, setSquadData] = useState<EnterpriseVapiSquad | null>(null);
+  const [squadData, setSquadData] = useState<EnterpriseVoiceSquad | null>(null);
+  const [paymentsData, setPaymentsData] = useState<EnterprisePaymentsSummary | null>(null);
   const [telemetrySource, setTelemetrySource] = useState<'api' | 'fallback'>('fallback');
   const [trendData, setTrendData] = useState<RealtimeTrendPoint[]>(() => buildInitialTrend(415));
   const [refreshTick, setRefreshTick] = useState(0);
@@ -196,26 +199,19 @@ export function CustomerPortalView({
       setTrendData((prev) => {
         const last = prev[prev.length - 1] ?? {
           time: formatClockLabel(),
-          confirmations: 4,
-          handoffs: 2,
-          latencyMs: 415,
+          confirmations: 0,
+          handoffs: 0,
+          latencyMs: 0,
         };
-        const jitter = Math.round((Math.random() - 0.5) * 24);
-        const nextLatency = Math.max(
-          260,
-          Math.min(540, (opts.latencyOverride ?? last.latencyMs) + jitter)
-        );
+        const nextLatency = Math.max(0, Math.round(opts.latencyOverride ?? last.latencyMs));
         const baseConfirm =
           typeof opts.activeCount === 'number'
-            ? Math.max(1, opts.activeCount)
+            ? Math.max(0, opts.activeCount)
             : last.confirmations;
         const nextPoint: RealtimeTrendPoint = {
           time: formatClockLabel(),
           confirmations: Math.max(0, baseConfirm + (opts.confirmDelta ?? 0)),
-          handoffs: Math.max(
-            0,
-            last.handoffs + (opts.handoffDelta ?? (Math.random() > 0.6 ? 1 : 0))
-          ),
+          handoffs: Math.max(0, last.handoffs + (opts.handoffDelta ?? 0)),
           latencyMs: nextLatency,
         };
         return [...prev.slice(-7), nextPoint];
@@ -227,9 +223,10 @@ export function CustomerPortalView({
   const refreshRealtimeDashboard = useCallback(
     async (showToast = false) => {
       setRefreshingCharts(true);
-      const [squadRes, apptRes] = await Promise.all([
-        getEnterpriseVapiSquad(workspace.id),
-        lookupAppointments(searchQuery),
+      const [squadRes, apptRes, payRes] = await Promise.all([
+        getEnterpriseVoiceSquad(workspace.id),
+        lookupAppointments(searchQuery, workspace.id),
+        getEnterprisePayments(workspace.id),
       ]);
       const rawAppts = apptRes.data as unknown;
       const safeAppts: CustomerAppointment[] = Array.isArray(rawAppts)
@@ -238,6 +235,7 @@ export function CustomerPortalView({
           ? (rawAppts as { appointments: CustomerAppointment[] }).appointments
           : [];
       setSquadData(squadRes.data);
+      setPaymentsData(payRes.data);
       setAppointments(safeAppts);
       setTelemetrySource(
         squadRes.source === 'live' || apptRes.source === 'live' ? 'api' : 'fallback'
@@ -279,7 +277,7 @@ export function CustomerPortalView({
   async function handleLookup(e: FormEvent) {
     e.preventDefault();
     setSearching(true);
-    const { data, source } = await lookupAppointments(searchQuery);
+    const { data, source } = await lookupAppointments(searchQuery, workspace.id);
     const rawAppts = data as unknown;
     const safeAppts: CustomerAppointment[] = Array.isArray(rawAppts)
       ? (rawAppts as CustomerAppointment[])
@@ -296,8 +294,10 @@ export function CustomerPortalView({
 
   async function handleConfirmReschedule(apt: CustomerAppointment) {
     const { data, source } = await rescheduleAppointmentApi({
+      tenantId: workspace.id,
       appointmentId: apt.id,
       token: apt.token,
+      phone: apt.phone,
       dateLabel: rescheduleDate,
       timeSlot: rescheduleSlot,
     });
@@ -326,8 +326,10 @@ export function CustomerPortalView({
 
   async function handleCancel(apt: CustomerAppointment) {
     const { source } = await cancelAppointmentApi({
+      tenantId: workspace.id,
       appointmentId: apt.id,
       token: apt.token,
+      phone: apt.phone,
       reason: 'Customer self-serve cancellation',
     });
     setAppointments((prev) =>
@@ -350,6 +352,7 @@ export function CustomerPortalView({
     }
     setBookingBusy(true);
     const { data, source } = await bookAppointmentApi({
+      tenantId: workspace.id,
       customerName: bookName.trim(),
       phone: bookPhone.trim(),
       email: bookEmail.trim(),
@@ -359,6 +362,8 @@ export function CustomerPortalView({
       channels: ['Customer Portal'],
     });
     await dispatchBookingConfirmationApi({
+      tenantId: workspace.id,
+      bookingId: data.id,
       token: data.token,
       customerName: bookName.trim(),
       firstName: clerkUser?.firstName,
@@ -380,7 +385,7 @@ export function CustomerPortalView({
     setLastUpdatedLabel(formatClockLabel());
     appendTrendPoint({ confirmDelta: 1, handoffDelta: 0 });
     onShowToast(
-      `Booked ${data.token} for ${data.dateLabel} at ${data.timeSlot} — Telnyx WhatsApp, email & calendar invite dispatched to ${clerkUser?.email ?? bookEmail.trim()} (${source}).`,
+      `Booked ${data.token} for ${data.dateLabel} at ${data.timeSlot} — WhatsApp, email & calendar invite dispatched to ${clerkUser?.email ?? bookEmail.trim()} (${source}).`,
       'success'
     );
   }
@@ -443,7 +448,7 @@ export function CustomerPortalView({
   const activeVoiceCalls = squadData?.activeCalls ?? 2;
 
   const loyaltyPoints = useMemo(
-    () => Math.max(0, 1800 + activeAppointments.length * 300 + loyaltyDeltaPts),
+    () => Math.max(0, activeAppointments.length * 300 + loyaltyDeltaPts),
     [activeAppointments.length, loyaltyDeltaPts]
   );
   const loyaltyCreditDollars = useMemo(
@@ -453,39 +458,38 @@ export function CustomerPortalView({
 
   const channelBreakdown = useMemo<ChannelBreakdownPoint[]>(() => {
     const counts: Record<ChannelBreakdownPoint['channel'], number> = {
-      WhatsApp: 3,
-      'Voice Call': 2,
-      'Web Portal': 2,
-      Instagram: 1,
+      WhatsApp: 0,
+      'Voice Call': 0,
+      'Web Portal': 0,
+      Instagram: 0,
     };
     for (const apt of activeAppointments) {
       const ch = normalizeChannel(apt.channel || 'Web Portal');
       counts[ch] += 1;
     }
-    const pulse = refreshTick % 3;
     return [
       {
         channel: 'WhatsApp',
         bookings: counts.WhatsApp,
-        interactions: counts.WhatsApp * 4 + 8 + pulse,
+        interactions: counts.WhatsApp,
       },
       {
         channel: 'Voice Call',
-        bookings: counts['Voice Call'] + activeVoiceCalls,
-        interactions: (counts['Voice Call'] + activeVoiceCalls) * 5 + 6,
+        bookings: counts['Voice Call'],
+        interactions: counts['Voice Call'] + activeVoiceCalls,
       },
       {
         channel: 'Web Portal',
         bookings: counts['Web Portal'],
-        interactions: counts['Web Portal'] * 3 + 5 + (pulse === 1 ? 2 : 0),
+        interactions: counts['Web Portal'],
       },
       {
         channel: 'Instagram',
         bookings: counts.Instagram,
-        interactions: counts.Instagram * 4 + 4,
+        interactions: counts.Instagram,
       },
     ];
-  }, [activeAppointments, activeVoiceCalls, refreshTick]);
+  }, [activeAppointments, activeVoiceCalls]);
 
   return (
     <div className="flex flex-col gap-6">
@@ -598,13 +602,13 @@ export function CustomerPortalView({
           <BoardInnerCard className="flex items-start justify-between gap-3 p-4">
             <div className="min-w-0">
               <p className="text-[11px] font-medium text-muted-foreground">
-                Loyalty / Credit Balance
+                Payments &amp; Net Profit
               </p>
               <p className="mt-1 font-mono text-2xl font-semibold tracking-tight text-foreground">
-                ${loyaltyCreditDollars}
+                ${((paymentsData?.totalReconciledCents ?? 0) / 100).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}
               </p>
               <p className="mt-1 text-[11px] text-muted-foreground">
-                {loyaltyPoints.toLocaleString()} pts · live rewards
+                Net Payout: ${((paymentsData?.insights?.netPayoutCents ?? 0) / 100).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 0 })} · {loyaltyPoints.toLocaleString()} pts
               </p>
             </div>
             <BoardStatusTile icon={Coins} tone="warning" size="sm" />
@@ -645,7 +649,7 @@ export function CustomerPortalView({
               </Badge>
             </div>
             <div className="h-[240px] w-full min-w-0">
-              <ResponsiveContainer width="100%" height="100%">
+              <ResponsiveContainer width="100%" height={240} minWidth={0}>
                 <AreaChart data={trendData} margin={{ top: 8, right: 12, left: -12, bottom: 0 }}>
                   <defs>
                     <linearGradient id="portalConfirmFill" x1="0" y1="0" x2="0" y2="1">
@@ -735,7 +739,7 @@ export function CustomerPortalView({
               <BoardStatusTile icon={BarChart3} tone="info" size="sm" />
             </div>
             <div className="h-[240px] w-full min-w-0">
-              <ResponsiveContainer width="100%" height="100%">
+              <ResponsiveContainer width="100%" height={240} minWidth={0}>
                 <BarChart data={channelBreakdown} margin={{ top: 8, right: 12, left: -12, bottom: 0 }}>
                   <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border, #e5e7eb)" />
                   <XAxis

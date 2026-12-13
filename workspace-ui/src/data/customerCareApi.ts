@@ -89,12 +89,24 @@ export interface ApiCallResult<T> {
   note?: string;
 }
 
-function buildAuthHeaders(bearerToken?: string): Record<string, string> {
+function buildAuthHeaders(bearerToken?: string, tenantId?: string): Record<string, string> {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
   };
-  if (bearerToken && bearerToken.trim()) {
-    headers.Authorization = `Bearer ${bearerToken.trim()}`;
+  let storedToken = '';
+  try {
+    if (typeof window !== 'undefined') {
+      storedToken = window.localStorage.getItem('paroi_auth_token') || '';
+    }
+  } catch {
+    storedToken = '';
+  }
+  const effectiveToken = (bearerToken && bearerToken.trim()) || storedToken.trim();
+  if (effectiveToken) {
+    headers.Authorization = `Bearer ${effectiveToken}`;
+  }
+  if (tenantId && tenantId.trim()) {
+    headers['X-Workspace-ID'] = tenantId.trim();
   }
   return headers;
 }
@@ -295,10 +307,24 @@ export async function fetchOwnerCallReports(
   bearerToken?: string
 ): Promise<ApiCallResult<OwnerCallReport[]>> {
   try {
-    const res = await fetch('/api/owner/call-reports?limit=25', {
+    let res = await fetch('/api/owner/call-reports?limit=25', {
       method: 'GET',
-      headers: buildAuthHeaders(bearerToken),
+      headers: buildAuthHeaders(bearerToken, tenantId),
     });
+    if ((res.status === 401 || res.status === 503) && bearerToken) {
+      let localTok = '';
+      try {
+        localTok = window.localStorage.getItem('paroi_auth_token') || '';
+      } catch {
+        localTok = '';
+      }
+      if (localTok && localTok !== bearerToken) {
+        res = await fetch('/api/owner/call-reports?limit=25', {
+          method: 'GET',
+          headers: buildAuthHeaders(localTok, tenantId),
+        });
+      }
+    }
     if (!res.ok) {
       return {
         data: getDemoCallReports(tenantId, tenantName),
@@ -344,11 +370,11 @@ export async function fetchOwnerCallReports(
       };
     });
     return {
-      data: mapped.length > 0 ? mapped : getDemoCallReports(tenantId, tenantName),
-      mode: mapped.length > 0 ? 'live' : 'demo',
+      data: mapped,
+      mode: 'live',
       note:
         mapped.length === 0
-          ? 'Live endpoint returned 0 reports; showing tenant-scoped demo fixtures.'
+          ? 'Connected to live tenant call reports (0 reports recorded yet).'
           : undefined,
     };
   } catch {
@@ -367,7 +393,7 @@ export async function requestCouponQuote(
   try {
     const res = await fetch('/api/discounts/quote', {
       method: 'POST',
-      headers: buildAuthHeaders(bearerToken),
+      headers: buildAuthHeaders(bearerToken, params.tenant_id),
       body: JSON.stringify(params),
     });
     if (res.ok) {
@@ -420,7 +446,7 @@ export async function requestCouponRedeem(
   try {
     const res = await fetch('/api/discounts/redeem', {
       method: 'POST',
-      headers: buildAuthHeaders(bearerToken),
+      headers: buildAuthHeaders(bearerToken, params.tenant_id),
       body: JSON.stringify(params),
     });
     if (res.ok) {

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
-import { LayoutDashboard } from 'lucide-react';
+import { LayoutDashboard, Moon, Sun } from 'lucide-react';
+import { useTheme } from 'next-themes';
 import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
 import {
@@ -38,7 +39,15 @@ export function Navbar({
 }: NavbarProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [activeHref, setActiveHref] = useState<string>('#simulator');
+  const [themeMounted, setThemeMounted] = useState(false);
+  const { resolvedTheme, setTheme } = useTheme();
   const prefersReducedMotion = useReducedMotion();
+
+  useEffect(() => {
+    setThemeMounted(true);
+  }, []);
+
+  const isDark = themeMounted && resolvedTheme === 'dark';
 
   useEffect(() => {
     if (typeof window === 'undefined' || !('IntersectionObserver' in window)) return;
@@ -170,7 +179,18 @@ export function Navbar({
             </div>
           </div>
 
-          <div className="pointer-events-auto hidden shrink-0 items-center rounded-full border border-black/[0.08] bg-white/85 p-1.5 shadow-[0_14px_38px_-12px_rgba(26,29,33,0.16),0_2px_6px_-1px_rgba(26,29,33,0.06)] backdrop-blur-xl md:flex">
+          <div className="pointer-events-auto hidden shrink-0 items-center gap-1 rounded-full border border-black/[0.08] bg-white/85 p-1.5 shadow-[0_14px_38px_-12px_rgba(26,29,33,0.16),0_2px_6px_-1px_rgba(26,29,33,0.06)] backdrop-blur-xl dark:border-white/15 dark:bg-card/85 md:flex">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              onClick={() => setTheme(isDark ? 'light' : 'dark')}
+              aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+              title={isDark ? 'Light mode' : 'Dark mode'}
+              className="size-10 rounded-full text-foreground hover:bg-secondary"
+            >
+              {isDark ? <Sun className="size-4" /> : <Moon className="size-4" />}
+            </Button>
             <Button
               type="button"
               variant="ghost"
@@ -240,6 +260,15 @@ export function Navbar({
 
         <SheetFooter className="flex flex-col gap-2.5 p-0">
           <Separator />
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => setTheme(isDark ? 'light' : 'dark')}
+            className="button-sm w-full rounded-full"
+          >
+            {isDark ? <Sun className="mr-1.5 size-4" /> : <Moon className="mr-1.5 size-4" />}
+            <span>{isDark ? 'Light Mode' : 'Dark Mode'}</span>
+          </Button>
           <Button
             type="button"
             onClick={() => {

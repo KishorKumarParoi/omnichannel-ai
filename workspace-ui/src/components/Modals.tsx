@@ -75,6 +75,29 @@ export function BookingSummaryModal({
 }: BookingModalProps) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<BookingDetails>(bookingDetails);
+  const [confirming, setConfirming] = useState(false);
+
+  async function handleLiveConfirm() {
+    setConfirming(true);
+    try {
+      await fetch('/api/chat/message', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          tenant_id: 'salon',
+          caller_name: bookingDetails.clientName,
+          caller_phone: bookingDetails.clientPhone,
+          message: `Confirmed booking ${bookingDetails.token}: ${bookingDetails.service} on ${bookingDetails.date} at ${selectedSlotTime} (${bookingDetails.clientEmail})`,
+          session_id: `modal-booking-${bookingDetails.token}`,
+        }),
+      });
+    } catch {
+      // Proceed smoothly even if backend is offline
+    } finally {
+      setConfirming(false);
+    }
+    onConfirm();
+  }
 
   function handleOpenChange(nextOpen: boolean) {
     if (!nextOpen) {
@@ -306,9 +329,9 @@ export function BookingSummaryModal({
                   <Pencil data-icon="inline-start" />
                   <span>Modify Details</span>
                 </Button>
-                <Button type="button" onClick={onConfirm}>
+                <Button type="button" onClick={() => void handleLiveConfirm()} disabled={confirming}>
                   <Check data-icon="inline-start" />
-                  <span>Confirm &amp; Book Slot</span>
+                  <span>{confirming ? 'Booking...' : 'Confirm & Book Slot'}</span>
                 </Button>
               </DialogFooter>
             </div>
@@ -404,21 +427,71 @@ export function SignInModal({
   onAuthenticated,
 }: SignInModalProps) {
   const [mode, setMode] = useState<'signin' | 'signup'>('signin');
-  const [fullName, setFullName] = useState('');
+  const [firstName, setFirstName] = useState('');
+  const [lastName, setLastName] = useState('');
+  const [phoneNumber, setPhoneNumber] = useState('');
+  const [referenceCode, setReferenceCode] = useState('');
+  const [refStatus, setRefStatus] = useState<'idle' | 'valid' | 'invalid'>('idle');
+  const [refMessage, setRefMessage] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [remember, setRemember] = useState(true);
 
+  async function handleVerifyRefCode() {
+    const clean = referenceCode.trim().toUpperCase();
+    setReferenceCode(clean);
+    if (!clean) {
+      setRefStatus('idle');
+      setRefMessage('');
+      return;
+    }
+    try {
+      const res = await fetch('/api/auth/validate-reference-code', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reference_code: clean }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { valid?: boolean; message?: string };
+      setRefStatus(data.valid ? 'valid' : 'invalid');
+      setRefMessage(
+        data.message ||
+          (data.valid
+            ? 'Approved! Premium Tier free for 10 minutes.'
+            : 'Code not approved — workspace will start on Free Tier.')
+      );
+    } catch {
+      setRefStatus('idle');
+      setRefMessage('Reference code will be checked on sign-up.');
+    }
+  }
+
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
     if (!email.trim() || !password.trim()) return;
-    if (mode === 'signup' && !fullName.trim()) return;
+    if (mode === 'signup' && !firstName.trim()) return;
+    if (mode === 'signup') {
+      try {
+        if (referenceCode.trim()) {
+          window.localStorage.setItem(
+            'omnivoice_pending_reference_code',
+            referenceCode.trim().toUpperCase()
+          );
+        }
+        if (phoneNumber.trim()) {
+          window.localStorage.setItem('omnivoice_pending_phone_number', phoneNumber.trim());
+        }
+      } catch {
+        // Ignore storage errors
+      }
+    }
     setPassword('');
     onClose();
     onShowToast(
       mode === 'signup'
-        ? 'Account created! Opening your Omnichat Workspace Console.'
-        : 'Authenticated! Opening your Omnichat Workspace Console.',
+        ? refStatus === 'valid'
+          ? 'Account created with 10-minute Free Premium Trial! Opening your OmniVoice Console.'
+          : 'Account created on Free Tier! Opening your OmniVoice Console.'
+        : 'Authenticated! Opening your OmniVoice Console.',
       'success'
     );
     onAuthenticated?.();
@@ -476,17 +549,85 @@ export function SignInModal({
         <form onSubmit={handleSubmit} className="flex flex-col gap-4">
           <FieldGroup className="gap-3.5">
             {mode === 'signup' && (
-              <Field>
-                <FieldLabel htmlFor="signup-name">Full Name</FieldLabel>
-                <Input
-                  id="signup-name"
-                  type="text"
-                  required
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
-                  placeholder="Alex Rivera"
-                />
-              </Field>
+              <>
+                <div className="grid grid-cols-2 gap-2">
+                  <Field>
+                    <FieldLabel htmlFor="signup-first-name">First Name</FieldLabel>
+                    <Input
+                      id="signup-first-name"
+                      type="text"
+                      required
+                      value={firstName}
+                      onChange={(e) => setFirstName(e.target.value)}
+                      placeholder="Alex"
+                    />
+                  </Field>
+                  <Field>
+                    <FieldLabel htmlFor="signup-last-name">Last Name</FieldLabel>
+                    <Input
+                      id="signup-last-name"
+                      type="text"
+                      required
+                      value={lastName}
+                      onChange={(e) => setLastName(e.target.value)}
+                      placeholder="Rivera"
+                    />
+                  </Field>
+                </div>
+                <Field>
+                  <FieldLabel htmlFor="signup-phone">Phone Number</FieldLabel>
+                  <Input
+                    id="signup-phone"
+                    type="tel"
+                    value={phoneNumber}
+                    onChange={(e) => setPhoneNumber(e.target.value)}
+                    placeholder="+1 (555) 234-5678"
+                  />
+                </Field>
+                <div className="rounded-lg border border-brand/30 bg-brand/5 p-3 space-y-2">
+                  <div className="text-xs font-semibold text-foreground">
+                    Optional Reference Code (10-Min Free Premium Tier)
+                  </div>
+                  <p className="text-[11px] text-muted-foreground">
+                    Enter an approved reference code for 10 minutes of Premium free. Otherwise you start on Free Tier.
+                  </p>
+                  <div className="flex gap-2">
+                    <Input
+                      id="signup-ref-code"
+                      type="text"
+                      value={referenceCode}
+                      onChange={(e) => {
+                        setReferenceCode(e.target.value.toUpperCase());
+                        setRefStatus('idle');
+                        setRefMessage('');
+                      }}
+                      placeholder="e.g. OMNI-PREMIUM10"
+                      className="h-8 text-xs font-mono uppercase"
+                    />
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      className="h-8 text-xs shrink-0"
+                      disabled={!referenceCode.trim()}
+                      onClick={() => void handleVerifyRefCode()}
+                    >
+                      Verify
+                    </Button>
+                  </div>
+                  {refMessage && (
+                    <p
+                      className={`text-[11px] ${
+                        refStatus === 'valid'
+                          ? 'text-emerald-600 dark:text-emerald-400'
+                          : 'text-amber-600 dark:text-amber-400'
+                      }`}
+                    >
+                      {refMessage}
+                    </p>
+                  )}
+                </div>
+              </>
             )}
             <Field>
               <FieldLabel htmlFor="signin-email">Clinic Work Email</FieldLabel>
@@ -568,17 +709,38 @@ export function OnboardingModal({
   const [workEmail, setWorkEmail] = useState('');
   const [scheduler, setScheduler] = useState('Mindbody');
   const [phone, setPhone] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
-  function handleSubmit(e: FormEvent) {
+  async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     if (!fullName.trim() || !practiceName.trim() || !workEmail.trim() || !phone.trim()) return;
+    setSubmitting(true);
+    const submittedPractice = practiceName.trim();
+    const submittedScheduler = scheduler;
+    try {
+      await fetch('/api/blueprint/onboard-customer', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: fullName.trim(),
+          business_name: submittedPractice,
+          email: workEmail.trim(),
+          phone: phone.trim(),
+          scheduler: submittedScheduler,
+        }),
+      });
+    } catch {
+      // Graceful offline fallback
+    } finally {
+      setSubmitting(false);
+    }
     setFullName('');
     setPracticeName('');
     setWorkEmail('');
     setPhone('');
     onClose();
     onShowToast(
-      `Sandbox provisioned for ${practiceName} (${scheduler})! WhatsApp & Email reminders ready.`,
+      `Sandbox provisioned for ${submittedPractice} (${submittedScheduler})! WhatsApp & Email reminders ready.`,
       'success'
     );
   }
@@ -685,8 +847,8 @@ export function OnboardingModal({
             </AlertDescription>
           </Alert>
 
-          <Button type="submit" className="w-full">
-            Activate Agent Sandbox
+          <Button type="submit" className="w-full" disabled={submitting}>
+            {submitting ? 'Provisioning Sandbox...' : 'Activate Agent Sandbox'}
           </Button>
         </form>
       </DialogContent>

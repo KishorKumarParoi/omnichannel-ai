@@ -55,3 +55,4 @@ company-landing-page/dist/
 autoresearch/
 autoresearch-*/
 .env*.local
+.neon

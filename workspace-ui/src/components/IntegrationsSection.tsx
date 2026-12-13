@@ -100,7 +100,7 @@ function OfficialIntegrationLogo({ id }: { id: string }) {
           />
         </svg>
       );
-    case 'twilio':
+    case 'cloud-voice':
       return (
         <svg viewBox="0 0 32 32" className="size-8" aria-hidden="true">
           <circle cx="16" cy="16" r="13" fill="none" stroke="#F22F46" strokeWidth="3.2" />

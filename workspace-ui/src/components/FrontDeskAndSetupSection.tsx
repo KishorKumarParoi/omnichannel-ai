@@ -79,7 +79,7 @@ const SETUP_SLIDES = [
     title: 'Go live and capture every booking',
     desc: 'Activate Phone, WhatsApp, Instagram DM, Messenger, and Web Chat in one click and monitor every booked slot inside Workspace.',
     highlights: [
-      'Twilio Voice SIP trunking under 1s P95',
+      'Cloud Voice SIP trunking under 1s P95',
       'WhatsApp Business Cloud API webhook',
       'Instagram story & DM instant booking',
       'Meta Messenger ad click automation',

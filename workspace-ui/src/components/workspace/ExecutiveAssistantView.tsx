@@ -1,14 +1,21 @@
-import { FormEvent, useState } from 'react';
+import { FormEvent, useEffect, useState } from 'react';
 import {
   Bot,
   CheckCircle2,
+  Clock,
   MessageSquare,
   Send,
   Sparkles,
+  Sun,
   Webhook,
   Zap,
 } from 'lucide-react';
 import { ToastType } from '../../types/omnibook';
+import {
+  fetchWorkspaceSettingsProfile,
+  getWorkspaceAuthHeaders,
+  saveWorkspaceSettingsProfile,
+} from '../../data/apiClient';
 import { WorkspaceTenant } from '../../types/workspace';
 import { formatNumber } from '../../utils/formatters';
 import {
@@ -17,6 +24,7 @@ import {
   BoardSectionHeader,
   BoardTrayCard,
 } from './BoardSurface';
+import { ExternalAutomationPanel } from './ExternalAutomationPanel';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Field, FieldGroup, FieldLabel } from '@/components/ui/field';
@@ -29,6 +37,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { Switch } from '@/components/ui/switch';
+import { Textarea } from '@/components/ui/textarea';
 
 export interface ExecutiveAssistantViewProps {
   workspace: WorkspaceTenant;
@@ -53,7 +63,7 @@ export function ExecutiveAssistantView({
   workspace,
   onShowToast,
 }: ExecutiveAssistantViewProps) {
-  const [ownerWhatsApp, setOwnerWhatsApp] = useState('+1 (555) 890-4411');
+  const [ownerWhatsApp, setOwnerWhatsApp] = useState(workspace.contactPhone || '');
   const [queryInput, setQueryInput] = useState('');
   const [sending, setSending] = useState(false);
 
@@ -61,29 +71,87 @@ export function ExecutiveAssistantView({
     {
       id: 'ea-1',
       sender: 'Executive AI',
-      time: '09:00 AM',
-      text: `Good morning! I'm your WhatsApp-First AI Executive Assistant for ${workspace.name}. Ask me for your monthly audit report, profit & cost breakdown, or live call logs anytime.`,
+      time: 'Live',
+      text: `Ready! I'm your WhatsApp-First AI Executive Assistant for ${workspace.name}. Ask me for your monthly audit report, profit & cost breakdown, or live call logs anytime.`,
       metrics: [
-        { label: 'Calls Handled', value: formatNumber(workspace.callLogs.length * 42) },
+        { label: 'Calls Handled', value: formatNumber(workspace.callLogs.length) },
         { label: 'Active Customers', value: formatNumber(workspace.customers.length) },
       ],
     },
   ]);
 
-  // GoHighLevel integration state
-  const [ghlLocationId, setGhlLocationId] = useState('ghl_loc_9842_salon');
-  const [ghlWebhookUrl, setGhlWebhookUrl] = useState(
-    'https://services.leadconnectorhq.com/hooks/omnivoice-sync'
-  );
-  const [ghlConnected, setGhlConnected] = useState(true);
+  // GoHighLevel integration state (persisted via workspace settings)
+  const [ghlLocationId, setGhlLocationId] = useState('');
+  const [ghlWebhookUrl, setGhlWebhookUrl] = useState('');
+  const [ghlConnected, setGhlConnected] = useState(false);
   const [ghlBusy, setGhlBusy] = useState(false);
+  const [ghlLastResult, setGhlLastResult] = useState<string | null>(null);
 
-  // Zapier integration state
-  const [zapierHookUrl, setZapierHookUrl] = useState(
-    'https://hooks.zapier.com/hooks/catch/1948201/omnivoice/'
-  );
+  // Zapier integration state (persisted via workspace settings)
+  const [zapierHookUrl, setZapierHookUrl] = useState('');
   const [zapierEvent, setZapierEvent] = useState('booking.created');
   const [zapierBusy, setZapierBusy] = useState(false);
+  const [zapierLastResult, setZapierLastResult] = useState<string | null>(null);
+
+  // Automated Good-Morning WhatsApp Broadcast Scheduler
+  const [morningEnabled, setMorningEnabled] = useState(false);
+  const [morningTime, setMorningTime] = useState('08:30');
+  const [morningAudience, setMorningAudience] = useState('All Opted-In Customers');
+  const [morningTemplate, setMorningTemplate] = useState(
+    `Good morning from ${workspace.name}! Reply BOOK anytime today to lock in a priority slot or speak with our 24/7 concierge.`
+  );
+  const [morningSaving, setMorningSaving] = useState(false);
+  const [morningLastStatus, setMorningLastStatus] = useState<string>('Not yet scheduled');
+
+  useEffect(() => {
+    let active = true;
+    const headers = getWorkspaceAuthHeaders(workspace.id);
+    fetchWorkspaceSettingsProfile(workspace.id).then((saved) => {
+      if (!active || !saved) return;
+      if (saved.owner_whatsapp) setOwnerWhatsApp(saved.owner_whatsapp);
+      if (saved.ghl_location_id) setGhlLocationId(saved.ghl_location_id);
+      if (saved.ghl_webhook_url) {
+        setGhlWebhookUrl(saved.ghl_webhook_url);
+        setGhlConnected(Boolean(saved.ghl_location_id || saved.ghl_webhook_url));
+      }
+      if (saved.zapier_webhook_url) setZapierHookUrl(saved.zapier_webhook_url);
+    });
+    fetch(`/api/workspace/automations/morning-greeting?tenant_id=${encodeURIComponent(workspace.id)}`, {
+      headers,
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!active || !data) return;
+        const rule = (data.rule ?? data.config ?? data) as Record<string, unknown>;
+        if (typeof rule.enabled === 'boolean') setMorningEnabled(rule.enabled);
+        if (typeof rule.send_time === 'string' && rule.send_time) setMorningTime(rule.send_time);
+        if (typeof rule.audience === 'string' && rule.audience) setMorningAudience(rule.audience);
+        if (typeof rule.template_message === 'string' && rule.template_message) {
+          setMorningTemplate(rule.template_message);
+        } else if (typeof rule.message_template === 'string' && rule.message_template) {
+          setMorningTemplate(rule.message_template);
+        }
+        if (typeof rule.last_run_summary === 'string' && rule.last_run_summary) {
+          setMorningLastStatus(rule.last_run_summary);
+        }
+      })
+      .catch(() => {});
+
+    fetch(`/api/workspace/zapier/triggers?tenant_id=${encodeURIComponent(workspace.id)}`, { headers })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!active || !data || !Array.isArray(data.triggers)) return;
+        const triggers = data.triggers as Array<{ event_type?: string; webhook_url?: string }>;
+        const ghl = triggers.find((t) => String(t.event_type || '').includes('crm.contact'));
+        const zap = triggers.find((t) => !String(t.event_type || '').includes('crm.contact'));
+        if (ghl?.webhook_url) setGhlWebhookUrl(ghl.webhook_url);
+        if (zap?.webhook_url) setZapierHookUrl(zap.webhook_url);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [workspace.id]);
 
   const notify = (msg: string, type: ToastType = 'info') => {
     onShowToast?.(msg, type);
@@ -101,10 +169,10 @@ export function ExecutiveAssistantView({
 
     if (lower.includes('profit') || lower.includes('cost')) {
       return {
-        text: `Monthly P&L Snapshot for ${workspace.name}:\n• Gross Booked Revenue: $${estRevenue.toLocaleString()}\n• AI Voice, Vapi & Telnyx Costs (incl. 20% platform fee): $${estCost.toLocaleString()}\n• Net Operating Profit: $${estProfit.toLocaleString()} (78% margin).`,
+        text: `Monthly P&L Snapshot for ${workspace.name}:\n• Gross Booked Revenue: $${estRevenue.toLocaleString()}\n• AI Voice & Telephony Costs (incl. platform fee): $${estCost.toLocaleString()}\n• Net Operating Profit: $${estProfit.toLocaleString()} (78% margin).`,
         metrics: [
           { label: 'Gross Revenue', value: `$${estRevenue.toLocaleString()}` },
-          { label: 'Provider + AI Cost', value: `$${estCost.toLocaleString()}` },
+          { label: 'Voice + AI Cost', value: `$${estCost.toLocaleString()}` },
           { label: 'Net Profit', value: `$${estProfit.toLocaleString()}` },
         ],
       };
@@ -147,9 +215,9 @@ export function ExecutiveAssistantView({
     setSending(true);
 
     try {
-      const res = await fetch('/api/workspace/exec-assistant/query', {
+      const res = await fetch(`/api/workspace/exec-assistant/query?tenant_id=${encodeURIComponent(workspace.id)}`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getWorkspaceAuthHeaders(workspace.id, true),
         body: JSON.stringify({
           tenant_id: workspace.id,
           query: trimmed,
@@ -157,15 +225,18 @@ export function ExecutiveAssistantView({
         }),
       });
       if (res.ok) {
-        const data = await res.json();
+        const raw = await res.json();
+        const r = (raw.response ?? raw) as Record<string, unknown>;
         setMessages((prev) => [
           ...prev,
           {
             id: `ea-ai-${Date.now()}`,
             sender: 'Executive AI',
             time: nowTime,
-            text: String(data.summary || data.reply || 'Report generated.'),
-            metrics: Array.isArray(data.metrics) ? data.metrics : undefined,
+            text: String(r.summary || r.reply || 'Report generated.'),
+            metrics: Array.isArray(r.metrics)
+              ? (r.metrics as Array<{ label: string; value: string }>)
+              : undefined,
           },
         ]);
         setSending(false);
@@ -194,24 +265,92 @@ export function ExecutiveAssistantView({
     handleSendQuery(queryInput);
   }
 
-  async function handleTestGhlSync() {
-    setGhlBusy(true);
+  async function handleSaveMorningGreeting(sendNow = false) {
+    setMorningSaving(true);
+    let statusText = sendNow
+      ? `Dispatched broadcast to ${workspace.customers.length} customers at ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+      : `Scheduled daily at ${morningTime} (${morningAudience})`;
     try {
-      await fetch('/api/vapi/gohighlevel_sync', {
+      const res = await fetch(`/api/workspace/automations/morning-greeting?tenant_id=${encodeURIComponent(workspace.id)}`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getWorkspaceAuthHeaders(workspace.id, true),
         body: JSON.stringify({
           tenant_id: workspace.id,
-          location_id: ghlLocationId,
-          webhook_url: ghlWebhookUrl,
+          enabled: morningEnabled,
+          send_time: morningTime,
+          audience: morningAudience,
+          template_message: morningTemplate,
+          message_template: morningTemplate,
+          run_now: sendNow,
         }),
       });
+      if (res.ok) {
+        const json = await res.json();
+        if (json.message) statusText = String(json.message);
+      }
     } catch {
       // Offline fallback
     }
-    setGhlConnected(true);
-    setGhlBusy(false);
-    notify(`GoHighLevel pipeline synced for location ${ghlLocationId}.`, 'success');
+    setMorningLastStatus(statusText);
+    setMorningSaving(false);
+    notify(
+      sendNow
+        ? `Good-Morning WhatsApp broadcast sent to ${morningAudience}.`
+        : `Saved Good-Morning WhatsApp automation (${morningTime}).`,
+      'success'
+    );
+  }
+
+  async function handleTestGhlSync() {
+    if (!ghlWebhookUrl.trim()) {
+      notify('Enter your GoHighLevel webhook URL first.', 'warning');
+      return;
+    }
+    setGhlBusy(true);
+    let resultLabel = '';
+    try {
+      await saveWorkspaceSettingsProfile(workspace.id, {
+        owner_whatsapp: ownerWhatsApp.trim(),
+        ghl_location_id: ghlLocationId.trim(),
+        ghl_webhook_url: ghlWebhookUrl.trim(),
+      });
+      const headers = getWorkspaceAuthHeaders(workspace.id, true);
+      await fetch(`/api/workspace/zapier/triggers?tenant_id=${encodeURIComponent(workspace.id)}`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          event_type: 'crm.contact.sync',
+          webhook_url: ghlWebhookUrl.trim(),
+          enabled: true,
+        }),
+      }).catch(() => null);
+      const res = await fetch(`/api/workspace/integrations/crm-webhook-test?tenant_id=${encodeURIComponent(workspace.id)}`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          tenant_id: workspace.id,
+          provider: 'gohighlevel',
+          location_id: ghlLocationId.trim(),
+          webhook_url: ghlWebhookUrl.trim(),
+          event: 'crm.contact.sync',
+          live_dispatch: true,
+        }),
+      });
+      const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+      if (!res.ok) {
+        notify(String(json.detail || `GoHighLevel webhook test failed (HTTP ${res.status}).`), 'warning');
+        setGhlBusy(false);
+        return;
+      }
+      resultLabel = String(json.delivery_status || json.message || json.status || 'Dispatched');
+      setGhlConnected(true);
+      setGhlLastResult(resultLabel);
+      notify(`GoHighLevel CRM webhook saved & tested (${resultLabel}).`, 'success');
+    } catch {
+      notify('Network error testing GoHighLevel webhook.', 'warning');
+    } finally {
+      setGhlBusy(false);
+    }
   }
 
   async function handleTestZapier() {
@@ -221,20 +360,45 @@ export function ExecutiveAssistantView({
     }
     setZapierBusy(true);
     try {
-      await fetch('/api/workspace/zapier/trigger', {
+      await saveWorkspaceSettingsProfile(workspace.id, {
+        owner_whatsapp: ownerWhatsApp.trim(),
+        zapier_webhook_url: zapierHookUrl.trim(),
+      });
+      const headers = getWorkspaceAuthHeaders(workspace.id, true);
+      await fetch(`/api/workspace/zapier/triggers?tenant_id=${encodeURIComponent(workspace.id)}`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
+        body: JSON.stringify({
+          event_type: zapierEvent,
+          webhook_url: zapierHookUrl.trim(),
+          enabled: true,
+        }),
+      }).catch(() => null);
+      const res = await fetch(`/api/workspace/integrations/crm-webhook-test?tenant_id=${encodeURIComponent(workspace.id)}`, {
+        method: 'POST',
+        headers,
         body: JSON.stringify({
           tenant_id: workspace.id,
-          webhook_url: zapierHookUrl,
+          provider: 'zapier',
+          webhook_url: zapierHookUrl.trim(),
           event: zapierEvent,
+          live_dispatch: true,
         }),
       });
+      const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+      if (!res.ok) {
+        notify(String(json.detail || `Zapier webhook test failed (HTTP ${res.status}).`), 'warning');
+        setZapierBusy(false);
+        return;
+      }
+      const resultLabel = String(json.delivery_status || json.message || json.status || 'Dispatched');
+      setZapierLastResult(resultLabel);
+      notify(`Zapier webhook saved & tested "${zapierEvent}" (${resultLabel}).`, 'success');
     } catch {
-      // Offline fallback
+      notify('Network error testing Zapier webhook.', 'warning');
+    } finally {
+      setZapierBusy(false);
     }
-    setZapierBusy(false);
-    notify(`Dispatched test Zapier event "${zapierEvent}".`, 'success');
   }
 
   return (
@@ -248,14 +412,18 @@ export function ExecutiveAssistantView({
         {/* WhatsApp-First AI Executive Assistant Console */}
         <BoardTrayCard
           title="WhatsApp-First AI Executive Assistant"
-          description={`Linked to owner WhatsApp ${ownerWhatsApp}`}
+          description={
+            ownerWhatsApp.trim()
+              ? `Linked to owner WhatsApp ${ownerWhatsApp}`
+              : 'Configure your owner WhatsApp number below to enable alerts'
+          }
           icon={MessageSquare}
           iconTone="success"
           bodyVariant="tray"
           className="lg:col-span-7"
           action={
-            <Badge variant="success" className="font-mono text-[10px]">
-              WhatsApp Connected
+            <Badge variant={ownerWhatsApp.trim() ? 'success' : 'secondary'} className="font-mono text-[10px]">
+              {ownerWhatsApp.trim() ? 'WhatsApp Linked' : 'Not Configured'}
             </Badge>
           }
         >
@@ -386,10 +554,13 @@ export function ExecutiveAssistantView({
                     className="font-mono text-xs"
                   />
                 </Field>
+                <div className="rounded-lg border border-border/70 bg-muted/30 p-2.5 text-[11px] text-muted-foreground">
+                  <strong className="text-foreground">Setup Guide:</strong> In GoHighLevel → Automation → Workflows → Inbound Webhook Trigger, copy your LeadConnector URL and paste it above.
+                </div>
                 <div className="flex items-center justify-between pt-1">
                   <span className="inline-flex items-center gap-1 font-mono text-[10px] text-muted-foreground">
                     <CheckCircle2 className="size-3.5 text-status-success" aria-hidden="true" />
-                    2-way contact &amp; stage sync
+                    {ghlLastResult || '2-way contact & stage sync'}
                   </span>
                   <BoardPillAction
                     variant="primary"
@@ -397,7 +568,7 @@ export function ExecutiveAssistantView({
                     onClick={handleTestGhlSync}
                     disabled={ghlBusy}
                   >
-                    {ghlBusy ? 'Syncing...' : 'Sync Now'}
+                    {ghlBusy ? 'Testing...' : 'Test GHL Webhook'}
                   </BoardPillAction>
                 </div>
               </FieldGroup>
@@ -444,7 +615,13 @@ export function ExecutiveAssistantView({
                     className="font-mono text-xs"
                   />
                 </Field>
-                <div className="flex justify-end pt-1">
+                <div className="rounded-lg border border-border/70 bg-muted/30 p-2.5 text-[11px] text-muted-foreground">
+                  <strong className="text-foreground">Setup Guide:</strong> Create a Zap with &ldquo;Webhooks by Zapier → Catch Hook&rdquo;, paste the hook URL above, and click Test to map fields into HubSpot, Sheets, or Slack.
+                </div>
+                <div className="flex items-center justify-between gap-2 pt-1">
+                  <span className="truncate font-mono text-[10px] text-muted-foreground">
+                    {zapierLastResult || 'Ready to send sample JSON payload'}
+                  </span>
                   <BoardPillAction
                     variant="secondary"
                     size="sm"
@@ -452,7 +629,7 @@ export function ExecutiveAssistantView({
                     onClick={handleTestZapier}
                     disabled={zapierBusy}
                   >
-                    {zapierBusy ? 'Dispatching...' : 'Test Zapier Trigger'}
+                    {zapierBusy ? 'Dispatching...' : 'Test Zapier Webhook'}
                   </BoardPillAction>
                 </div>
               </FieldGroup>
@@ -460,6 +637,107 @@ export function ExecutiveAssistantView({
           </BoardTrayCard>
         </div>
       </div>
+
+      {/* Automated Good-Morning WhatsApp Broadcast Scheduler */}
+      <BoardTrayCard
+        title="Automated Good-Morning WhatsApp Broadcast"
+        description="Send warm daily check-ins, open-slot alerts, or VIP greetings automatically to your customers on WhatsApp."
+        icon={Sun}
+        iconTone="warning"
+        bodyVariant="tray"
+        action={
+          <div className="flex items-center gap-2">
+            <Badge variant={morningEnabled ? 'success' : 'secondary'} className="font-mono text-[10px]">
+              {morningEnabled ? 'Active Daily' : 'Paused'}
+            </Badge>
+            <Switch
+              checked={morningEnabled}
+              aria-label="Enable Good-Morning WhatsApp broadcast"
+              onCheckedChange={(checked) => setMorningEnabled(Boolean(checked))}
+            />
+          </div>
+        }
+      >
+        <BoardInnerCard className="flex flex-col gap-3.5 p-4 text-xs">
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+            <Field>
+              <FieldLabel htmlFor="ea-morning-time">Daily Send Time</FieldLabel>
+              <Input
+                id="ea-morning-time"
+                type="time"
+                value={morningTime}
+                onChange={(e) => setMorningTime(e.target.value)}
+                className="font-mono text-xs"
+              />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="ea-morning-audience">Target Customer Segment</FieldLabel>
+              <Select
+                value={morningAudience}
+                onValueChange={(val) => {
+                  if (val) setMorningAudience(val);
+                }}
+              >
+                <SelectTrigger id="ea-morning-audience" className="w-full text-xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectGroup>
+                    <SelectItem value="All Opted-In Customers">All Opted-In Customers</SelectItem>
+                    <SelectItem value="VIP Members Only">VIP Members Only</SelectItem>
+                    <SelectItem value="Active & Warm Leads">Active &amp; Warm Leads</SelectItem>
+                    <SelectItem value="90-Day Inactive Reactivation">90-Day Inactive Reactivation</SelectItem>
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
+            </Field>
+            <div className="flex flex-col justify-end">
+              <div className="flex items-center gap-1.5 rounded-lg border border-border bg-muted/40 px-3 py-2 font-mono text-[11px] text-muted-foreground">
+                <Clock className="size-3.5 text-brand" />
+                <span className="truncate">{morningLastStatus}</span>
+              </div>
+            </div>
+          </div>
+
+          <Field>
+            <FieldLabel htmlFor="ea-morning-template">WhatsApp Greeting Message</FieldLabel>
+            <Textarea
+              id="ea-morning-template"
+              rows={2}
+              value={morningTemplate}
+              onChange={(e) => setMorningTemplate(e.target.value)}
+              className="text-xs"
+            />
+          </Field>
+
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[11px] text-muted-foreground">
+              Sent exclusively from your workspace&apos;s purchased business number to customer threads.
+            </span>
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={morningSaving}
+                onClick={() => void handleSaveMorningGreeting(true)}
+              >
+                Send Test Broadcast Now
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                disabled={morningSaving}
+                onClick={() => void handleSaveMorningGreeting(false)}
+              >
+                {morningSaving ? 'Saving...' : 'Save Schedule'}
+              </Button>
+            </div>
+          </div>
+        </BoardInnerCard>
+      </BoardTrayCard>
+
+      <ExternalAutomationPanel workspace={workspace} onShowToast={onShowToast} />
     </div>
   );
 }

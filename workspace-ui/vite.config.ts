@@ -43,15 +43,32 @@ export default defineConfig(() => {
           server.middlewares.use((req, res, next) => {
             const rawUrl = req.url || '/';
             const [pathname, search] = rawUrl.split('?');
-            if (pathname === '/workspace' || pathname === '/workspace/') {
+            const reserved = new Set([
+              'api',
+              'webhook',
+              'static',
+              'app-assets',
+              'assets',
+              'src',
+              'node_modules',
+              '@vite',
+              '@fs',
+            ]);
+            const parts = pathname.replace(/^\/+|\/+$/g, '').split('/').filter(Boolean);
+            const isUserWorkspace =
+              !reserved.has(parts[0]) &&
+              ((parts.length >= 2 && parts[1] === 'workspace') ||
+                (parts.length >= 3 && parts[1] !== 'workspace' && parts[2] === 'workspace'));
+            if (
+              pathname === '/workspace' ||
+              pathname === '/workspace/' ||
+              pathname.startsWith('/workspace/') ||
+              isUserWorkspace
+            ) {
+              req.url = '/workspace.html' + (search ? `?${search}` : '');
+            } else if ((pathname === '/' || pathname === '/index.html') && search && /(?:^|&)data=/.test(search)) {
               res.statusCode = 302;
-              res.setHeader('Location', '/workspace.html' + (search ? `?${search}` : ''));
-              res.end();
-              return;
-            }
-            if ((pathname === '/' || pathname === '/index.html') && search && /(?:^|&)data=/.test(search)) {
-              res.statusCode = 302;
-              res.setHeader('Location', `/workspace.html?${search}`);
+              res.setHeader('Location', `/workspace?${search}`);
               res.end();
               return;
             }
@@ -62,12 +79,38 @@ export default defineConfig(() => {
     ],
     build: {
       assetsDir: 'app-assets',
-      rollupOptions: {
+      target: 'es2022',
+      cssCodeSplit: true,
+      reportCompressedSize: false,
+      chunkSizeWarningLimit: 900,
+      modulePreload: {
+        resolveDependencies: (_filename, deps) =>
+          deps.filter(
+            (dep) =>
+              !dep.includes('vendor-charts') &&
+              !dep.includes('vendor-aria'),
+          ),
+      },
+      rolldownOptions: {
         input: {
           main: path.resolve(__dirname, 'index.html'),
           workspace: path.resolve(__dirname, 'workspace.html'),
           privacy: path.resolve(__dirname, 'privacy.html'),
           terms: path.resolve(__dirname, 'terms.html'),
+          refund: path.resolve(__dirname, 'refund.html'),
+        },
+        output: {
+          codeSplitting: {
+            groups: [
+              { name: 'vendor-clerk', test: /node_modules\/@clerk\//, priority: 30 },
+              { name: 'vendor-charts', test: /node_modules\/(recharts|d3-)/, priority: 25 },
+              { name: 'vendor-motion', test: /node_modules\/(motion|framer-motion)/, priority: 20 },
+              { name: 'vendor-icons', test: /node_modules\/lucide-react\//, priority: 15 },
+              { name: 'vendor-radix', test: /node_modules\/@radix-ui\//, priority: 12 },
+              { name: 'vendor-aria', test: /node_modules\/(@base-ui|react-aria|@react-aria)/, priority: 10 },
+              { name: 'vendor-react', test: /node_modules\/(react|react-dom|scheduler)\//, priority: 5 },
+            ],
+          },
         },
       },
     },

@@ -37,6 +37,7 @@ interface BoardDataTableProps<TData> {
   pageSize?: number;
   initialSorting?: SortingState;
   itemLabel?: string;
+  displayTotalCount?: number;
   columnClassNames?: Record<string, string>;
   minWidthClassName?: string;
 }
@@ -67,6 +68,7 @@ export function BoardDataTable<TData>({
   pageSize = 8,
   initialSorting = [],
   itemLabel = 'records',
+  displayTotalCount,
   columnClassNames = {},
   minWidthClassName = 'min-w-[820px]',
 }: BoardDataTableProps<TData>) {
@@ -93,14 +95,15 @@ export function BoardDataTable<TData>({
     getPaginationRowModel: getPaginationRowModel(),
   });
 
+  const effectiveTotal = displayTotalCount ?? data.length;
   const totalPages = Math.max(1, table.getPageCount());
   const rows = table.getRowModel().rows;
   const headers = table.getHeaderGroups()[0]?.headers ?? [];
-  const startItem = data.length === 0 ? 0 : pagination.pageIndex * pagination.pageSize + 1;
-  const endItem = Math.min((pagination.pageIndex + 1) * pagination.pageSize, data.length);
+  const startItem = effectiveTotal === 0 ? 0 : pagination.pageIndex * pagination.pageSize + 1;
+  const endItem = Math.min((pagination.pageIndex + 1) * pagination.pageSize, effectiveTotal);
 
   const resolvedItemLabel =
-    data.length === 1 && itemLabel.endsWith('s') && !itemLabel.endsWith('ss')
+    effectiveTotal === 1 && itemLabel.endsWith('s') && !itemLabel.endsWith('ss')
       ? itemLabel.slice(0, -1)
       : itemLabel;
 
@@ -112,7 +115,7 @@ export function BoardDataTable<TData>({
             Showing {formatNumber(startItem)}–{formatNumber(endItem)}
           </span>
           <span className="text-text-tertiary">of</span>
-          <BoardCountBadge count={formatNumber(data.length)} />
+          <BoardCountBadge count={formatNumber(effectiveTotal)} />
           <span className="truncate">{resolvedItemLabel}</span>
         </div>
 

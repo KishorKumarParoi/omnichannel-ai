@@ -20,6 +20,30 @@ def isolated_db(tmp_path, monkeypatch):
     monkeypatch.delenv("DATABASE_URL", raising=False)
     monkeypatch.delenv("POSTGRES_URL", raising=False)
     monkeypatch.delenv("NEON_DATABASE_URL", raising=False)
+    for env_key in (
+        "META_APP_ID",
+        "FACEBOOK_APP_ID",
+        "META_APP_SECRET",
+        "FACEBOOK_APP_SECRET",
+        "META_OAUTH_REDIRECT_URI",
+        "FACEBOOK_OAUTH_REDIRECT_URI",
+        "INSTAGRAM_APP_ID",
+        "INSTAGRAM_APP_SECRET",
+        "INSTAGRAM_OAUTH_REDIRECT_URI",
+        "WHATSAPP_APP_ID",
+        "WHATSAPP_APP_SECRET",
+        "WHATSAPP_OAUTH_REDIRECT_URI",
+        "LINKEDIN_CLIENT_ID",
+        "LINKEDIN_CLIENT_SECRET",
+        "LINKEDIN_OAUTH_REDIRECT_URI",
+        "X_CLIENT_ID",
+        "TWITTER_CLIENT_ID",
+        "X_CLIENT_SECRET",
+        "TWITTER_CLIENT_SECRET",
+        "X_OAUTH_REDIRECT_URI",
+        "TWITTER_OAUTH_REDIRECT_URI",
+    ):
+        monkeypatch.delenv(env_key, raising=False)
     monkeypatch.setenv("OAUTH_STATE_SECRET", "test-oauth-state-secret")
     database.init_db()
     platform_ops.init_platform_ops_tables()

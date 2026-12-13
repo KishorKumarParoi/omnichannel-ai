@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import json
 import time
 from unittest.mock import Mock
@@ -127,6 +127,7 @@ def test_offline_fallback_draft_respects_policy_caps_and_preferences(monkeypatch
     monkeypatch.setattr(recovery_assistant.httpx, "post", no_network)
 
     client = _build_client()
+    target_day = datetime.now(timezone.utc).date() + timedelta(days=1)
     payload = {
         "case_id": "case-wait-1",
         "call_id": "call-901",
@@ -151,7 +152,7 @@ def test_offline_fallback_draft_respects_policy_caps_and_preferences(monkeypatch
             "whatsapp_opted_in": False,  # preferred channel is NOT opted-in -> must fall back to opted-in email
             "quiet_hours_start": 21,
             "quiet_hours_end": 9,
-            "preferred_followup_at": "2026-12-07T23:30:00Z",
+            "preferred_followup_at": f"{target_day.isoformat()}T23:30:00Z",
         },
     }
     resp = client.post(
@@ -170,7 +171,7 @@ def test_offline_fallback_draft_respects_policy_caps_and_preferences(monkeypatch
     assert draft["follow_up_recipient"] == "elena@example.com"
     assert draft["follow_up_status"] == "draft_ready"
     # 23:30 UTC falls inside 21..9 quiet hours -> advanced to 09:00 UTC next morning
-    assert draft["scheduled_for"] == "2026-12-08T09:00:00+00:00"
+    assert draft["scheduled_for"] == f"{(target_day + timedelta(days=1)).isoformat()}T09:00:00+00:00"
     assert not contains_review_conditioned_remedy(draft["apology"])
     assert not contains_review_conditioned_remedy(draft["remedy"])
     no_network.assert_not_called()

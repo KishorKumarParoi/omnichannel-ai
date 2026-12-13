@@ -352,11 +352,11 @@ export function BoardSectionHeader({
   return (
     <div
       className={cx(
-        'flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between',
+        'flex flex-wrap items-start justify-between gap-x-4 gap-y-3',
         className,
       )}
     >
-      <div className="flex min-w-0 flex-col gap-1">
+      <div className="flex min-w-[260px] flex-1 flex-col gap-1">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <Heading
             className={cx(
@@ -374,7 +374,7 @@ export function BoardSectionHeader({
           <p className="min-w-0 text-body-regular text-text-secondary">{description}</p>
         )}
       </div>
-      {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
+      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </div>
   );
 }

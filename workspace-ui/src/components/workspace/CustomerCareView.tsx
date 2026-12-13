@@ -1,4 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useAuth } from '@clerk/react';
 import {
   RiAlertLine,
   RiCheckboxCircleLine,
@@ -47,13 +48,14 @@ import {
   type StaffClassification,
 } from '../../data/customerCareApi';
 import { WorkspaceTenant } from '../../types/workspace';
+import { getWorkspaceAuthHeaders } from '../../data/apiClient';
 
 interface CustomerCareViewProps {
   workspace: WorkspaceTenant;
   onShowToast: (message: string) => void;
 }
 
-type CareTab = 'reports' | 'inbox' | 'coupons';
+type CareTab = 'reports' | 'inbox' | 'coupons' | 'reviews';
 type ReportFilter = 'all' | 'explicit' | 'ai_inference' | 'follow_up';
 
 const ALLOWED_VIDEO_MIME = new Set([
@@ -145,6 +147,7 @@ export function CustomerCareView({
 
   const [activeTab, setActiveTab] = useState<CareTab>('reports');
   const [bearerToken, setBearerToken] = useState('');
+  const { getToken } = useAuth();
   const [dataSourceMode, setDataSourceMode] = useState<'live' | 'demo'>('demo');
   const [dataSourceNote, setDataSourceNote] = useState<string | undefined>();
   const [loadingReports, setLoadingReports] = useState(false);
@@ -162,6 +165,29 @@ export function CustomerCareView({
   const [recordingActive, setRecordingActive] = useState(false);
   const [recordingError, setRecordingError] = useState<string | null>(null);
   const [videoValidationError, setVideoValidationError] = useState<string | null>(null);
+
+  // Complaints & Post-Service Reviews state (#11)
+  const [complaints, setComplaints] = useState<
+    Array<{
+      id: string;
+      customer_name: string;
+      channel: string;
+      subject: string;
+      description: string;
+      sentiment_label: string;
+      ai_score: number;
+      ai_reviewer: string;
+      created_at: string;
+    }>
+  >([]);
+  const [reviewDeliveries, setReviewDeliveries] = useState<
+    Array<{ id: string; customer_name?: string; channel?: string; status?: string; created_at?: string }>
+  >([]);
+  const [cmpCustomerName, setCmpCustomerName] = useState('');
+  const [cmpSubject, setCmpSubject] = useState('');
+  const [cmpDesc, setCmpDesc] = useState('');
+  const [cmpChannel, setCmpChannel] = useState('Voice AI');
+  const [submittingComplaint, setSubmittingComplaint] = useState(false);
 
   // Coupon Quote & Redeem state
   const [couponServiceId, setCouponServiceId] = useState(SERVICE_OPTIONS[0].id);
@@ -184,11 +210,18 @@ export function CustomerCareView({
 
   async function loadReports(tokenOverride?: string) {
     setLoadingReports(true);
-    const result = await fetchOwnerCallReports(
-      workspace.id,
-      workspace.name,
-      tokenOverride ?? bearerToken
-    );
+    let resolvedToken = tokenOverride || bearerToken || '';
+    if (!resolvedToken && typeof window !== 'undefined') {
+      try {
+        resolvedToken = window.localStorage.getItem('paroi_auth_token') || '';
+      } catch {
+        resolvedToken = '';
+      }
+    }
+    if (!resolvedToken) {
+      resolvedToken = (await getToken().catch(() => null)) || '';
+    }
+    const result = await fetchOwnerCallReports(workspace.id, workspace.name, resolvedToken);
     setReports(result.data);
     setDataSourceMode(result.mode);
     setDataSourceNote(result.note);
@@ -196,13 +229,53 @@ export function CustomerCareView({
   }
 
   useEffect(() => {
-    const initialCases = getDemoRecoveryCases(workspace.id, workspace.name);
-    setCases(initialCases);
-    setSelectedCaseId(initialCases[0]?.case_id ?? '');
+    let active = true;
+    setCases([]);
+    setSelectedCaseId('');
     setQuoteResult(null);
     setRedeemResult(null);
     setRedeemedKeys({});
     void loadReports();
+
+    const headers = getWorkspaceAuthHeaders(workspace.id);
+    fetch(`/api/recovery/cases?tenant_id=${encodeURIComponent(workspace.id)}`, {
+      headers,
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!active) return;
+        if (d && Array.isArray(d.cases)) {
+          const liveCases = d.cases as RecoveryCase[];
+          setCases(liveCases);
+          setSelectedCaseId(liveCases[0]?.case_id ?? '');
+        }
+      })
+      .catch(() => {
+        if (!active) return;
+        const fallbackCases = getDemoRecoveryCases(workspace.id, workspace.name);
+        setCases(fallbackCases);
+        setSelectedCaseId(fallbackCases[0]?.case_id ?? '');
+      });
+
+    fetch(`/api/workspace/customer-care/complaints?tenant_id=${encodeURIComponent(workspace.id)}`, {
+      headers,
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (active && d && Array.isArray(d.complaints)) setComplaints(d.complaints);
+      })
+      .catch(() => {});
+
+    fetch(`/api/reviews/deliveries?tenant_id=${encodeURIComponent(workspace.id)}`, { headers })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (active && d && Array.isArray(d.deliveries)) setReviewDeliveries(d.deliveries);
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [workspace.id, workspace.name]);
 
@@ -293,6 +366,11 @@ export function CustomerCareView({
     setCases((prev) =>
       prev.map((c) => (c.call_id === callId ? { ...c, classification: nextClass } : c))
     );
+    void fetch(`/api/recovery/reports/${encodeURIComponent(callId)}/classification`, {
+      method: 'POST',
+      headers: getWorkspaceAuthHeaders(workspace.id, true),
+      body: JSON.stringify({ tenant_id: workspace.id, classification: nextClass }),
+    }).catch(() => {});
     onShowToast(`Updated classification for ${callId} to ${CLASSIFICATION_LABELS[nextClass]}`);
   }
 
@@ -309,14 +387,65 @@ export function CustomerCareView({
         };
       })
     );
+    let matchedCaseId = '';
     setCases((prev) =>
-      prev.map((c) => (c.call_id === callId ? { ...c, takeover_active: nextActive } : c))
+      prev.map((c) => {
+        if (c.call_id === callId) {
+          matchedCaseId = c.case_id;
+          return { ...c, takeover_active: nextActive };
+        }
+        return c;
+      })
     );
+    if (matchedCaseId) {
+      void fetch(`/api/recovery/cases/${encodeURIComponent(matchedCaseId)}/takeover`, {
+        method: 'POST',
+        headers: getWorkspaceAuthHeaders(workspace.id, true),
+        body: JSON.stringify({ tenant_id: workspace.id, active: nextActive }),
+      }).catch(() => {});
+    }
     onShowToast(
       nextActive
         ? `Staff takeover enabled for ${callId}`
         : `Staff takeover released for ${callId}`
     );
+  }
+
+  async function handleFileComplaint() {
+    if (!cmpCustomerName.trim() || !cmpSubject.trim() || !cmpDesc.trim()) {
+      onShowToast('Please fill in customer name, subject, and complaint details.');
+      return;
+    }
+    setSubmittingComplaint(true);
+    try {
+      const res = await fetch(
+        `/api/workspace/customer-care/complaints?tenant_id=${encodeURIComponent(workspace.id)}`,
+        {
+          method: 'POST',
+          headers: getWorkspaceAuthHeaders(workspace.id, true),
+          body: JSON.stringify({
+            tenant_id: workspace.id,
+            customer_name: cmpCustomerName.trim(),
+            channel: cmpChannel,
+            subject: cmpSubject.trim(),
+            description: cmpDesc.trim(),
+            ai_reviewer: 'Claude + Gemini + Codex QA',
+          }),
+        }
+      );
+      if (res.ok) {
+        const json = await res.json();
+        if (json.complaint) {
+          setComplaints((prev) => [json.complaint, ...prev]);
+        }
+        setCmpCustomerName('');
+        setCmpSubject('');
+        setCmpDesc('');
+        onShowToast('Complaint logged & scored by AI Customer Care.');
+      }
+    } finally {
+      setSubmittingComplaint(false);
+    }
   }
 
   function handleOpenCaseForCall(report: OwnerCallReport) {
@@ -671,6 +800,7 @@ export function CustomerCareView({
           [
             { id: 'reports', label: 'Call Reports & Triage', count: reports.length },
             { id: 'inbox', label: 'Recovery Case Inbox', count: cases.length },
+            { id: 'reviews', label: 'Reviews & Satisfaction', count: workspace.feedback.length },
             { id: 'coupons', label: 'Coupon Quote & Redeem', count: null },
           ] as const
         ).map((tab) => {
@@ -1151,6 +1281,164 @@ export function CustomerCareView({
             )}
           </div>
         </div>
+      )}
+
+      {/* TAB 4: REVIEWS AGGREGATION & SATISFIED VS. COMPLAINING SCORES */}
+      {activeTab === 'reviews' && (
+        <BoardTrayCard
+          title="Customer Reviews & Satisfied vs. Complaining Scores"
+          description="Post-service review aggregation with AI satisfaction scoring (Claude / Gemini / Codex)"
+          icon={Sparkles}
+          iconTone="info"
+          bodyVariant="tray"
+        >
+          {(() => {
+            const totalReviews = workspace.feedback.length;
+            const satisfiedCount = workspace.feedback.filter(
+              (f) => f.sentiment === 'Positive' || f.rating >= 4
+            ).length;
+            const complainingCount = workspace.feedback.filter(
+              (f) => f.sentiment === 'Negative' || f.rating <= 2
+            ).length;
+            const neutralReviews = Math.max(0, totalReviews - satisfiedCount - complainingCount);
+            const satisfiedPct = totalReviews > 0 ? Math.round((satisfiedCount / totalReviews) * 100) : 0;
+            const complainingPct = totalReviews > 0 ? Math.round((complainingCount / totalReviews) * 100) : 0;
+
+            return (
+              <div className="flex flex-col gap-4">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  <BoardInnerCard className="p-3.5 text-xs">
+                    <div className="text-muted-foreground">Satisfied Customers</div>
+                    <div className="mt-1 font-mono text-xl font-bold text-emerald-600">
+                      {satisfiedCount} ({satisfiedPct}%)
+                    </div>
+                  </BoardInnerCard>
+                  <BoardInnerCard className="p-3.5 text-xs">
+                    <div className="text-muted-foreground">Complaining Customers</div>
+                    <div className="mt-1 font-mono text-xl font-bold text-rose-600">
+                      {complainingCount} ({complainingPct}%)
+                    </div>
+                  </BoardInnerCard>
+                  <BoardInnerCard className="p-3.5 text-xs">
+                    <div className="text-muted-foreground">Neutral / Follow-Up</div>
+                    <div className="mt-1 font-mono text-xl font-bold text-foreground">
+                      {neutralReviews}
+                    </div>
+                  </BoardInnerCard>
+                </div>
+
+                <div className="rounded-lg border border-border bg-muted/20 p-3.5 text-xs">
+                  <div className="mb-2 font-semibold text-foreground">
+                    File Service / AI Voice Agent Complaint
+                  </div>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                    <input
+                      type="text"
+                      value={cmpCustomerName}
+                      onChange={(e) => setCmpCustomerName(e.target.value)}
+                      placeholder="Customer Name"
+                      className="rounded-md border border-border bg-background px-2.5 py-1.5 text-xs"
+                    />
+                    <input
+                      type="text"
+                      value={cmpSubject}
+                      onChange={(e) => setCmpSubject(e.target.value)}
+                      placeholder="Complaint Subject"
+                      className="rounded-md border border-border bg-background px-2.5 py-1.5 text-xs"
+                    />
+                    <select
+                      value={cmpChannel}
+                      onChange={(e) => setCmpChannel(e.target.value)}
+                      className="rounded-md border border-border bg-background px-2.5 py-1.5 text-xs"
+                    >
+                      <option value="Voice AI">Voice AI</option>
+                      <option value="WhatsApp">WhatsApp</option>
+                      <option value="In-Person Service">In-Person Service</option>
+                    </select>
+                  </div>
+                  <div className="mt-2 flex gap-2">
+                    <input
+                      type="text"
+                      value={cmpDesc}
+                      onChange={(e) => setCmpDesc(e.target.value)}
+                      placeholder="Describe issue for Claude / Gemini / Codex AI scoring..."
+                      className="flex-1 rounded-md border border-border bg-background px-2.5 py-1.5 text-xs"
+                    />
+                    <button
+                      type="button"
+                      disabled={submittingComplaint}
+                      onClick={() => void handleFileComplaint()}
+                      className="rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground"
+                    >
+                      {submittingComplaint ? 'Scoring...' : 'Submit Complaint'}
+                    </button>
+                  </div>
+                  {complaints.length > 0 && (
+                    <div className="mt-3 space-y-1.5">
+                      {complaints.map((c) => (
+                        <div
+                          key={c.id}
+                          className="flex items-center justify-between rounded border border-border bg-background px-2.5 py-1.5"
+                        >
+                          <div>
+                            <span className="font-semibold">{c.customer_name}</span> · {c.subject}{' '}
+                            <span className="text-muted-foreground">({c.channel})</span>
+                          </div>
+                          <Badge
+                            variant={c.sentiment_label === 'satisfied' ? 'success' : 'destructive'}
+                            className="font-mono text-[10px]"
+                          >
+                            {c.sentiment_label} · {c.ai_score}/100
+                          </Badge>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {reviewDeliveries.length > 0 && (
+                    <div className="mt-2 text-[11px] text-muted-foreground">
+                      Post-service review invitations dispatched: {reviewDeliveries.length}
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex flex-col gap-2">
+                  {workspace.feedback.length === 0 ? (
+                    <BoardInnerCard className="p-4 text-xs text-muted-foreground">
+                      No post-service reviews captured yet. Reviews triggered after completed visits appear here automatically.
+                    </BoardInnerCard>
+                  ) : (
+                    workspace.feedback.map((rev) => {
+                      const isComplaining = rev.sentiment === 'Negative' || rev.rating <= 2;
+                      return (
+                        <BoardInnerCard
+                          key={rev.id}
+                          className="flex flex-wrap items-center justify-between gap-3 p-3.5 text-xs"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-semibold text-foreground">{rev.customerName}</span>
+                              <Badge
+                                variant={isComplaining ? 'destructive' : 'success'}
+                                className="font-mono text-[10px]"
+                              >
+                                {isComplaining ? 'Complaining' : 'Satisfied'} · {rev.qualityScore}/100
+                              </Badge>
+                              <span className="font-mono text-[11px] text-muted-foreground">
+                                {rev.rating.toFixed(1)} ★ · {rev.channel}
+                              </span>
+                            </div>
+                            <p className="mt-1 text-muted-foreground">&ldquo;{rev.comment}&rdquo;</p>
+                          </div>
+                          <span className="font-mono text-[10px] text-muted-foreground">{rev.date}</span>
+                        </BoardInnerCard>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+            );
+          })()}
+        </BoardTrayCard>
       )}
 
       {/* TAB 3: COUPON QUOTE & ATOMIC REDEEM */}

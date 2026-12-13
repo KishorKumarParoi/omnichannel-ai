@@ -13,6 +13,7 @@ import {
   Type,
 } from 'lucide-react';
 import { ToastType } from '../../types/omnibook';
+import { getWorkspaceAuthHeaders } from '../../data/apiClient';
 import { WorkspaceTenant } from '../../types/workspace';
 import {
   BoardInnerCard,
@@ -76,31 +77,14 @@ export function CollaborationView({ workspace, onShowToast }: CollaborationViewP
   const [tool, setTool] = useState<DrawTool>('pen');
   const [color, setColor] = useState<string>('#2563EB');
   const [strokeWidth, setStrokeWidth] = useState<number>(2);
-  const [elements, setElements] = useState<DrawElement[]>(STARTER_ELEMENTS);
+  const [elements, setElements] = useState<DrawElement[]>([]);
   const [draftElement, setDraftElement] = useState<DrawElement | null>(null);
   const [textDraft, setTextDraft] = useState('Booking Flow');
   const [isDrawing, setIsDrawing] = useState(false);
 
-  // Meeting Notes state
-  const [notes, setNotes] = useState<MeetingNote[]>([
-    {
-      id: 'note-1',
-      title: 'Weekly Growth & Receptionist Sync',
-      attendees: workspace.team.map((m) => m.name).slice(0, 3).join(', ') || 'Owner, Ops Lead',
-      date: 'Dec 06, 2026',
-      content:
-        '• Keep WhatsApp confirmation failover enabled for missed inbound calls.\n• Launch 24-post holiday campaign across Instagram, Facebook, LinkedIn, and X.\n• Review Hot lead follow-up SLA (< 5 min human takeover).',
-    },
-    {
-      id: 'note-2',
-      title: 'Q4 Pricing & Vapi Credit Allocation',
-      attendees: 'Founder, Finance',
-      date: 'Dec 03, 2026',
-      content:
-        '• Confirmed 80% net Vapi credit allocation after 20% platform commission.\n• Enabled Advanced plan entitlements for Jira Kanban and Photoshop/Video Helper.',
-    },
-  ]);
-  const [selectedNoteId, setSelectedNoteId] = useState<string>('note-1');
+  // Meeting Notes state (loaded strictly from tenant DB)
+  const [notes, setNotes] = useState<MeetingNote[]>([]);
+  const [selectedNoteId, setSelectedNoteId] = useState<string>('');
   const [noteTitle, setNoteTitle] = useState('');
   const [noteAttendees, setNoteAttendees] = useState('');
   const [noteContent, setNoteContent] = useState('');
@@ -111,21 +95,31 @@ export function CollaborationView({ workspace, onShowToast }: CollaborationViewP
 
   useEffect(() => {
     let active = true;
-    fetch(`/api/workspace/collaboration/notes?tenant_id=${encodeURIComponent(workspace.id)}`)
+    const headers = getWorkspaceAuthHeaders(workspace.id);
+    fetch(`/api/workspace/collaboration/notes?tenant_id=${encodeURIComponent(workspace.id)}`, { headers })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
-        if (!active || !data || !Array.isArray(data.notes) || data.notes.length === 0) return;
-        setNotes(
-          data.notes.map((n: Record<string, unknown>, idx: number) => ({
-            id: String(n.id ?? `remote-note-${idx}`),
-            title: String(n.title ?? 'Meeting Note'),
-            attendees: String(n.attendees ?? 'Workspace Team'),
-            date: String(n.date ?? n.updated_at ?? 'Synced'),
-            content: String(n.content ?? ''),
-          }))
-        );
+        if (!active || !data || !Array.isArray(data.notes)) return;
+        const mapped: MeetingNote[] = data.notes.map((n: Record<string, unknown>, idx: number) => ({
+          id: String(n.id ?? `remote-note-${idx}`),
+          title: String(n.title ?? 'Meeting Note'),
+          attendees: String(n.attendees ?? 'Workspace Team'),
+          date: String(n.date ?? n.updated_at ?? 'Synced'),
+          content: String(n.content ?? ''),
+        }));
+        setNotes(mapped);
+        setSelectedNoteId(mapped[0]?.id ?? '');
       })
       .catch(() => {});
+
+    fetch(`/api/workspace/collaboration/whiteboard?tenant_id=${encodeURIComponent(workspace.id)}`, { headers })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!active || !data?.scene || !Array.isArray(data.scene.elements)) return;
+        setElements(data.scene.elements as DrawElement[]);
+      })
+      .catch(() => {});
+
     return () => {
       active = false;
     };
@@ -289,12 +283,14 @@ export function CollaborationView({ workspace, onShowToast }: CollaborationViewP
 
   async function handleSaveWhiteboard() {
     try {
-      await fetch('/api/workspace/collaboration/whiteboard', {
+      await fetch(`/api/workspace/collaboration/whiteboard?tenant_id=${encodeURIComponent(workspace.id)}`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getWorkspaceAuthHeaders(workspace.id, true),
         body: JSON.stringify({
           tenant_id: workspace.id,
-          scene: { type: 'excalidraw', version: 2, elements },
+          scene_key: 'workspace-default',
+          title: `${workspace.name} Whiteboard`,
+          elements: elements as unknown as Record<string, unknown>[],
         }),
       });
     } catch {
@@ -342,14 +338,23 @@ export function CollaborationView({ workspace, onShowToast }: CollaborationViewP
     setNoteContent('');
 
     try {
-      await fetch('/api/workspace/collaboration/notes', {
+      const res = await fetch(`/api/workspace/collaboration/notes?tenant_id=${encodeURIComponent(workspace.id)}`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getWorkspaceAuthHeaders(workspace.id, true),
         body: JSON.stringify({
           tenant_id: workspace.id,
           ...newNote,
         }),
       });
+      if (res.ok) {
+        const json = await res.json();
+        if (json.note?.id) {
+          setNotes((prev) =>
+            prev.map((n) => (n.id === newNote.id ? { ...n, id: String(json.note.id) } : n))
+          );
+          setSelectedNoteId(String(json.note.id));
+        }
+      }
     } catch {
       // Offline fallback
     }
@@ -416,6 +421,18 @@ export function CollaborationView({ workspace, onShowToast }: CollaborationViewP
               <Button type="button" variant="outline" size="xs" onClick={handleExportSceneJson}>
                 <Download data-icon="inline-start" aria-hidden="true" />
                 Export JSON
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="xs"
+                onClick={() => {
+                  const shareUrl = `${window.location.origin}/workspace?section=collaboration&tenant=${encodeURIComponent(workspace.id)}`;
+                  navigator.clipboard?.writeText(shareUrl).catch(() => {});
+                  notify('Copied meeting whiteboard share link to clipboard.', 'success');
+                }}
+              >
+                Share to Meeting
               </Button>
               <BoardPillAction
                 variant="primary"
@@ -601,10 +618,31 @@ export function CollaborationView({ workspace, onShowToast }: CollaborationViewP
                         type="button"
                         variant="ghost"
                         size="xs"
+                        aria-label={`Share ${note.title}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          const link = `${window.location.origin}/workspace?section=collaboration&tenant=${encodeURIComponent(workspace.id)}&note=${encodeURIComponent(note.id)}`;
+                          void navigator.clipboard?.writeText(link).catch(() => {});
+                          notify(`Meeting share link copied for "${note.title}".`, 'success');
+                        }}
+                      >
+                        <ArrowUpRight className="size-3.5 text-brand" />
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="xs"
                         aria-label={`Delete ${note.title}`}
                         onClick={(e) => {
                           e.stopPropagation();
                           setNotes((prev) => prev.filter((n) => n.id !== note.id));
+                          void fetch(
+                            `/api/workspace/meeting-notes/${encodeURIComponent(note.id)}?tenant_id=${encodeURIComponent(workspace.id)}`,
+                            {
+                              method: 'DELETE',
+                              headers: getWorkspaceAuthHeaders(workspace.id),
+                            }
+                          ).catch(() => {});
                           notify(`Deleted "${note.title}".`, 'info');
                         }}
                       >

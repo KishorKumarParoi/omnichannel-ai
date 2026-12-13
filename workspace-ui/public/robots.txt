@@ -1,0 +1,7 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /workspace/
+Disallow: /*/workspace/
+
+Sitemap: https://omnivoice.chat/sitemap.xml

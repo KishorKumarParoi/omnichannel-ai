@@ -180,3 +180,64 @@ def test_billing_separation_rbac_revocation_and_master_checklist(isolated_platfo
 
     reg = client.get("/api/platform/master-checklist", headers=h_a).json()["register"]
     assert reg["tasks_1_to_100_engineering"]["status"] == "implemented_and_tested_offline"
+
+
+def test_premium_plan_checkout_session_payment_setup_and_takeover_alias(isolated_platform_env, monkeypatch):
+    import httpx
+
+    h_a = isolated_platform_env["alpha"]
+    monkeypatch.delenv("STRIPE_SECRET_KEY", raising=False)
+
+    # 1. Switch to premium tier & persist sandbox checkout session
+    prem = client.post("/api/platform/billing/entitlement", headers=h_a, json={"plan_tier": "premium", "prepaid_topup_cents": 1500})
+    assert prem.status_code == 200
+    assert prem.json()["entitlement"]["plan_tier"] == "premium"
+
+    sbx_chk = client.post(
+        "/api/platform/billing/checkout-session",
+        headers=h_a,
+        json={"checkout_type": "subscription", "plan_tier": "advanced", "apply_immediately": True},
+    )
+    assert sbx_chk.status_code == 200
+    sess = sbx_chk.json()["session"]
+    assert sess["mode"] == "sandbox"
+    assert sess["status"] == "completed"
+    assert sess["applied"]["plan_tier"] == "advanced"
+
+    # 2. Real Stripe Checkout path (mocked httpx.post)
+    monkeypatch.setenv("STRIPE_SECRET_KEY", "sk_test_mock_key")
+
+    class _MockStripeResp:
+        status_code = 200
+
+        def json(self):
+            return {"id": "cs_live_mock_123", "url": "https://checkout.stripe.com/c/pay/cs_live_mock_123", "status": "open"}
+
+    monkeypatch.setattr(httpx, "post", lambda *args, **kwargs: _MockStripeResp())
+    live_chk = client.post(
+        "/api/platform/billing/checkout-session",
+        headers=h_a,
+        json={"checkout_type": "topup", "amount_cents": 5000},
+    )
+    assert live_chk.status_code == 200
+    assert live_chk.json()["session"]["mode"] == "stripe_live"
+    assert live_chk.json()["session"]["stripe_session_id"] == "cs_live_mock_123"
+
+    # 3. Payment setup persistence & /api/platform/takeover alias
+    setup_res = client.post(
+        "/api/platform/billing/payment-setup",
+        headers=h_a,
+        json={"paymentProvider": "stripe", "paymentLinkUrl": "https://pay.omnivoice.chat/t/alpha", "clickhouseEnabled": True},
+    )
+    assert setup_res.status_code == 200
+    assert setup_res.json()["paymentProvider"] == "stripe"
+
+    tk_alias = client.post(
+        "/api/platform/takeover",
+        headers=h_a,
+        json={"thread_id": "wa_alias_99", "action": "pause", "reason": "VIP owner takeover"},
+    )
+    assert tk_alias.status_code == 200
+    assert tk_alias.json()["takeover"]["ai_paused"] is True
+    assert client.get("/api/platform/conversations/wa_alias_99/ai-allowed", headers=h_a).json()["policy"]["allowed"] is False
+

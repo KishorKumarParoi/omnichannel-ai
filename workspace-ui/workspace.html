@@ -18,19 +18,160 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link rel="preconnect" href="https://clerk.omnivoice.chat" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <script>
-      window.__clerk_publishable_key = "pk_live_Y2xlcmsub21uaXZvaWNlLmNoYXQk";
-    </script>
-    <script
-      async
-      crossorigin="anonymous"
-      data-clerk-publishable-key="pk_live_Y2xlcmsub21uaXZvaWNlLmNoYXQk"
-      src="https://clerk.omnivoice.chat/npm/@clerk/clerk-js@5/dist/clerk.browser.js"
-    ></script>
+    <link rel="dns-prefetch" href="https://api.vapi.ai" />
+    <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500;600;700&display=swap" />
+    <link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
+    <noscript><link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" /></noscript>
   </head>
   <body class="bg-background text-foreground antialiased selection:bg-brand-orange/15 selection:text-foreground">
-    <div id="root"></div>
+    <div id="root">
+      <style>
+        .ov-premount {
+          min-height: 100dvh;
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          justify-content: center;
+          gap: 16px;
+          padding: 24px 16px;
+          font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+          background: #ffffff;
+          color: #1a1d21;
+          text-align: center;
+        }
+        .ov-premount-orb {
+          position: relative;
+          width: 88px;
+          height: 88px;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+        }
+        .ov-premount-ring {
+          position: absolute;
+          inset: 0;
+          border-radius: 9999px;
+          border: 2px solid rgba(6, 110, 180, 0.16);
+          border-top-color: #066eb4;
+          border-right-color: rgba(255, 122, 0, 0.72);
+        }
+        .ov-premount-bead {
+          position: absolute;
+          top: -4px;
+          left: 50%;
+          transform: translateX(-50%);
+          width: 10px;
+          height: 10px;
+          border-radius: 9999px;
+          background: #066eb4;
+          box-shadow: 0 0 8px rgba(6, 110, 180, 0.6);
+        }
+        .ov-premount-face {
+          position: relative;
+          width: 56px;
+          height: 56px;
+          border-radius: 9999px;
+          background: #ffffff;
+          border: 1px solid #e5e7eb;
+          box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05);
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          justify-content: center;
+          gap: 6px;
+        }
+        .ov-premount-eyes {
+          display: flex;
+          gap: 10px;
+        }
+        .ov-premount-eye {
+          width: 8px;
+          height: 8px;
+          border-radius: 9999px;
+          background: #1a1d21;
+        }
+        .ov-premount-wave {
+          display: flex;
+          align-items: center;
+          gap: 2px;
+          height: 10px;
+        }
+        .ov-premount-bar {
+          width: 2px;
+          height: 8px;
+          border-radius: 9999px;
+          background: #066eb4;
+        }
+        .ov-premount-bar-mid {
+          height: 10px;
+          background: #ff7a00;
+        }
+        .ov-premount-title {
+          font-size: 14px;
+          font-weight: 600;
+          margin: 0;
+        }
+        .ov-premount-sub {
+          font-size: 12px;
+          color: #666c75;
+          margin: 4px 0 0;
+        }
+        .ov-premount-dots {
+          display: flex;
+          gap: 6px;
+        }
+        .ov-premount-dot {
+          width: 6px;
+          height: 6px;
+          border-radius: 9999px;
+          background: #066eb4;
+          opacity: 0.5;
+        }
+        .ov-premount-dot-2 { opacity: 0.75; }
+        .ov-premount-dot-3 { background: #ff7a00; }
+        @media (prefers-color-scheme: dark) {
+          .ov-premount { background: #0b0d10; color: #f4f4f5; }
+          .ov-premount-face { background: #14171c; border-color: #27272a; }
+          .ov-premount-eye { background: #f4f4f5; }
+          .ov-premount-sub { color: #a1a1aa; }
+        }
+        @keyframes ovPreSpin { to { transform: rotate(360deg); } }
+        @keyframes ovPreFloat { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
+        @keyframes ovPreDot { 0%, 80%, 100% { transform: translateY(0); opacity: 0.45; } 40% { transform: translateY(-4px); opacity: 1; } }
+        @media (prefers-reduced-motion: no-preference) {
+          .ov-premount-ring { animation: ovPreSpin 2.6s linear infinite; }
+          .ov-premount-face { animation: ovPreFloat 2.4s ease-in-out infinite; }
+          .ov-premount-dot { animation: ovPreDot 1.2s ease-in-out infinite; }
+          .ov-premount-dot-2 { animation-delay: 150ms; }
+          .ov-premount-dot-3 { animation-delay: 300ms; }
+        }
+      </style>
+      <div class="ov-premount" role="status" aria-live="polite" aria-label="Warming up your workspace...">
+        <div class="ov-premount-orb">
+          <div class="ov-premount-ring"><span class="ov-premount-bead"></span></div>
+          <div class="ov-premount-face">
+            <div class="ov-premount-eyes">
+              <span class="ov-premount-eye"></span>
+              <span class="ov-premount-eye"></span>
+            </div>
+            <div class="ov-premount-wave">
+              <span class="ov-premount-bar"></span>
+              <span class="ov-premount-bar ov-premount-bar-mid"></span>
+              <span class="ov-premount-bar"></span>
+            </div>
+          </div>
+        </div>
+        <div>
+          <p class="ov-premount-title">Warming up your workspace...</p>
+          <p class="ov-premount-sub">Connecting your AI receptionist &amp; syncing session</p>
+        </div>
+        <div class="ov-premount-dots">
+          <span class="ov-premount-dot"></span>
+          <span class="ov-premount-dot ov-premount-dot-2"></span>
+          <span class="ov-premount-dot ov-premount-dot-3"></span>
+        </div>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

@@ -114,3 +114,107 @@ def test_universal_db_lifecycle(tmp_path, monkeypatch):
     all_appts = list_all_appointments(tenant_id="neon_test_tenant")
     assert len(all_appts) == 1
 
+
+def test_agent_brain_mcp_and_owner_phone_schema_parity(tmp_path, monkeypatch):
+    """Verify the 5 Agent Brain, Shared Memory, MCP, and Owner Phone tables have identical columns in SQLite and PostgreSQL."""
+    import re
+    from backend.database import _init_postgres_schema
+
+    test_db = str(tmp_path / "test_schema_parity.db")
+    monkeypatch.setenv("SALON_DB_PATH", test_db)
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.delenv("NEON_DATABASE_URL", raising=False)
+    monkeypatch.delenv("POSTGRES_URL", raising=False)
+
+    init_db()
+
+    expected_tables = {
+        "agent_brain_sources": [
+            "id",
+            "tenant_id",
+            "source_type",
+            "title",
+            "content_summary",
+            "metadata_json",
+            "created_at",
+        ],
+        "tenant_shared_memory": [
+            "id",
+            "tenant_id",
+            "scope",
+            "entity_key",
+            "content",
+            "updated_by_agent",
+            "updated_at",
+        ],
+        "tenant_ai_connections": [
+            "id",
+            "tenant_id",
+            "provider",
+            "account_email",
+            "status",
+            "mcp_token_id",
+            "memory_sync_enabled",
+            "created_at",
+        ],
+        "tenant_mcp_tokens": [
+            "id",
+            "tenant_id",
+            "label",
+            "token_prefix",
+            "token_hash",
+            "scopes_json",
+            "last_used_at",
+            "revoked_at",
+            "created_at",
+        ],
+        "tenant_owner_phones": [
+            "id",
+            "tenant_id",
+            "owner_phone_e164",
+            "owner_name",
+            "personal_agent_provider",
+            "active",
+            "created_at",
+        ],
+    }
+
+    with DBConnectionContext() as db:
+        for table_name, expected_cols in expected_tables.items():
+            db.execute(f"PRAGMA table_info({table_name})")
+            sqlite_cols = [row["name"] for row in db.fetchall()]
+            assert sqlite_cols == expected_cols, f"SQLite columns mismatch for {table_name}: {sqlite_cols}"
+            assert "tenant_id" in sqlite_cols
+
+    # Capture PostgreSQL DDL statements and verify identical column definitions
+    executed_queries = []
+
+    class _RecordingPgDb:
+        def execute(self, query: str, params: tuple = ()):
+            executed_queries.append(query)
+
+        def fetchone(self):
+            return {"count": 1}
+
+        def fetchall(self):
+            return []
+
+    _init_postgres_schema(_RecordingPgDb())
+
+    for table_name, expected_cols in expected_tables.items():
+        matching = [
+            q for q in executed_queries
+            if f"CREATE TABLE IF NOT EXISTS {table_name}" in q
+        ]
+        assert len(matching) == 1, f"Missing PostgreSQL CREATE TABLE for {table_name}"
+        ddl_body = matching[0].split("(", 1)[1].rsplit(")", 1)[0]
+        pg_cols = []
+        for raw_line in ddl_body.splitlines():
+            line = raw_line.strip().rstrip(",")
+            if not line or line.upper().startswith(("UNIQUE", "PRIMARY", "FOREIGN", "CONSTRAINT")):
+                continue
+            col_name = re.split(r"\s+", line)[0].strip('"')
+            pg_cols.append(col_name)
+        assert pg_cols == expected_cols, f"PostgreSQL columns mismatch for {table_name}: {pg_cols}"
+
+

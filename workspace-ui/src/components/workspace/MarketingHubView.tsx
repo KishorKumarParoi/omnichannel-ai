@@ -1,4 +1,4 @@
-import { FormEvent, useCallback, useMemo, useState } from 'react';
+import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   RiGroupLine,
   RiLineChartLine,
@@ -13,6 +13,7 @@ import {
   Clock,
   Copy,
   Film,
+  Image as ImageIcon,
   Layers,
   Mail,
   Megaphone,
@@ -21,9 +22,12 @@ import {
   Send,
   Share2,
   Sparkles,
+  Trash2,
   Wand2,
+  X,
 } from 'lucide-react';
 import { StatCards, type Stat } from '@/components/application/dashboard/stat-cards';
+import { getWorkspaceAuthHeaders, listColdEmailCampaignsApi } from '../../data/apiClient';
 import { ToastType } from '../../types/omnibook';
 import {
   EmailCampaign,
@@ -40,6 +44,7 @@ import {
   BoardTrayCard,
 } from './BoardSurface';
 import { SparkAreaTrendChart } from './Charts';
+import { PostStudioDesigner } from './PostStudioDesigner';
 import { WorkspaceDialog } from './WorkspaceDialog';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
@@ -88,7 +93,42 @@ const EMAIL_SEGMENT_OPTIONS = [
   { label: 'Local Corporate HR Partners', value: 'Local Corporate HR Partners' },
 ];
 
-type MarketingTab = 'social' | 'ai-studio' | 'email' | 'analytics';
+type MarketingTab = 'social' | 'studio' | 'ai-studio' | 'email' | 'analytics';
+
+type SocialChannelKey = 'facebook' | 'linkedin' | 'instagram' | 'x';
+
+interface ChannelConnectionState {
+  provider: SocialChannelKey;
+  displayName: string;
+  connected: boolean;
+  accountName: string;
+}
+
+interface PersistedPostMeta {
+  mediaUrl?: string;
+  mediaLabel?: string;
+  backendIds?: string[];
+  syncState?: 'synced' | 'local';
+}
+
+const DEFAULT_CHANNEL_CONNECTIONS: ChannelConnectionState[] = [
+  { provider: 'facebook', displayName: 'Facebook', connected: false, accountName: '' },
+  { provider: 'linkedin', displayName: 'LinkedIn', connected: false, accountName: '' },
+  { provider: 'instagram', displayName: 'Instagram', connected: false, accountName: '' },
+  { provider: 'x', displayName: 'X', connected: false, accountName: '' },
+];
+
+function toPlatformLabel(raw: string): SocialPost['platforms'][number] {
+  const k = raw.trim().toLowerCase();
+  if (k === 'facebook' || k === 'fb') return 'Facebook';
+  if (k === 'linkedin' || k === 'li') return 'LinkedIn';
+  if (k === 'x' || k === 'twitter') return 'X';
+  return 'Instagram';
+}
+
+function getLocalPostsStorageKey(workspaceId: string) {
+  return `omnivoice_scheduled_posts_${workspaceId}`;
+}
 
 type AiContentMode = 'seo' | 'reels' | 'article';
 
@@ -179,10 +219,147 @@ export function MarketingHubView({
     'Skip phone hold times—reply "BOOK" on WhatsApp or Instagram DM to lock in your consultation with instant calendar reminders.'
   );
   const [postCampaign, setPostCampaign] = useState('Q4 Retention');
-  const [postSchedule, setPostSchedule] = useState('Nov 29, 2026 · 10:00 AM');
+  const [postSchedule, setPostSchedule] = useState('2026-12-10 10:00 AM');
   const [selectedPlatforms, setSelectedPlatforms] = useState<
     SocialPost['platforms']
   >(['Instagram', 'Facebook']);
+  const [attachedMediaUrl, setAttachedMediaUrl] = useState<string>('');
+  const [attachedMediaLabel, setAttachedMediaLabel] = useState<string>('');
+  const [previewPlatform, setPreviewPlatform] = useState<SocialPost['platforms'][number]>('Instagram');
+  const [postSaving, setPostSaving] = useState(false);
+
+  // Connected Social Channels & Persisted Post Metadata
+  const [channelConnections, setChannelConnections] = useState<ChannelConnectionState[]>(
+    DEFAULT_CHANNEL_CONNECTIONS
+  );
+  const [postMetaById, setPostMetaById] = useState<Record<string, PersistedPostMeta>>({});
+  const [statusFilter, setStatusFilter] = useState<'All' | SocialPost['status']>('All');
+  const [platformFilter, setPlatformFilter] = useState<'All' | SocialPost['platforms'][number]>('All');
+
+  useEffect(() => {
+    let active = true;
+    async function hydrateConnectionsAndPosts() {
+      try {
+        const res = await fetch(`/api/oauth/connections?tenant_id=${encodeURIComponent(workspace.id)}`, {
+          headers: getWorkspaceAuthHeaders(workspace.id),
+        });
+        if (res.ok && active) {
+          const json = await res.json();
+          const list = Array.isArray(json?.connections) ? json.connections : [];
+          const mapped: ChannelConnectionState[] = (
+            ['facebook', 'linkedin', 'instagram', 'x'] as const
+          ).map((prov) => {
+            const found = list.find((c: { provider?: string }) => c.provider === prov);
+            return {
+              provider: prov,
+              displayName: found?.display_name || toPlatformLabel(prov),
+              connected: Boolean(found?.connected),
+              accountName: found?.account_name || '',
+            };
+          });
+          setChannelConnections(mapped);
+        }
+      } catch {
+        // Offline / local mode fallback
+      }
+
+      // Load local persisted posts for this workspace
+      try {
+        const raw = localStorage.getItem(getLocalPostsStorageKey(workspace.id));
+        if (raw && active) {
+          const parsed = JSON.parse(raw) as {
+            posts?: SocialPost[];
+            meta?: Record<string, PersistedPostMeta>;
+          };
+          if (parsed.meta) {
+            setPostMetaById((prev) => ({ ...parsed.meta, ...prev }));
+          }
+          if (Array.isArray(parsed.posts) && parsed.posts.length > 0) {
+            onUpdateWorkspace((prev) => {
+              const existingIds = new Set(prev.socialPosts.map((p) => p.id));
+              const merged = [
+                ...parsed.posts!.filter((p) => !existingIds.has(p.id)),
+                ...prev.socialPosts,
+              ];
+              return { ...prev, socialPosts: merged };
+            });
+          }
+        }
+      } catch {
+        // Ignore storage errors
+      }
+
+      // Sync from backend /api/workspace/posts when authenticated
+      try {
+        const res = await fetch(`/api/workspace/posts?tenant_id=${encodeURIComponent(workspace.id)}`, {
+          headers: getWorkspaceAuthHeaders(workspace.id),
+        });
+        if (res.ok && active) {
+          const json = await res.json();
+          const rows = Array.isArray(json?.posts) ? json.posts : [];
+          if (rows.length > 0) {
+            const backendPosts: SocialPost[] = rows.map(
+              (r: {
+                id: string;
+                platform: string;
+                content: string;
+                scheduled_for?: string;
+                campaign_name?: string;
+                status?: string;
+              }) => ({
+                id: r.id,
+                title: r.campaign_name ? `${r.campaign_name} (${toPlatformLabel(r.platform)})` : `Scheduled ${toPlatformLabel(r.platform)} Post`,
+                content: r.content,
+                platforms: [toPlatformLabel(r.platform)],
+                status:
+                  r.status === 'published'
+                    ? 'Published'
+                    : r.status === 'draft'
+                    ? 'Draft'
+                    : 'Scheduled',
+                scheduledFor: r.scheduled_for || 'Scheduled',
+                campaign: r.campaign_name || 'Workspace Queue',
+                estimatedReach: 4100,
+              })
+            );
+            const metaPatch: Record<string, PersistedPostMeta> = {};
+            rows.forEach((r: { id: string; media_url?: string }) => {
+              metaPatch[r.id] = {
+                mediaUrl: r.media_url || undefined,
+                backendIds: [r.id],
+                syncState: 'synced',
+              };
+            });
+            setPostMetaById((prev) => ({ ...prev, ...metaPatch }));
+            onUpdateWorkspace((prev) => {
+              const existingIds = new Set(prev.socialPosts.map((p) => p.id));
+              const newOnes = backendPosts.filter((p) => !existingIds.has(p.id));
+              return newOnes.length > 0
+                ? { ...prev, socialPosts: [...newOnes, ...prev.socialPosts] }
+                : prev;
+            });
+          }
+        }
+      } catch {
+        // Unauthenticated or offline mode uses local persistence
+      }
+    }
+    hydrateConnectionsAndPosts();
+    return () => {
+      active = false;
+    };
+  }, [workspace.id, onUpdateWorkspace]);
+
+  function persistLocalPosts(posts: SocialPost[], meta: Record<string, PersistedPostMeta>) {
+    try {
+      localStorage.setItem(
+        getLocalPostsStorageKey(workspace.id),
+        JSON.stringify({ posts: posts.slice(0, 80), meta })
+      );
+    } catch {
+      // ignore quota errors
+    }
+  }
 
   // Email Campaign Modal state
   const [campaignModalOpen, setCampaignModalOpen] = useState(false);
@@ -255,44 +432,183 @@ export function MarketingHubView({
     );
   }
 
-  function handleSavePost(status: 'Draft' | 'Scheduled') {
+  async function handleSavePost(status: 'Draft' | 'Scheduled' | 'Published') {
     if (!postTitle.trim() || !postContent.trim()) {
       onShowToast('Please enter a post title and caption.', 'warning');
       return;
     }
+    setPostSaving(true);
+
+    let localId = `sp-${Date.now()}`;
+    let syncState: 'synced' | 'local' = 'local';
+    let backendIds: string[] = [];
+
+    try {
+      const apiPosts = selectedPlatforms.map((plat) => ({
+        platform: plat.toLowerCase(),
+        content: postContent.trim(),
+        scheduled_for: status === 'Published' ? new Date().toISOString() : postSchedule,
+        media_url: attachedMediaUrl ? attachedMediaUrl.slice(0, 1000) : '',
+        hashtags: [],
+        campaign_name: postCampaign.trim() || postTitle.trim(),
+      }));
+      const res = await fetch(`/api/workspace/posts/bulk-schedule?tenant_id=${encodeURIComponent(workspace.id)}`, {
+        method: 'POST',
+        headers: getWorkspaceAuthHeaders(workspace.id, true),
+        body: JSON.stringify({ tenant_id: workspace.id, posts: apiPosts }),
+      });
+      if (res.ok) {
+        const json = await res.json();
+        const created = Array.isArray(json?.posts) ? json.posts : [];
+        if (created.length > 0) {
+          backendIds = created.map((c: { id: string }) => c.id);
+          localId = backendIds[0];
+          syncState = 'synced';
+          if (status !== 'Scheduled') {
+            await Promise.all(
+              backendIds.map((pid) =>
+                fetch(`/api/workspace/posts/${encodeURIComponent(pid)}?tenant_id=${encodeURIComponent(workspace.id)}`, {
+                  method: 'PATCH',
+                  headers: getWorkspaceAuthHeaders(workspace.id, true),
+                  body: JSON.stringify({ status: status.toLowerCase() }),
+                }).catch(() => null)
+              )
+            );
+          }
+        }
+      }
+    } catch {
+      // Offline / local persistence fallback
+    }
 
     const newPost: SocialPost = {
-      id: `sp-${Date.now()}`,
+      id: localId,
       title: postTitle.trim(),
       content: postContent.trim(),
       platforms: selectedPlatforms,
       status,
-      scheduledFor: postSchedule,
+      scheduledFor: status === 'Published' ? 'Published now' : postSchedule,
       campaign: postCampaign,
       estimatedReach: 3200 + selectedPlatforms.length * 950,
     };
 
-    onUpdateWorkspace((prev) => ({
-      ...prev,
-      socialPosts: [newPost, ...prev.socialPosts],
-      marketingTimeline: [
-        {
-          id: `mt-${Date.now()}`,
-          date: 'Just now',
-          channel: 'Social Media',
-          event: `${status} "${newPost.title}" across ${newPost.platforms.join(', ')}`,
-        },
-        ...prev.marketingTimeline,
-      ],
-    }));
+    const nextMeta: Record<string, PersistedPostMeta> = {
+      ...postMetaById,
+      [localId]: {
+        mediaUrl: attachedMediaUrl || undefined,
+        mediaLabel: attachedMediaLabel || undefined,
+        backendIds,
+        syncState,
+      },
+    };
+    setPostMetaById(nextMeta);
+
+    onUpdateWorkspace((prev) => {
+      const nextPosts = [newPost, ...prev.socialPosts];
+      persistLocalPosts(nextPosts, nextMeta);
+      return {
+        ...prev,
+        socialPosts: nextPosts,
+        marketingTimeline: [
+          {
+            id: `mt-${Date.now()}`,
+            date: 'Just now',
+            channel: 'Social Media',
+            event: `${status} "${newPost.title}" across ${newPost.platforms.join(', ')}`,
+          },
+          ...prev.marketingTimeline,
+        ],
+      };
+    });
 
     setPostTitle('');
+    setAttachedMediaUrl('');
+    setAttachedMediaLabel('');
+    setPostSaving(false);
     onShowToast(
-      status === 'Scheduled'
-        ? `Post scheduled for ${postSchedule} (mock preview).`
+      status === 'Published'
+        ? `Published "${newPost.title}" across ${selectedPlatforms.join(', ')}.`
+        : status === 'Scheduled'
+        ? `Post scheduled for ${postSchedule} (${syncState === 'synced' ? 'workspace synced' : 'saved locally'}).`
         : 'Post saved to drafts.',
       'success'
     );
+  }
+
+  async function handleUpdatePostStatus(postId: string, nextStatus: SocialPost['status']) {
+    const meta = postMetaById[postId];
+    const targetIds = meta?.backendIds?.length ? meta.backendIds : [postId];
+    try {
+      await Promise.all(
+        targetIds.map((pid) =>
+          fetch(`/api/workspace/posts/${encodeURIComponent(pid)}?tenant_id=${encodeURIComponent(workspace.id)}`, {
+            method: 'PATCH',
+            headers: getWorkspaceAuthHeaders(workspace.id, true),
+            body: JSON.stringify({ status: nextStatus.toLowerCase() }),
+          }).catch(() => null)
+        )
+      );
+    } catch {
+      // Local state update still applies
+    }
+
+    onUpdateWorkspace((prev) => {
+      const nextPosts = prev.socialPosts.map((p) =>
+        p.id === postId
+          ? {
+              ...p,
+              status: nextStatus,
+              scheduledFor: nextStatus === 'Published' ? 'Published now' : p.scheduledFor,
+            }
+          : p
+      );
+      persistLocalPosts(nextPosts, postMetaById);
+      return {
+        ...prev,
+        socialPosts: nextPosts,
+        marketingTimeline: [
+          {
+            id: `mt-st-${Date.now()}`,
+            date: 'Just now',
+            channel: 'Post Scheduler',
+            event: `Marked post as ${nextStatus}`,
+          },
+          ...prev.marketingTimeline,
+        ],
+      };
+    });
+    onShowToast(`Post status updated to ${nextStatus}.`, 'success');
+  }
+
+  async function handleDeletePost(postId: string) {
+    const meta = postMetaById[postId];
+    const targetIds = meta?.backendIds?.length ? meta.backendIds : [postId];
+    try {
+      await Promise.all(
+        targetIds.map((pid) =>
+          fetch(`/api/workspace/posts/${encodeURIComponent(pid)}?tenant_id=${encodeURIComponent(workspace.id)}`, {
+            method: 'DELETE',
+            headers: getWorkspaceAuthHeaders(workspace.id),
+          }).catch(() => null)
+        )
+      );
+    } catch {
+      // Local delete still applies
+    }
+
+    const nextMeta = { ...postMetaById };
+    delete nextMeta[postId];
+    setPostMetaById(nextMeta);
+
+    onUpdateWorkspace((prev) => {
+      const nextPosts = prev.socialPosts.filter((p) => p.id !== postId);
+      persistLocalPosts(nextPosts, nextMeta);
+      return {
+        ...prev,
+        socialPosts: nextPosts,
+      };
+    });
+    onShowToast('Removed post from schedule.', 'info');
   }
 
   async function handleBulkSchedulePosts() {
@@ -334,39 +650,51 @@ export function MarketingHubView({
       };
     });
 
+    let syncState: 'synced' | 'local' = 'local';
     try {
-      await fetch('/api/workspace/marketing/bulk-schedule', {
+      const res = await fetch(`/api/workspace/posts/bulk-schedule?tenant_id=${encodeURIComponent(workspace.id)}`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getWorkspaceAuthHeaders(workspace.id, true),
         body: JSON.stringify({
           tenant_id: workspace.id,
-          campaign: bulkCampaign,
-          platforms: platformsList,
           posts: generatedPosts.map((p) => ({
-            title: p.title,
+            platform: (p.platforms[0] || 'instagram').toLowerCase(),
             content: p.content,
-            platforms: p.platforms,
             scheduled_for: p.scheduledFor,
+            media_url: '',
+            hashtags: [],
+            campaign_name: p.campaign,
           })),
         }),
       });
+      if (res.ok) syncState = 'synced';
     } catch {
       // Offline / demo fallback is handled locally below
     }
 
-    onUpdateWorkspace((prev) => ({
-      ...prev,
-      socialPosts: [...generatedPosts, ...prev.socialPosts],
-      marketingTimeline: [
-        {
-          id: `mt-bulk-${Date.now()}`,
-          date: 'Just now',
-          channel: 'Bulk Scheduler',
-          event: `Queued ${count} posts across ${platformsList.join(', ')} (${bulkCampaign})`,
-        },
-        ...prev.marketingTimeline,
-      ],
-    }));
+    const metaPatch: Record<string, PersistedPostMeta> = { ...postMetaById };
+    generatedPosts.forEach((p) => {
+      metaPatch[p.id] = { syncState };
+    });
+    setPostMetaById(metaPatch);
+
+    onUpdateWorkspace((prev) => {
+      const nextPosts = [...generatedPosts, ...prev.socialPosts];
+      persistLocalPosts(nextPosts, metaPatch);
+      return {
+        ...prev,
+        socialPosts: nextPosts,
+        marketingTimeline: [
+          {
+            id: `mt-bulk-${Date.now()}`,
+            date: 'Just now',
+            channel: 'Bulk Scheduler',
+            event: `Queued ${count} posts across ${platformsList.join(', ')} (${bulkCampaign})`,
+          },
+          ...prev.marketingTimeline,
+        ],
+      };
+    });
     setBulkBusy(false);
     onShowToast(`Bulk scheduled ${count} posts across ${platformsList.join(', ')}.`, 'success');
   }
@@ -378,19 +706,25 @@ export function MarketingHubView({
     }
     setAiLoading(true);
     try {
-      const res = await fetch('/api/workspace/marketing/generate', {
+      const genKind = aiMode === 'seo' ? 'seo_article' : aiMode === 'reels' ? 'social_post' : 'ad_copy';
+      const genKeywords = aiKeyword
+        .split(',')
+        .map((k) => k.trim())
+        .filter(Boolean);
+      const res = await fetch(`/api/workspace/marketing/generate?tenant_id=${encodeURIComponent(workspace.id)}`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getWorkspaceAuthHeaders(workspace.id, true),
         body: JSON.stringify({
           tenant_id: workspace.id,
-          mode: aiMode,
+          kind: genKind,
           topic: aiTopic,
-          keyword: aiKeyword,
+          keywords: genKeywords,
           tone: aiTone,
         }),
       });
       if (res.ok) {
-        const data = await res.json();
+        const rawJson = await res.json();
+        const data = rawJson.generated ?? rawJson;
         setAiOutput({
           title: data.title || aiTopic,
           metaOrHook: data.meta_or_hook || data.hook || `Target Keyword: ${aiKeyword}`,
@@ -466,20 +800,27 @@ export function MarketingHubView({
       .filter(Boolean);
     const recipientCount = parsedRecipients.length > 0 ? parsedRecipients.length : campBatchSize;
 
+    const recipientPayloads =
+      parsedRecipients.length > 0
+        ? parsedRecipients.map((em) => ({ email: em, name: em.split('@')[0] || 'Contact' }))
+        : [{ email: 'prospect@example.com', name: 'Prospect' }];
+
     try {
-      await fetch('/api/workspace/campaigns/cold-email', {
+      const res = await fetch(`/api/workspace/campaigns/cold-email?tenant_id=${encodeURIComponent(workspace.id)}`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getWorkspaceAuthHeaders(workspace.id, true),
         body: JSON.stringify({
           tenant_id: workspace.id,
-          name: campName.trim(),
-          subject: campSubject.trim(),
-          template: campTemplate,
-          segment: campSegment,
-          batch_size: recipientCount,
-          recipients: parsedRecipients,
+          campaign_name: campName.trim(),
+          subject_template: campSubject.trim(),
+          body_template: campTemplate.trim() || `Hi {{name}}, ${campSubject.trim()}`,
+          recipients: recipientPayloads,
+          dry_run: true,
         }),
       });
+      if (!res.ok) {
+        onShowToast(`Cold email saved locally (server returned ${res.status}).`, 'info');
+      }
     } catch {
       // Offline fallback
     }
@@ -520,25 +861,89 @@ export function MarketingHubView({
   }
 
   const handleLaunchSimulatedEmail = useCallback(
-    (campaignId: string) => {
+    async (campaignId: string) => {
+      const target = workspace.emailCampaigns.find((c) => c.id === campaignId);
+      try {
+        const res = await fetch(
+          `/api/workspace/campaigns/cold-email?tenant_id=${encodeURIComponent(workspace.id)}`,
+          {
+            method: 'POST',
+            headers: getWorkspaceAuthHeaders(workspace.id, true),
+            body: JSON.stringify({
+              tenant_id: workspace.id,
+              campaign_name: target?.name || 'Outreach Launch',
+              subject_template: target?.subject || 'Quick follow-up from our team',
+              body_template: `Hi {{name}}, following up from ${workspace.name}.`,
+              recipients:
+                workspace.customers
+                  .filter((cu) => cu.email && cu.email.includes('@'))
+                  .slice(0, 50)
+                  .map((cu) => ({ email: cu.email, name: cu.name })) || [],
+              dry_run: false,
+            }),
+          }
+        );
+        if (!res.ok) {
+          const err = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+          onShowToast(
+            String(err.detail || `Campaign dispatch failed (HTTP ${res.status}). Add customer emails in CRM first.`),
+            'warning'
+          );
+          return;
+        }
+        const json = (await res.json()) as {
+          campaign?: { delivery_mode?: string; sent_count?: number; dispatched_count?: number };
+        };
+        const mode = json.campaign?.delivery_mode || 'queued_no_provider';
+        onUpdateWorkspace((prev) => ({
+          ...prev,
+          emailCampaigns: prev.emailCampaigns.map((c) =>
+            c.id === campaignId
+              ? {
+                  ...c,
+                  status: 'Active',
+                }
+              : c
+          ),
+        }));
+        onShowToast(
+          mode === 'live_sent'
+            ? `Dispatched live campaign emails (${json.campaign?.sent_count ?? 0} sent).`
+            : `Campaign persisted and queued (${json.campaign?.dispatched_count ?? 0} recipients; configure RESEND_API_KEY/SMTP for live delivery).`,
+          'success'
+        );
+      } catch {
+        onShowToast('Network error launching email campaign.', 'warning');
+      }
+    },
+    [onShowToast, onUpdateWorkspace, workspace.customers, workspace.emailCampaigns, workspace.id, workspace.name]
+  );
+
+  useEffect(() => {
+    let active = true;
+    void listColdEmailCampaignsApi(workspace.id).then((rows) => {
+      if (!active || rows.length === 0) return;
       onUpdateWorkspace((prev) => ({
         ...prev,
-        emailCampaigns: prev.emailCampaigns.map((c) =>
-          c.id === campaignId
-            ? {
-                ...c,
-                status: 'Active',
-                openRate: c.openRate || 48.6,
-                clickRate: c.clickRate || 16.4,
-                bookedReplies: c.bookedReplies || 24,
-              }
-            : c
-        ),
+        emailCampaigns: rows.map((r, idx) => ({
+          id: String(r.id ?? `camp-${idx}`),
+          name: String(r.campaign_name ?? 'Outreach Campaign'),
+          subject: String(r.subject_template ?? ''),
+          template: String(r.subject_template ?? ''),
+          segment: 'Persisted Recipients',
+          recipientCount: Number(r.total_recipients ?? 0),
+          status: (r.dry_run ? 'Draft' : 'Active') as EmailCampaign['status'],
+          openRate: 0,
+          clickRate: 0,
+          bookedReplies: 0,
+          scheduledDate: String(r.created_at ?? '').slice(0, 10),
+        })),
       }));
-      onShowToast('Simulated campaign send activated with live tracking metrics.', 'success');
-    },
-    [onShowToast, onUpdateWorkspace]
-  );
+    });
+    return () => {
+      active = false;
+    };
+  }, [workspace.id, onUpdateWorkspace]);
 
   const emailColumns = useMemo<ColumnDef<EmailCampaign>[]>(
     () => [
@@ -717,12 +1122,16 @@ export function MarketingHubView({
     >
       <BoardSectionHeader
         title="Marketing Hub"
-        description="Bulk social scheduling (20–30 posts), Claude SEO/Reels studio, Photoshop/video asset prep, and batch cold-email outreach."
+        description="Photoshop & Excalidraw Post Studio, multi-channel scheduler (FB, LinkedIn, IG, X), Claude SEO/Reels studio, and cold-email outreach."
         actions={
           <TabsList>
             <TabsTrigger value="social">
               <Share2 aria-hidden="true" />
-              Social &amp; Bulk
+              Social &amp; Scheduler
+            </TabsTrigger>
+            <TabsTrigger value="studio">
+              <Palette aria-hidden="true" />
+              Post Studio
             </TabsTrigger>
             <TabsTrigger value="ai-studio">
               <Sparkles aria-hidden="true" />
@@ -742,11 +1151,41 @@ export function MarketingHubView({
 
       {/* TAB 1: SOCIAL MEDIA MANAGEMENT */}
       <TabsContent value="social" className="mt-0 flex flex-col gap-6">
+        {/* Connected Social Channels Bar */}
+        <BoardInnerCard className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-xs">
+          <div className="flex items-center gap-2">
+            <span className="font-mono text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+              Workspace Channels ({workspace.name}):
+            </span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {channelConnections.map((ch) => (
+                <Badge
+                  key={ch.provider}
+                  variant={ch.connected ? 'success' : 'secondary'}
+                  className="font-mono text-[10px]"
+                  title={ch.accountName || `${ch.displayName} (${ch.connected ? 'Connected' : 'Ready in Sandbox'})`}
+                >
+                  {ch.displayName}: {ch.connected ? ch.accountName || 'Connected' : 'Sandbox'}
+                </Badge>
+              ))}
+            </div>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="xs"
+            onClick={() => setActiveTab('studio')}
+          >
+            <Palette className="size-3.5" aria-hidden="true" />
+            Open Post Studio (PS + Excalidraw)
+          </Button>
+        </BoardInnerCard>
+
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
           {/* Post Composer */}
           <BoardTrayCard
             title="Social Post Composer"
-            description="Auto-links DM & WhatsApp Booking"
+            description="Schedule or publish to Facebook, LinkedIn, Instagram & X"
             icon={Share2}
             iconTone="info"
             bodyVariant="tray"
@@ -780,6 +1219,9 @@ export function MarketingHubView({
                             togglePlatform(p);
                           }
                         }
+                        if (!next.includes(previewPlatform)) {
+                          setPreviewPlatform(next[0]);
+                        }
                       }
                     }}
                   >
@@ -800,6 +1242,52 @@ export function MarketingHubView({
                     onChange={(e) => setPostContent(e.target.value)}
                   />
                 </Field>
+
+                {attachedMediaUrl ? (
+                  <div className="flex items-center justify-between gap-3 rounded-lg border border-border bg-muted/40 p-2.5">
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <img
+                        src={attachedMediaUrl}
+                        alt={attachedMediaLabel || 'Attached Studio Design'}
+                        className="size-12 shrink-0 rounded border border-border object-cover"
+                      />
+                      <div className="min-w-0">
+                        <div className="truncate font-semibold text-foreground">
+                          {attachedMediaLabel || 'Studio Visual Attached'}
+                        </div>
+                        <div className="font-mono text-[10px] text-muted-foreground">
+                          Ready for multi-channel publish
+                        </div>
+                      </div>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="xs"
+                      onClick={() => {
+                        setAttachedMediaUrl('');
+                        setAttachedMediaLabel('');
+                      }}
+                    >
+                      <X className="size-3.5" />
+                    </Button>
+                  </div>
+                ) : (
+                  <div className="flex items-center justify-between rounded-lg border border-dashed border-border px-3 py-2 text-[11px] text-muted-foreground">
+                    <span className="flex items-center gap-1.5">
+                      <ImageIcon className="size-3.5" aria-hidden="true" />
+                      No visual attached yet — design a graphic or diagram in Post Studio.
+                    </span>
+                    <Button
+                      type="button"
+                      variant="link"
+                      size="xs"
+                      onClick={() => setActiveTab('studio')}
+                    >
+                      Design Visual →
+                    </Button>
+                  </div>
+                )}
 
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <Field>
@@ -827,16 +1315,27 @@ export function MarketingHubView({
                     variant="secondary"
                     size="sm"
                     onClick={() => handleSavePost('Draft')}
+                    disabled={postSaving}
                   >
                     Save as Draft
+                  </BoardPillAction>
+                  <BoardPillAction
+                    variant="secondary"
+                    size="sm"
+                    leadingIcon={Send}
+                    onClick={() => handleSavePost('Published')}
+                    disabled={postSaving}
+                  >
+                    Publish Now
                   </BoardPillAction>
                   <BoardPillAction
                     variant="primary"
                     size="sm"
                     leadingIcon={Calendar}
                     onClick={() => handleSavePost('Scheduled')}
+                    disabled={postSaving}
                   >
-                    Schedule Post
+                    {postSaving ? 'Saving...' : 'Schedule Post'}
                   </BoardPillAction>
                 </div>
               </FieldGroup>
@@ -851,41 +1350,68 @@ export function MarketingHubView({
             iconTone="purple"
             bodyVariant="tray"
             className="lg:col-span-5"
+            action={
+              <Select
+                value={previewPlatform}
+                onValueChange={(v) => v && setPreviewPlatform(v as SocialPost['platforms'][number])}
+              >
+                <SelectTrigger className="h-7 w-28 text-[11px]">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectGroup>
+                    {SOCIAL_PLATFORMS.map((p) => (
+                      <SelectItem key={p} value={p}>
+                        {p}
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
+            }
           >
             <BoardInnerCard className="flex flex-col gap-3 p-4">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex min-w-0 items-center gap-2">
-                    <Avatar size="sm">
-                      <AvatarFallback className="bg-brand text-xs font-bold text-white">
-                        {getInitials(workspace.name)}
-                      </AvatarFallback>
-                    </Avatar>
-                    <div className="min-w-0">
-                      <div title={workspace.name} className="truncate text-xs font-bold text-foreground">
-                        {workspace.name}
-                      </div>
-                      <div className="truncate font-mono text-[10px] text-muted-foreground">
-                        {selectedPlatforms.join(' · ')}
-                      </div>
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-2">
+                  <Avatar size="sm">
+                    <AvatarFallback className="bg-brand text-xs font-bold text-white">
+                      {getInitials(workspace.name)}
+                    </AvatarFallback>
+                  </Avatar>
+                  <div className="min-w-0">
+                    <div title={workspace.name} className="truncate text-xs font-bold text-foreground">
+                      {workspace.name}
+                    </div>
+                    <div className="truncate font-mono text-[10px] text-muted-foreground">
+                      {previewPlatform} Preview · {selectedPlatforms.join(' · ')}
                     </div>
                   </div>
-                  <Badge variant="info" className="shrink-0 font-mono text-[10px]">
-                    {postCampaign}
-                  </Badge>
                 </div>
+                <Badge variant="info" className="shrink-0 font-mono text-[10px]">
+                  {postCampaign}
+                </Badge>
+              </div>
 
-                <p className="text-xs leading-relaxed text-foreground">
-                  {postContent}
-                </p>
+              {attachedMediaUrl && (
+                <img
+                  src={attachedMediaUrl}
+                  alt="Post Visual Preview"
+                  className="max-h-48 w-full rounded-lg border border-border object-cover"
+                />
+              )}
 
-                <div className="flex items-center justify-between rounded-lg border border-border bg-background-secondary-default p-2.5 font-mono text-[10px]">
-                  <span className="text-text-secondary">
-                    AI Booking Trigger: WhatsApp / DM Instant Slot
-                  </span>
-                  <Badge variant="success" className="font-mono text-[10px]">
-                    Armed
-                  </Badge>
-                </div>
+              <p className="text-xs leading-relaxed text-foreground">
+                {previewPlatform === 'X' ? postContent.slice(0, 280) : postContent}
+              </p>
+
+              <div className="flex items-center justify-between rounded-lg border border-border bg-background-secondary-default p-2.5 font-mono text-[10px]">
+                <span className="text-text-secondary">
+                  AI Booking Trigger: WhatsApp / DM Instant Slot
+                </span>
+                <Badge variant="success" className="font-mono text-[10px]">
+                  Armed
+                </Badge>
+              </div>
             </BoardInnerCard>
           </BoardTrayCard>
         </div>
@@ -979,99 +1505,243 @@ export function MarketingHubView({
         </BoardTrayCard>
 
         {/* Content Queue / Calendar */}
-        <BoardTrayCard
-          title={`Scheduled Posts, Drafts & Content Calendar (${workspace.socialPosts.length})`}
-          description="Queued social campaigns connected to AI booking triggers"
-          icon={Calendar}
-          iconTone="info"
-          action={
-            <ToggleGroup
-              variant="outline"
-              size="sm"
-              value={[socialViewMode]}
-              onValueChange={(vals) => {
-                if (vals[0]) setSocialViewMode(vals[0] as 'list' | 'calendar');
-              }}
+        {(() => {
+          const filteredPosts = workspace.socialPosts.filter((p) => {
+            if (statusFilter !== 'All' && p.status !== statusFilter) return false;
+            if (platformFilter !== 'All' && !p.platforms.includes(platformFilter)) return false;
+            return true;
+          });
+          return (
+            <BoardTrayCard
+              title={`Scheduled Posts, Drafts & Content Calendar (${filteredPosts.length})`}
+              description="Workspace-scoped social schedule with live status tracking"
+              icon={Calendar}
+              iconTone="info"
+              action={
+                <div className="flex flex-wrap items-center gap-2">
+                  <Select
+                    value={statusFilter}
+                    onValueChange={(v) => v && setStatusFilter(v as 'All' | SocialPost['status'])}
+                  >
+                    <SelectTrigger className="h-7 w-28 text-[11px]">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectGroup>
+                        <SelectItem value="All">All Status</SelectItem>
+                        <SelectItem value="Scheduled">Scheduled</SelectItem>
+                        <SelectItem value="Published">Published</SelectItem>
+                        <SelectItem value="Draft">Draft</SelectItem>
+                      </SelectGroup>
+                    </SelectContent>
+                  </Select>
+                  <Select
+                    value={platformFilter}
+                    onValueChange={(v) =>
+                      v && setPlatformFilter(v as 'All' | SocialPost['platforms'][number])
+                    }
+                  >
+                    <SelectTrigger className="h-7 w-28 text-[11px]">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectGroup>
+                        <SelectItem value="All">All Channels</SelectItem>
+                        {SOCIAL_PLATFORMS.map((p) => (
+                          <SelectItem key={p} value={p}>
+                            {p}
+                          </SelectItem>
+                        ))}
+                      </SelectGroup>
+                    </SelectContent>
+                  </Select>
+                  <ToggleGroup
+                    variant="outline"
+                    size="sm"
+                    value={[socialViewMode]}
+                    onValueChange={(vals) => {
+                      if (vals[0]) setSocialViewMode(vals[0] as 'list' | 'calendar');
+                    }}
+                  >
+                    <ToggleGroupItem value="list">Campaign List</ToggleGroupItem>
+                    <ToggleGroupItem value="calendar">Calendar Grid</ToggleGroupItem>
+                  </ToggleGroup>
+                </div>
+              }
+              bodyVariant="tray"
             >
-              <ToggleGroupItem value="list">Campaign List</ToggleGroupItem>
-              <ToggleGroupItem value="calendar">Calendar Grid</ToggleGroupItem>
-            </ToggleGroup>
-          }
-          bodyVariant="tray"
-        >
-            {workspace.socialPosts.length === 0 ? (
-              <Empty className="border-0 py-8">
-                <EmptyHeader>
-                  <EmptyMedia variant="icon">
-                    <Share2 aria-hidden="true" />
-                  </EmptyMedia>
-                  <EmptyTitle>No social posts scheduled or drafted yet</EmptyTitle>
-                  <EmptyDescription>
-                    Draft a social campaign above to connect comments and DMs to AI booking.
-                  </EmptyDescription>
-                </EmptyHeader>
-              </Empty>
-            ) : socialViewMode === 'list' ? (
-              <div className="divide-y divide-border">
-                {workspace.socialPosts.map((post) => (
-                  <div
-                    key={post.id}
-                    className="flex flex-col justify-between gap-3 py-3 text-xs first:pt-0 last:pb-0 md:flex-row md:items-center"
-                  >
-                    <div className="min-w-0 flex flex-col gap-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-semibold text-foreground break-words">{post.title}</span>
-                        <Badge
-                          variant={
-                            post.status === 'Published'
-                              ? 'success'
-                              : post.status === 'Scheduled'
-                              ? 'info'
-                              : 'secondary'
-                          }
-                          className="shrink-0 font-mono text-[10px]"
-                        >
-                          {post.status}
-                        </Badge>
+              {filteredPosts.length === 0 ? (
+                <Empty className="border-0 py-8">
+                  <EmptyHeader>
+                    <EmptyMedia variant="icon">
+                      <Share2 aria-hidden="true" />
+                    </EmptyMedia>
+                    <EmptyTitle>No matching social posts</EmptyTitle>
+                    <EmptyDescription>
+                      Draft or schedule a post above, or design one in Post Studio.
+                    </EmptyDescription>
+                  </EmptyHeader>
+                </Empty>
+              ) : socialViewMode === 'list' ? (
+                <div className="divide-y divide-border">
+                  {filteredPosts.map((post) => {
+                    const meta = postMetaById[post.id];
+                    return (
+                      <div
+                        key={post.id}
+                        className="flex flex-col justify-between gap-3 py-3 text-xs first:pt-0 last:pb-0 md:flex-row md:items-center"
+                      >
+                        <div className="flex min-w-0 items-start gap-3">
+                          {meta?.mediaUrl && (
+                            <img
+                              src={meta.mediaUrl}
+                              alt=""
+                              className="size-10 shrink-0 rounded border border-border object-cover"
+                            />
+                          )}
+                          <div className="min-w-0 flex flex-col gap-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-semibold text-foreground break-words">
+                                {post.title}
+                              </span>
+                              <Badge
+                                variant={
+                                  post.status === 'Published'
+                                    ? 'success'
+                                    : post.status === 'Scheduled'
+                                    ? 'info'
+                                    : 'secondary'
+                                }
+                                className="shrink-0 font-mono text-[10px]"
+                              >
+                                {post.status}
+                              </Badge>
+                              {meta?.syncState === 'synced' && (
+                                <Badge variant="outline" className="font-mono text-[9px]">
+                                  Synced
+                                </Badge>
+                              )}
+                            </div>
+                            <p className="line-clamp-1 text-muted-foreground">{post.content}</p>
+                          </div>
+                        </div>
+                        <div className="flex shrink-0 flex-wrap items-center gap-3 font-mono text-[11px] text-muted-foreground">
+                          <span>{post.platforms.join(', ')}</span>
+                          <span>{post.scheduledFor}</span>
+                          <span className="font-semibold text-foreground tabular-nums">
+                            ~{formatNumber(post.estimatedReach)} reach
+                          </span>
+                          <div className="flex items-center gap-1">
+                            {post.status !== 'Published' && (
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="xs"
+                                onClick={() => handleUpdatePostStatus(post.id, 'Published')}
+                                title="Publish Now"
+                              >
+                                <Send className="size-3" />
+                              </Button>
+                            )}
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="xs"
+                              onClick={() => handleDeletePost(post.id)}
+                              className="text-destructive hover:bg-destructive/10"
+                              title="Delete post"
+                            >
+                              <Trash2 className="size-3" />
+                            </Button>
+                          </div>
+                        </div>
                       </div>
-                      <p className="line-clamp-1 text-muted-foreground">{post.content}</p>
-                    </div>
-                    <div className="flex shrink-0 flex-wrap items-center gap-4 font-mono text-[11px] text-muted-foreground">
-                      <span>{post.platforms.join(', ')}</span>
-                      <span>{post.scheduledFor}</span>
-                      <span className="font-semibold text-foreground tabular-nums">
-                        ~{formatNumber(post.estimatedReach)} reach
-                      </span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                {workspace.socialPosts.map((post) => (
-                  <div
-                    key={post.id}
-                    className="flex flex-col gap-2 rounded-xl border border-border bg-muted/40 p-3.5 text-xs"
-                  >
-                    <div className="flex items-center justify-between font-mono text-[10px] text-muted-foreground">
-                      <span>{post.scheduledFor}</span>
-                      <Badge variant="outline" className="font-mono text-[10px] text-brand">
-                        {post.status}
-                      </Badge>
-                    </div>
-                    <div className="font-semibold text-foreground">{post.title}</div>
-                    <div className="line-clamp-2 text-[11px] text-muted-foreground">
-                      {post.content}
-                    </div>
-                    <div className="font-mono text-[10px] text-foreground">
-                      {post.platforms.join(' · ')}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-        {/* Content Queue body closes */}
-        </BoardTrayCard>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                  {filteredPosts.map((post) => {
+                    const meta = postMetaById[post.id];
+                    return (
+                      <div
+                        key={post.id}
+                        className="flex flex-col gap-2 rounded-xl border border-border bg-muted/40 p-3.5 text-xs"
+                      >
+                        <div className="flex items-center justify-between font-mono text-[10px] text-muted-foreground">
+                          <span>{post.scheduledFor}</span>
+                          <Badge
+                            variant={
+                              post.status === 'Published'
+                                ? 'success'
+                                : post.status === 'Scheduled'
+                                ? 'info'
+                                : 'secondary'
+                            }
+                            className="font-mono text-[10px]"
+                          >
+                            {post.status}
+                          </Badge>
+                        </div>
+                        {meta?.mediaUrl && (
+                          <img
+                            src={meta.mediaUrl}
+                            alt=""
+                            className="h-24 w-full rounded-md border border-border object-cover"
+                          />
+                        )}
+                        <div className="font-semibold text-foreground">{post.title}</div>
+                        <div className="line-clamp-2 text-[11px] text-muted-foreground">
+                          {post.content}
+                        </div>
+                        <div className="flex items-center justify-between pt-1">
+                          <span className="font-mono text-[10px] text-foreground">
+                            {post.platforms.join(' · ')}
+                          </span>
+                          <div className="flex items-center gap-1">
+                            {post.status !== 'Published' && (
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="xs"
+                                onClick={() => handleUpdatePostStatus(post.id, 'Published')}
+                              >
+                                Publish
+                              </Button>
+                            )}
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="xs"
+                              onClick={() => handleDeletePost(post.id)}
+                              className="text-destructive"
+                            >
+                              <Trash2 className="size-3" />
+                            </Button>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </BoardTrayCard>
+          );
+        })()}
+      </TabsContent>
+
+      {/* TAB 2: POST STUDIO (PHOTOSHOP CANVAS + EXCALIDRAW WHITEBOARD) */}
+      <TabsContent value="studio" className="mt-0 flex flex-col gap-6">
+        <PostStudioDesigner
+          workspaceId={workspace.id}
+          workspaceName={workspace.name}
+          onAttachMedia={(dataUrl, label) => {
+            setAttachedMediaUrl(dataUrl);
+            setAttachedMediaLabel(label);
+            setActiveTab('social');
+          }}
+          onShowToast={onShowToast}
+        />
       </TabsContent>
 
       {/* TAB 2: AI STUDIO & ASSET PREP */}

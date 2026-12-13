@@ -1,36 +1,51 @@
-import { ReactNode, useMemo, useState } from 'react';
+import { ReactNode, useEffect, useMemo, useState } from 'react';
+import {
+  ClerkLoaded,
+  UserButton,
+  useAuth,
+} from '@clerk/react';
 import { motion, useReducedMotion } from 'motion/react';
+import { useTheme } from 'next-themes';
 import {
   BarChart3,
   Bell,
   Bot,
+  Brain,
   Briefcase,
   Building2,
   CalendarCheck2,
   Check,
   ChevronsUpDown,
   Coins,
+  Cpu,
   CreditCard,
-  ExternalLink,
+  Crown,
   Kanban,
   KeyRound,
   LayoutDashboard,
   LifeBuoy,
+  Link2,
+  LogOut,
   Megaphone,
   MessageSquare,
   MessageSquareHeart,
+  Moon,
   PenTool,
   PhoneCall,
   PhoneForwarded,
   Plus,
+  Rocket,
   Search,
   Settings,
   Shield,
   ShieldAlert,
   Sparkles,
+  Sun,
+  UserCheck,
   UserPlus,
   Users,
   UsersRound,
+  Wrench,
 } from 'lucide-react';
 import {
   NotificationCenter,
@@ -62,14 +77,6 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from '@/components/ui/empty';
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
 import { Separator } from '@/components/ui/separator';
 import {
   Sheet,
@@ -96,7 +103,9 @@ import {
   SidebarTrigger,
   useSidebar,
 } from '@/components/ui/sidebar';
+import { buildWorkspacePath } from '../../lib/workspaceRouter';
 import { ROLE_PERMISSIONS } from '../../data/workspaceData';
+import { SidebarAccountDock } from './SidebarAccountDock';
 import {
   ClerkUserProfile,
   WorkspaceRole,
@@ -116,7 +125,15 @@ interface NavGroup {
 const NAV_GROUPS: NavGroup[] = [
   {
     label: 'Overview',
-    items: [{ id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard }],
+    items: [
+      { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+      { id: 'owner', label: 'Owner', icon: Briefcase },
+      { id: 'manager', label: 'Manager', icon: Shield },
+      { id: 'admin', label: 'Admin', icon: Wrench },
+      { id: 'member', label: 'Member', icon: UserCheck },
+      { id: 'founder', label: 'Founder', icon: Crown },
+      { id: 'launch-builder', label: 'Launch Builder', icon: Rocket },
+    ],
   },
   {
     label: 'Communication',
@@ -141,13 +158,21 @@ const NAV_GROUPS: NavGroup[] = [
     items: [{ id: 'analytics', label: 'Analytics', icon: BarChart3 }],
   },
   {
+    label: 'AI & Connections',
+    items: [
+      { id: 'ai-assistant', label: 'AI Assistant', icon: Cpu },
+      { id: 'connections', label: 'Connections & Models', icon: Link2 },
+      { id: 'exec-assistant', label: 'AI Exec Assistant', icon: Sparkles },
+      { id: 'agent-brain', label: 'Agent Brain', icon: Brain },
+    ],
+  },
+  {
     label: 'Workspace',
     items: [
       { id: 'team', label: 'Team Management', icon: UsersRound },
       { id: 'marketing', label: 'Marketing Hub', icon: Megaphone },
       { id: 'jira-kanban', label: 'Jira Kanban', icon: Kanban },
       { id: 'collaboration', label: 'Whiteboard & Notes', icon: PenTool },
-      { id: 'exec-assistant', label: 'AI Exec Assistant', icon: Sparkles },
       { id: 'enterprise-suite', label: 'Enterprise Suite', icon: Briefcase },
     ],
   },
@@ -155,7 +180,7 @@ const NAV_GROUPS: NavGroup[] = [
     label: 'Account',
     items: [
       { id: 'credits', label: 'Credits & Top-Up', icon: Coins },
-      { id: 'api-keys', label: 'API Keys', icon: KeyRound },
+      { id: 'api-keys', label: 'MCP & Tokens', icon: KeyRound },
       { id: 'billing', label: 'Subscription & Billing', icon: CreditCard },
       { id: 'support', label: 'Support', icon: LifeBuoy },
       { id: 'settings', label: 'Settings', icon: Settings },
@@ -165,6 +190,12 @@ const NAV_GROUPS: NavGroup[] = [
 
 const SECTION_TITLES: Record<WorkspaceSection, string> = {
   dashboard: 'Workspace Overview',
+  owner: 'Business Owner Operations & P&L',
+  manager: 'Manager Operations & Team Command',
+  admin: 'Admin Daily Ops & Member Dispatch',
+  member: 'Member Frontline Desk & My Tasks',
+  founder: 'Platform Founder Master Console',
+  'launch-builder': 'Launch Your Business From Scratch',
   agents: 'AI Receptionist Agents',
   numbers: 'Phone Numbers & Routing',
   'call-logs': 'Call Logs & Transcripts',
@@ -179,29 +210,49 @@ const SECTION_TITLES: Record<WorkspaceSection, string> = {
   'jira-kanban': 'Jira Kanban Board',
   collaboration: 'Excalidraw & Meeting Notes',
   'exec-assistant': 'WhatsApp AI Executive Assistant',
-  'enterprise-suite': 'Salon Owner & Enterprise Suite',
-  'api-keys': 'API Keys & Webhooks',
+  'ai-assistant': 'Realtime Multi-Agent AI Assistant',
+  connections: 'Connections, Social & AI Models',
+  'agent-brain': 'Agent Brain & Shared Memory',
+  'enterprise-suite': 'Business Owner & Enterprise Suite',
+  'api-keys': 'MCP & Integration Tokens',
   billing: 'Subscription & Billing',
   credits: 'AI & Voice Credits',
   support: 'Business Owner Support',
   settings: 'Workspace Settings',
 };
 
-const ROLE_OPTIONS: { label: WorkspaceRole; value: WorkspaceRole }[] = [
-  { label: 'Owner', value: 'Owner' },
-  { label: 'Admin', value: 'Admin' },
-  { label: 'Manager', value: 'Manager' },
-  { label: 'Member', value: 'Member' },
-];
+interface OrgQuotaInfo {
+  current: number;
+  max: number;
+  canCreate: boolean;
+}
+
+interface PendingOrgInvitation {
+  id: string;
+  orgId: string;
+  orgName: string;
+  role: string;
+}
 
 interface WorkspaceShellProps {
   workspaces: WorkspaceTenant[];
   activeWorkspace: WorkspaceTenant;
   activeSection: WorkspaceSection;
   activeRole: WorkspaceRole;
+  assignedRole?: WorkspaceRole;
+  clerkActiveOrgId?: string;
+  orgQuota?: OrgQuotaInfo;
+  pendingOrgInvitations?: PendingOrgInvitation[];
+  onAcceptOrgInvitation?: (invitationId: string) => void | Promise<void>;
+  activeUserId?: string | null;
+  activeUserName?: string | null;
   clerkUser?: ClerkUserProfile | null;
+  isPlatformFounder?: boolean;
+  isSampleMode?: boolean;
   onOpenRealtimeCall?: () => void;
+  onOpenPlansModal?: () => void;
   onOpenClerkSignIn?: () => void;
+  onLogout?: () => void | Promise<void>;
   onCreateWorkspace?: () => void;
   onSelectWorkspace: (workspaceId: string) => void;
   onSelectSection: (section: WorkspaceSection) => void;
@@ -211,19 +262,72 @@ interface WorkspaceShellProps {
 }
 
 function WorkspaceSidebar({
+  workspaces,
   activeWorkspace,
   activeSection,
   activeRole,
+  assignedRole = 'Owner',
+  clerkActiveOrgId,
+  orgQuota,
+  pendingOrgInvitations = [],
+  onAcceptOrgInvitation,
+  activeUserId,
+  activeUserName,
+  clerkUser,
+  isPlatformFounder = false,
+  isSignedIn,
+  isSampleMode,
+  signingOut,
+  onOpenPlansModal,
+  onSelectWorkspace,
   onSelectSection,
   onExitToLanding,
+  onLogout,
 }: Pick<
   WorkspaceShellProps,
-  'activeWorkspace' | 'activeSection' | 'activeRole' | 'onSelectSection' | 'onExitToLanding'
->) {
+  | 'workspaces'
+  | 'activeWorkspace'
+  | 'activeSection'
+  | 'activeRole'
+  | 'assignedRole'
+  | 'clerkActiveOrgId'
+  | 'orgQuota'
+  | 'pendingOrgInvitations'
+  | 'onAcceptOrgInvitation'
+  | 'activeUserId'
+  | 'activeUserName'
+  | 'clerkUser'
+  | 'isPlatformFounder'
+  | 'isSampleMode'
+  | 'onOpenPlansModal'
+  | 'onSelectWorkspace'
+  | 'onSelectSection'
+  | 'onExitToLanding'
+> & {
+  isSignedIn?: boolean;
+  signingOut?: boolean;
+  onLogout: () => void;
+}) {
   const { setOpenMobile } = useSidebar();
   const prefersReducedMotion = useReducedMotion();
-  const allowedSections = ROLE_PERMISSIONS[activeRole];
+  const allowedSections = useMemo(() => {
+    const base = ROLE_PERMISSIONS[activeRole];
+    if (isPlatformFounder) {
+      return base.includes('founder') ? base : [...base, 'founder' as WorkspaceSection];
+    }
+    return base.filter((s) => s !== 'founder');
+  }, [activeRole, isPlatformFounder]);
   const unreadConversations = activeWorkspace.conversations.filter((c) => c.unread).length;
+  const resolvedUserId = activeUserId || clerkUser?.userId || null;
+  const resolvedUserName =
+    activeUserName ||
+    (clerkUser
+      ? `${clerkUser.firstName} ${clerkUser.lastName}`.trim() || clerkUser.email.split('@')[0]
+      : null);
+  const dashboardHref = buildWorkspacePath('dashboard', {
+    userId: resolvedUserId,
+    userName: resolvedUserName,
+  });
 
   function handleNavClick(section: WorkspaceSection) {
     onSelectSection(section);
@@ -231,14 +335,21 @@ function WorkspaceSidebar({
   }
 
   return (
-    <Sidebar collapsible="icon">
+    <Sidebar collapsible="icon" className="z-30">
       <SidebarHeader className="border-b py-3">
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton
               size="lg"
               tooltip="OmniVoice OS"
-              onClick={() => handleNavClick('dashboard')}
+              render={<a href={dashboardHref} />}
+              onClick={(e: React.MouseEvent<HTMLElement>) => {
+                if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) {
+                  return;
+                }
+                e.preventDefault();
+                handleNavClick('dashboard');
+              }}
             >
               <BrandBadge size="sm" shape="rounded" />
               <div className="grid flex-1 text-left leading-tight">
@@ -272,6 +383,10 @@ function WorkspaceSidebar({
                     const Icon = item.icon;
                     const isActive = activeSection === item.id;
                     const showUnread = item.id === 'conversations' && unreadConversations > 0;
+                    const sectionHref = buildWorkspacePath(item.id, {
+                      userId: resolvedUserId,
+                      userName: resolvedUserName,
+                    });
 
                     return (
                       <SidebarMenuItem key={item.id} className="relative">
@@ -290,7 +405,14 @@ function WorkspaceSidebar({
                         <SidebarMenuButton
                           isActive={isActive}
                           tooltip={item.label}
-                          onClick={() => handleNavClick(item.id)}
+                          render={<a href={sectionHref} />}
+                          onClick={(e: React.MouseEvent<HTMLElement>) => {
+                            if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) {
+                              return;
+                            }
+                            e.preventDefault();
+                            handleNavClick(item.id);
+                          }}
                           aria-current={isActive ? 'page' : undefined}
                           className="relative z-10 touch-manipulation transition-[color,transform] duration-100 ease-out active:scale-[0.98] motion-reduce:active:scale-100 data-[active=true]:bg-transparent"
                         >
@@ -312,29 +434,28 @@ function WorkspaceSidebar({
         })}
       </SidebarContent>
 
-      <SidebarFooter className="border-t">
-        <div className="rounded-lg border bg-muted p-2.5 group-data-[collapsible=icon]:hidden">
-          <div className="flex items-center justify-between gap-2">
-            <span className="font-mono text-[10px] font-semibold text-muted-foreground uppercase">
-              Active Plan
-            </span>
-            <Badge variant="success" className="h-4 px-1.5 font-mono text-[10px]">
-              {activeWorkspace.subscriptionStatus}
-            </Badge>
-          </div>
-          <div className="mt-1 truncate text-xs font-semibold text-foreground">
-            {activeWorkspace.planName}
-          </div>
-        </div>
-
-        <SidebarMenu>
-          <SidebarMenuItem>
-            <SidebarMenuButton tooltip="Public Landing Page" onClick={onExitToLanding}>
-              <ExternalLink />
-              <span>Public Landing Page</span>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-        </SidebarMenu>
+      <SidebarFooter className="relative border-t border-sidebar-border/70 p-2">
+        <SidebarAccountDock
+          workspaces={workspaces}
+          activeWorkspace={activeWorkspace}
+          activeSection={activeSection}
+          assignedRole={assignedRole}
+          clerkActiveOrgId={clerkActiveOrgId}
+          orgQuota={orgQuota}
+          pendingOrgInvitations={pendingOrgInvitations}
+          onAcceptOrgInvitation={onAcceptOrgInvitation}
+          resolvedUserId={resolvedUserId}
+          resolvedUserName={resolvedUserName}
+          clerkUser={clerkUser}
+          isSignedIn={isSignedIn}
+          isSampleMode={isSampleMode}
+          signingOut={signingOut}
+          onOpenPlansModal={onOpenPlansModal}
+          onSelectWorkspace={onSelectWorkspace}
+          onSelectSection={handleNavClick}
+          onExitToLanding={onExitToLanding}
+          onLogout={onLogout}
+        />
       </SidebarFooter>
 
       <SidebarRail />
@@ -347,23 +468,79 @@ export function WorkspaceShell({
   activeWorkspace,
   activeSection,
   activeRole,
+  assignedRole = 'Owner',
+  clerkActiveOrgId,
+  orgQuota,
+  pendingOrgInvitations,
+  onAcceptOrgInvitation,
+  activeUserId,
+  activeUserName,
   clerkUser,
+  isPlatformFounder = false,
+  isSampleMode,
   onOpenRealtimeCall,
+  onOpenPlansModal,
   onOpenClerkSignIn,
+  onLogout,
   onCreateWorkspace,
   onSelectWorkspace,
   onSelectSection,
-  onSelectRole,
+  onSelectRole: _onSelectRole,
   onExitToLanding,
   children,
 }: WorkspaceShellProps) {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
   const [readNotificationIds, setReadNotificationIds] = useState<string[]>([]);
   const [dismissedNotificationIds, setDismissedNotificationIds] = useState<string[]>([]);
+  const [themeMounted, setThemeMounted] = useState(false);
+  const { resolvedTheme, setTheme } = useTheme();
   const prefersReducedMotion = useReducedMotion();
+  const { isSignedIn, signOut } = useAuth();
 
-  const allowedSections = ROLE_PERMISSIONS[activeRole];
+  useEffect(() => {
+    setThemeMounted(true);
+  }, []);
+
+  const isDark = themeMounted && resolvedTheme === 'dark';
+
+  async function handleLogout() {
+    if (signingOut) return;
+    setSigningOut(true);
+    try {
+      window.localStorage.removeItem('omnivoice_clerk_user');
+      window.localStorage.removeItem('paroi_auth_token');
+    } catch {
+      // Ignore storage errors
+    }
+    try {
+      if (onLogout) {
+        await onLogout();
+      }
+      if (isSignedIn && signOut) {
+        await signOut({ redirectUrl: '/' });
+        return;
+      }
+    } catch {
+      // Fallback redirect below
+    } finally {
+      setSigningOut(false);
+    }
+    if (typeof window !== 'undefined') {
+      window.location.href = '/';
+    } else {
+      onExitToLanding();
+    }
+  }
+
+  const allowedSections = useMemo(() => {
+    const base = ROLE_PERMISSIONS[activeRole];
+    if (isPlatformFounder) {
+      return base.includes('founder') ? base : [...base, 'founder' as WorkspaceSection];
+    }
+    return base.filter((s) => s !== 'founder');
+  }, [activeRole, isPlatformFounder]);
   const isSectionAllowed = allowedSections.includes(activeSection);
 
   const notifications = useMemo<NotificationCenterItem[]>(() => {
@@ -452,17 +629,33 @@ export function WorkspaceShell({
   return (
     <SidebarProvider>
       <WorkspaceSidebar
+        workspaces={workspaces}
         activeWorkspace={activeWorkspace}
         activeSection={activeSection}
         activeRole={activeRole}
+        assignedRole={assignedRole}
+        clerkActiveOrgId={clerkActiveOrgId}
+        orgQuota={orgQuota}
+        pendingOrgInvitations={pendingOrgInvitations}
+        onAcceptOrgInvitation={onAcceptOrgInvitation}
+        isPlatformFounder={isPlatformFounder}
+        activeUserId={activeUserId}
+        activeUserName={activeUserName}
+        clerkUser={clerkUser}
+        isSignedIn={isSignedIn}
+        isSampleMode={isSampleMode}
+        signingOut={signingOut}
+        onOpenPlansModal={onOpenPlansModal}
+        onSelectWorkspace={onSelectWorkspace}
         onSelectSection={onSelectSection}
         onExitToLanding={onExitToLanding}
+        onLogout={() => void handleLogout()}
       />
 
       <SidebarInset className="min-w-0">
-        <header className="apple-glass-bar sticky top-0 z-30 flex h-14 shrink-0 items-center justify-between gap-1.5 px-3 sm:h-16 sm:gap-2 sm:px-6 lg:px-8">
-          <div className="flex min-w-0 flex-1 items-center gap-1.5 sm:gap-3">
-            <SidebarTrigger />
+        <header className="apple-glass-bar sticky top-0 z-30 flex h-14 shrink-0 items-center justify-between gap-2 px-3 sm:h-16 sm:gap-3 sm:px-6 lg:px-8">
+          <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
+            <SidebarTrigger className="shrink-0" />
             <Separator orientation="vertical" className="h-4 shrink-0" />
 
             <DropdownMenu>
@@ -473,13 +666,13 @@ export function WorkspaceShell({
                     variant="outline"
                     size="sm"
                     aria-label={`Switch workspace, current: ${activeWorkspace.name}`}
-                    className="min-w-0 max-w-[104px] gap-1.5 bg-background/80 min-[380px]:max-w-[144px] sm:max-w-[210px] sm:gap-2 lg:max-w-xs"
+                    className="shrink min-w-0 max-w-full overflow-hidden gap-1.5 bg-background/80 sm:max-w-[220px] lg:max-w-[260px]"
                   />
                 }
               >
-                <Building2 data-icon="inline-start" className="text-brand" />
-                <span className="truncate font-semibold">{activeWorkspace.name}</span>
-                <ChevronsUpDown data-icon="inline-end" className="text-muted-foreground" />
+                <Building2 data-icon="inline-start" className="shrink-0 text-brand" />
+                <span className="min-w-0 truncate font-semibold">{activeWorkspace.name}</span>
+                <ChevronsUpDown data-icon="inline-end" className="shrink-0 text-muted-foreground" />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="start" className="w-72 sm:w-80">
                 <DropdownMenuGroup>
@@ -510,19 +703,45 @@ export function WorkspaceShell({
                     );
                   })}
                   {onCreateWorkspace && (
+                    orgQuota && !orgQuota.canCreate ? (
+                      <DropdownMenuItem
+                        onClick={() =>
+                          onOpenPlansModal ? onOpenPlansModal() : onSelectSection('billing')
+                        }
+                        className="mt-1 flex items-center gap-2 border-t pt-2 font-semibold text-amber-600 dark:text-amber-400"
+                      >
+                        <ShieldAlert className="size-3.5" />
+                        <span>
+                          Org Limit Reached ({orgQuota.current}/{orgQuota.max}) — Upgrade Plan
+                        </span>
+                      </DropdownMenuItem>
+                    ) : (
+                      <DropdownMenuItem
+                        onClick={onCreateWorkspace}
+                        className="mt-1 flex items-center gap-2 border-t pt-2 font-semibold text-brand"
+                      >
+                        <Plus className="size-3.5" />
+                        <span>
+                          Create New Blank Workspace
+                          {orgQuota ? ` (${orgQuota.current}/${orgQuota.max})` : ''}
+                        </span>
+                      </DropdownMenuItem>
+                    )
+                  )}
+                  {(assignedRole === 'FOUNDER' || assignedRole === 'Owner') && (
                     <DropdownMenuItem
-                      onClick={onCreateWorkspace}
-                      className="mt-1 flex items-center gap-2 border-t pt-2 font-semibold text-brand"
+                      onClick={() => onSelectSection('team')}
+                      className="flex items-center gap-2 font-medium"
                     >
-                      <Plus className="size-3.5" />
-                      <span>Create New Blank Workspace</span>
+                      <UserPlus className="size-3.5 text-muted-foreground" />
+                      <span>Invite Teammate ({assignedRole === 'FOUNDER' ? 'Founder' : 'Owner'})</span>
                     </DropdownMenuItem>
                   )}
                 </DropdownMenuGroup>
               </DropdownMenuContent>
             </DropdownMenu>
 
-            <div className="hidden items-center gap-2 truncate text-xs text-muted-foreground xl:flex">
+            <div className="hidden min-w-0 items-center gap-2 text-xs text-muted-foreground lg:flex">
               <span>/</span>
               <span className="truncate font-semibold text-foreground">
                 {SECTION_TITLES[activeSection]}
@@ -531,56 +750,6 @@ export function WorkspaceShell({
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-            {onCreateWorkspace && (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={onCreateWorkspace}
-                className="hidden gap-1.5 sm:inline-flex"
-              >
-                <Plus data-icon="inline-start" />
-                <span>Create</span>
-              </Button>
-            )}
-
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => onSelectSection('team')}
-              className="hidden gap-1.5 md:inline-flex"
-            >
-              <UserPlus data-icon="inline-start" />
-              <span>Invite Teammate</span>
-            </Button>
-
-            {onOpenRealtimeCall && (
-              <Button
-                type="button"
-                size="sm"
-                onClick={onOpenRealtimeCall}
-                className="gap-1.5"
-              >
-                <PhoneCall data-icon="inline-start" />
-                <span className="hidden md:inline">Call AI Receptionist</span>
-              </Button>
-            )}
-
-            {onOpenClerkSignIn && (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={onOpenClerkSignIn}
-                className="hidden max-w-[180px] truncate lg:inline-flex"
-              >
-                <span className="truncate">
-                  {clerkUser ? `${clerkUser.firstName} · ${clerkUser.email}` : 'Clerk Sign In'}
-                </span>
-              </Button>
-            )}
-
             <Button
               type="button"
               variant="outline"
@@ -605,6 +774,31 @@ export function WorkspaceShell({
               <Search />
             </Button>
 
+            {onOpenRealtimeCall && (
+              <Button
+                type="button"
+                size="sm"
+                onClick={onOpenRealtimeCall}
+                aria-label="Call AI Receptionist"
+                className="gap-1.5"
+              >
+                <PhoneCall data-icon="inline-start" />
+                <span className="hidden lg:inline">Call AI Receptionist</span>
+                <span className="hidden sm:inline lg:hidden">Call AI</span>
+              </Button>
+            )}
+
+            <Button
+              type="button"
+              variant="outline"
+              size="icon-sm"
+              onClick={() => setTheme(isDark ? 'light' : 'dark')}
+              aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+              title={isDark ? 'Light mode' : 'Dark mode'}
+            >
+              {isDark ? <Sun className="size-4" /> : <Moon className="size-4" />}
+            </Button>
+
             <Button
               type="button"
               variant="outline"
@@ -621,41 +815,72 @@ export function WorkspaceShell({
               )}
             </Button>
 
-            <div className="flex items-center gap-1.5">
-              <Shield className="hidden size-3.5 text-brand sm:block" />
-              <span className="hidden text-[11px] text-muted-foreground sm:inline">Role:</span>
-              <Select
-                items={ROLE_OPTIONS}
-                value={activeRole}
-                onValueChange={(val) => {
-                  if (val) onSelectRole(val as WorkspaceRole);
-                }}
+            <div
+              className="flex items-center gap-1.5"
+              title={
+                assignedRole === 'FOUNDER'
+                  ? 'Platform Founder Master Super Admin'
+                  : 'Role assigned by Workspace Owner'
+              }
+            >
+              {assignedRole === 'FOUNDER' ? (
+                <Crown className="hidden size-3.5 text-amber-500 sm:block" />
+              ) : (
+                <Shield className="hidden size-3.5 text-brand sm:block" />
+              )}
+              <Badge
+                variant={
+                  assignedRole === 'FOUNDER'
+                    ? 'outline'
+                    : assignedRole === 'Owner'
+                      ? 'info'
+                      : 'outline'
+                }
+                className={
+                  assignedRole === 'FOUNDER'
+                    ? 'h-8 border-amber-500/40 bg-amber-500/15 px-2.5 font-mono text-xs font-semibold text-amber-600 dark:text-amber-300'
+                    : 'h-8 px-2.5 text-xs font-semibold'
+                }
               >
-                <SelectTrigger size="sm" aria-label="Role View">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent align="end">
-                  <SelectGroup>
-                    {ROLE_OPTIONS.map((role) => (
-                      <SelectItem key={role.value} value={role.value}>
-                        {role.label}
-                      </SelectItem>
-                    ))}
-                  </SelectGroup>
-                </SelectContent>
-              </Select>
+                {assignedRole === 'FOUNDER' ? 'FOUNDER · SUPER ADMIN' : assignedRole}
+              </Badge>
             </div>
 
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={onExitToLanding}
-              className="hidden sm:inline-flex"
-            >
-              <ExternalLink data-icon="inline-start" />
-              <span>Public Site</span>
-            </Button>
+            {isSignedIn ? (
+              <ClerkLoaded>
+                <UserButton />
+              </ClerkLoaded>
+            ) : (
+              <div className="flex items-center gap-1.5">
+                {onOpenClerkSignIn && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={onOpenClerkSignIn}
+                    className="hidden max-w-[180px] truncate lg:inline-flex"
+                  >
+                    <span className="truncate">
+                      {clerkUser ? `${clerkUser.firstName} · ${clerkUser.email}` : 'Clerk Sign In'}
+                    </span>
+                  </Button>
+                )}
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void handleLogout()}
+                  disabled={signingOut}
+                  aria-label={isSampleMode ? 'Exit Sample Mode' : 'Sign Out'}
+                  className="gap-1.5"
+                >
+                  <LogOut data-icon="inline-start" />
+                  <span className="hidden sm:inline">
+                    {signingOut ? 'Exiting...' : isSampleMode ? 'Exit Sample' : 'Sign Out'}
+                  </span>
+                </Button>
+              </div>
+            )}
           </div>
         </header>
 
@@ -668,25 +893,17 @@ export function WorkspaceShell({
                     <EmptyMedia variant="icon">
                       <Shield />
                     </EmptyMedia>
-                    <EmptyTitle>Restricted under {activeRole} Role</EmptyTitle>
+                    <EmptyTitle>Restricted under {assignedRole} Role</EmptyTitle>
                     <EmptyDescription>
-                      Your simulated <strong className="text-foreground">{activeRole}</strong>{' '}
-                      permission profile does not include access to{' '}
+                      Your assigned <strong className="text-foreground">{assignedRole}</strong>{' '}
+                      role does not include access to{' '}
                       <strong className="text-foreground">{SECTION_TITLES[activeSection]}</strong>.
-                      Switch back to Dashboard or elevate the simulated role in the top bar.
+                      Only the Workspace Owner can change assigned roles.
                     </EmptyDescription>
                   </EmptyHeader>
                   <EmptyContent className="flex-row justify-center">
                     <Button type="button" size="sm" onClick={() => onSelectSection('dashboard')}>
                       Go to Dashboard
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => onSelectRole('Owner')}
-                    >
-                      Preview as Owner
                     </Button>
                   </EmptyContent>
                 </Empty>

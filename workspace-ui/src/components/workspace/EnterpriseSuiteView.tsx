@@ -1,5 +1,6 @@
-import { FormEvent, useEffect, useState } from 'react';
+import { FormEvent, useCallback, useEffect, useState } from 'react';
 import {
+  AlertTriangle,
   Bot,
   CheckCircle2,
   Copy,
@@ -8,6 +9,7 @@ import {
   FileSpreadsheet,
   Layers,
   Package,
+  Percent,
   RefreshCw,
   ShieldCheck,
   Sparkles,
@@ -21,13 +23,13 @@ import {
   type EnterpriseErpOverview,
   type EnterprisePaymentsSummary,
   type EnterpriseSheetsAudit,
-  type EnterpriseVapiSquad,
+  type EnterpriseVoiceSquad,
   generateEnterpriseAuditReport,
   getEnterpriseBrandContext,
   getEnterpriseErpOverview,
   getEnterprisePayments,
   getEnterpriseSheetsAudit,
-  getEnterpriseVapiSquad,
+  getEnterpriseVoiceSquad,
   reconcileEnterpriseInvoice,
   restockInventoryItem,
   syncEnterpriseSheets,
@@ -62,8 +64,9 @@ interface EnterpriseSuiteViewProps {
   onShowToast: (msg: string, type?: ToastType) => void;
 }
 
-function formatCents(cents: number): string {
-  return `$${(cents / 100).toLocaleString('en-US', {
+function formatCents(cents: number | undefined | null): string {
+  const safe = Number.isFinite(Number(cents)) ? Number(cents) : 0;
+  return `$${(safe / 100).toLocaleString('en-US', {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   })}`;
@@ -97,31 +100,39 @@ export function EnterpriseSuiteView({ workspace, onShowToast }: EnterpriseSuiteV
   const [brandCtx, setBrandCtx] = useState<EnterpriseBrandContext | null>(null);
   const [syncingBrand, setSyncingBrand] = useState(false);
 
-  // 5. Vapi Call Squad & Minute Tracker
-  const [squad, setSquad] = useState<EnterpriseVapiSquad | null>(null);
+  // 5. Voice Call Squad & Minute Tracker
+  const [squad, setSquad] = useState<EnterpriseVoiceSquad | null>(null);
   const [generatingAudit, setGeneratingAudit] = useState(false);
+  const [loadingSuite, setLoadingSuite] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
-  useEffect(() => {
-    let active = true;
+  const loadSuiteData = useCallback(async () => {
+    setLoadingSuite(true);
+    setLoadError(null);
     const tid = workspace.id;
-    Promise.all([
-      getEnterprisePayments(tid),
-      getEnterpriseSheetsAudit(tid),
-      getEnterpriseErpOverview(tid),
-      getEnterpriseBrandContext(tid),
-      getEnterpriseVapiSquad(tid),
-    ]).then(([payRes, sheetRes, erpRes, brandRes, squadRes]) => {
-      if (!active) return;
+    try {
+      const [payRes, sheetRes, erpRes, brandRes, squadRes] = await Promise.all([
+        getEnterprisePayments(tid),
+        getEnterpriseSheetsAudit(tid),
+        getEnterpriseErpOverview(tid),
+        getEnterpriseBrandContext(tid),
+        getEnterpriseVoiceSquad(tid),
+      ]);
       setPayments(payRes.data);
       setSheetsAudit(sheetRes.data);
       setErp(erpRes.data);
       setBrandCtx(brandRes.data);
       setSquad(squadRes.data);
-    });
-    return () => {
-      active = false;
-    };
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : 'Unable to load Enterprise Suite telemetry.');
+    } finally {
+      setLoadingSuite(false);
+    }
   }, [workspace.id]);
+
+  useEffect(() => {
+    void loadSuiteData();
+  }, [loadSuiteData]);
 
   async function handleCreatePaymentLink(e: FormEvent) {
     e.preventDefault();
@@ -158,13 +169,13 @@ export function EnterpriseSuiteView({ workspace, onShowToast }: EnterpriseSuiteV
     const { source } = await reconcileEnterpriseInvoice(workspace.id, invoiceId);
     setPayments((prev) => {
       if (!prev) return prev;
-      const target = prev.invoices.find((inv) => inv.id === invoiceId);
+      const target = (prev.invoices ?? []).find((inv) => inv.id === invoiceId);
       const delta = target && target.status === 'Pending' ? target.amountCents : 0;
       return {
         ...prev,
         totalReconciledCents: prev.totalReconciledCents + delta,
         pendingCents: Math.max(0, prev.pendingCents - delta),
-        invoices: prev.invoices.map((inv) =>
+        invoices: (prev.invoices ?? []).map((inv) =>
           inv.id === invoiceId ? { ...inv, status: 'Paid' } : inv
         ),
       };
@@ -189,7 +200,7 @@ export function EnterpriseSuiteView({ workspace, onShowToast }: EnterpriseSuiteV
       prev
         ? {
             ...prev,
-            inventory: prev.inventory.map((item) =>
+            inventory: (prev.inventory ?? []).map((item) =>
               item.id === itemId ? { ...item, stockQty: item.stockQty + 10 } : item
             ),
           }
@@ -222,24 +233,57 @@ export function EnterpriseSuiteView({ workspace, onShowToast }: EnterpriseSuiteV
     const { data, source } = await generateEnterpriseAuditReport(workspace.id);
     setSquad((prev) => (prev ? { ...prev, latestAuditReport: data } : prev));
     setGeneratingAudit(false);
-    onShowToast(`Automated Vapi Squad audit report generated (${source}).`, 'success');
+    onShowToast(`Automated Voice Squad audit report generated (${source}).`, 'success');
   }
 
-  const minutesPct = squad
-    ? Math.min(100, Math.round((squad.minutesUsed / Math.max(1, squad.minutesLimit)) * 100))
-    : 0;
+  const minutesUsed = squad?.minutesUsed ?? 0;
+  const minutesLimit = Math.max(1, squad?.minutesLimit ?? 5000);
+  const minutesPct = squad ? Math.min(100, Math.round((minutesUsed / minutesLimit) * 100)) : 0;
+
+  const monthlyFinancials = erp?.monthlyFinancials;
+  const paymentInsights = payments?.insights;
+  const paymentLinks = Array.isArray(payments?.paymentLinks) ? payments.paymentLinks : [];
+  const invoices = Array.isArray(payments?.invoices) ? payments.invoices : [];
+  const sheetRows = Array.isArray(sheetsAudit?.rows) ? sheetsAudit.rows : [];
+  const inventoryItems = Array.isArray(erp?.inventory) ? erp.inventory : [];
+  const staffCommissions = Array.isArray(erp?.staffCommissions) ? erp.staffCommissions : [];
+  const syncedTargets = Array.isArray(brandCtx?.syncedTargets) ? brandCtx.syncedTargets : [];
+  const squadMembers = Array.isArray(squad?.members) ? squad.members : [];
 
   return (
     <div className="flex flex-col gap-6">
       <BoardSectionHeader
-        title="Salon Owner & Enterprise Suite"
+        title="Business Owner & Enterprise Suite"
         badge={
           <Badge variant="outline" className="font-mono text-[10px]">
             /api/enterprise/*
           </Badge>
         }
-        description={`Unified payments, Google Sheets reconciliation, ERP & inventory, AI context sync (Claude / Codex / Antigravity), and Vapi Call Squad for ${workspace.name}.`}
+        description={`Unified payments, revenue collection insights, Google Sheets reconciliation, ERP & inventory, AI context sync (Claude / Codex / Antigravity), and Voice Squad for ${workspace.name}.`}
+        actions={
+          <BoardPillAction
+            variant="secondary"
+            size="sm"
+            leadingIcon={RefreshCw}
+            disabled={loadingSuite}
+            onClick={() => void loadSuiteData()}
+          >
+            {loadingSuite ? 'Refreshing...' : 'Refresh Suite'}
+          </BoardPillAction>
+        }
       />
+
+      {loadError && (
+        <BoardInnerCard className="flex flex-wrap items-center justify-between gap-3 border-destructive/40 bg-destructive/5 p-4 text-xs">
+          <div className="flex items-center gap-2 text-destructive">
+            <AlertTriangle className="size-4 shrink-0" />
+            <span>{loadError}</span>
+          </div>
+          <Button type="button" size="xs" variant="outline" onClick={() => void loadSuiteData()}>
+            Retry
+          </Button>
+        </BoardInnerCard>
+      )}
 
       {/* Top KPI Strip */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -262,10 +306,10 @@ export function EnterpriseSuiteView({ workspace, onShowToast }: EnterpriseSuiteV
             <FileSpreadsheet className="size-4 text-brand" />
           </div>
           <div className="mt-1 font-display text-2xl font-bold text-foreground">
-            {sheetsAudit ? sheetsAudit.discrepancyCount : '—'}
+            {sheetsAudit ? (sheetsAudit.discrepancyCount ?? 0) : '—'}
           </div>
           <div className="mt-1 font-mono text-[11px] text-muted-foreground">
-            {sheetsAudit ? `${sheetsAudit.rowsChecked} rows audited` : 'Loading...'}
+            {sheetsAudit ? `${sheetsAudit.rowsChecked ?? 0} rows audited` : 'Loading...'}
           </div>
         </BoardInnerCard>
 
@@ -275,26 +319,88 @@ export function EnterpriseSuiteView({ workspace, onShowToast }: EnterpriseSuiteV
             <TrendingUp className="size-4 text-emerald-500" />
           </div>
           <div className="mt-1 font-display text-2xl font-bold text-foreground">
-            {erp ? formatCents(erp.monthlyFinancials.netProfitCents) : '—'}
+            {monthlyFinancials ? formatCents(monthlyFinancials.netProfitCents) : '—'}
           </div>
           <div className="mt-1 font-mono text-[11px] text-muted-foreground">
-            {erp ? erp.monthlyFinancials.month : 'Loading...'}
+            {monthlyFinancials ? `${monthlyFinancials.month} · ${(monthlyFinancials.marginPct ?? 0).toFixed(1)}% margin` : 'Loading...'}
           </div>
         </BoardInnerCard>
 
         <BoardInnerCard className="p-4">
           <div className="flex items-center justify-between text-xs text-muted-foreground">
-            <span>Vapi Minutes Used</span>
+            <span>Voice Minutes Used</span>
             <Bot className="size-4 text-brand" />
           </div>
           <div className="mt-1 font-display text-2xl font-bold text-foreground">
-            {squad ? `${squad.minutesUsed.toLocaleString()} / ${squad.minutesLimit.toLocaleString()}` : '—'}
+            {squad ? `${minutesUsed.toLocaleString()} / ${minutesLimit.toLocaleString()}` : '—'}
           </div>
           <div className="mt-1 font-mono text-[11px] text-muted-foreground">
-            {squad ? `${squad.activeCalls} active calls · ${minutesPct}% quota` : 'Loading...'}
+            {squad ? `${squad.activeCalls ?? 0} active calls · ${minutesPct}% quota` : 'Loading...'}
           </div>
         </BoardInnerCard>
       </div>
+
+      {/* Revenue Collection & Enterprise Business Insights */}
+      <BoardTrayCard
+        title="Revenue Collection & Enterprise Business Insights"
+        description="MRR run-rate, invoice collection efficiency, net margin, overdue queue, and payout breakdown"
+        icon={Percent}
+        iconTone="success"
+        bodyVariant="tray"
+      >
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          <BoardInnerCard className="p-3.5 text-xs">
+            <div className="text-muted-foreground">Monthly Recurring (MRR)</div>
+            <div className="mt-1 font-mono text-lg font-bold text-foreground tabular-nums">
+              {paymentInsights ? formatCents(paymentInsights.mrrCents) : '—'}
+            </div>
+            <div className="mt-0.5 font-mono text-[10px] text-emerald-600">
+              Active tenant collection
+            </div>
+          </BoardInnerCard>
+          <BoardInnerCard className="p-3.5 text-xs">
+            <div className="text-muted-foreground">Collection Rate</div>
+            <div className="mt-1 font-mono text-lg font-bold text-emerald-600 tabular-nums">
+              {paymentInsights ? `${(paymentInsights.collectionRatePct ?? 0).toFixed(1)}%` : '—'}
+            </div>
+            <div className="mt-0.5 font-mono text-[10px] text-muted-foreground">
+              Paid vs. invoiced ratio
+            </div>
+          </BoardInnerCard>
+          <BoardInnerCard className="p-3.5 text-xs">
+            <div className="text-muted-foreground">Net Margin</div>
+            <div className="mt-1 font-mono text-lg font-bold text-brand tabular-nums">
+              {monthlyFinancials
+                ? `${(monthlyFinancials.marginPct ?? paymentInsights?.netMarginPct ?? 0).toFixed(1)}%`
+                : '—'}
+            </div>
+            <div className="mt-0.5 font-mono text-[10px] text-muted-foreground">
+              After COGS, payroll &amp; voice
+            </div>
+          </BoardInnerCard>
+          <BoardInnerCard className="p-3.5 text-xs">
+            <div className="text-muted-foreground">Overdue / Pending Invoices</div>
+            <div className="mt-1 font-mono text-lg font-bold text-amber-600 tabular-nums">
+              {paymentInsights ? paymentInsights.overdueInvoicesCount : '—'}
+            </div>
+            <div className="mt-0.5 font-mono text-[10px] text-muted-foreground">
+              {payments ? `${formatCents(payments.pendingCents)} awaiting payout` : 'Loading...'}
+            </div>
+          </BoardInnerCard>
+          <BoardInnerCard className="p-3.5 text-xs">
+            <div className="text-muted-foreground">Net Owner Payout</div>
+            <div className="mt-1 font-mono text-lg font-bold text-emerald-600 tabular-nums">
+              {paymentInsights ? formatCents(paymentInsights.netPayoutCents) : '—'}
+            </div>
+            <div className="mt-0.5 font-mono text-[10px] text-muted-foreground">
+              Fees:{' '}
+              {paymentInsights
+                ? formatCents((paymentInsights.platformFeeCents ?? 0) + (paymentInsights.stripeFeeCents ?? 0))
+                : '—'}
+            </div>
+          </BoardInnerCard>
+        </div>
+      </BoardTrayCard>
 
       <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
         <TabsList className="flex h-auto flex-wrap justify-start gap-1">
@@ -314,9 +420,9 @@ export function EnterpriseSuiteView({ workspace, onShowToast }: EnterpriseSuiteV
             <Volume2 className="size-3.5" />
             Brand Voices &amp; AI Context
           </TabsTrigger>
-          <TabsTrigger value="vapi-squad" className="gap-1.5 text-xs">
+          <TabsTrigger value="voice-squad" className="gap-1.5 text-xs">
             <Layers className="size-3.5" />
-            Vapi Squad &amp; Minutes
+            Voice Squad &amp; Minutes
           </TabsTrigger>
         </TabsList>
 
@@ -324,7 +430,7 @@ export function EnterpriseSuiteView({ workspace, onShowToast }: EnterpriseSuiteV
         <TabsContent value="payments" className="mt-4 grid grid-cols-1 gap-5 lg:grid-cols-12">
           <BoardTrayCard
             title="Create Customer Payment Link"
-            description="Generate instant Stripe / Telnyx Pay checkout links for deposits & packages"
+            description="Generate instant Stripe / OmniVoice Pay checkout links for deposits & packages"
             icon={CreditCard}
             iconTone="success"
             bodyVariant="tray"
@@ -381,7 +487,7 @@ export function EnterpriseSuiteView({ workspace, onShowToast }: EnterpriseSuiteV
             </BoardInnerCard>
 
             <div className="mt-3 flex flex-col gap-2">
-              {payments?.paymentLinks.map((link) => (
+              {paymentLinks.map((link) => (
                 <BoardInnerCard
                   key={link.id}
                   className="flex flex-wrap items-center justify-between gap-2 p-3 text-xs"
@@ -415,15 +521,15 @@ export function EnterpriseSuiteView({ workspace, onShowToast }: EnterpriseSuiteV
           </BoardTrayCard>
 
           <BoardTrayCard
-            title="Salon Invoices & Revenue Reconciliation"
-            description="Track paid and pending salon invoices across Stripe, Telnyx Pay, and POS"
+            title="Invoices & Revenue Reconciliation"
+            description="Track paid and pending invoices across Stripe, OmniVoice Pay, and POS"
             icon={DollarSign}
             iconTone="info"
             bodyVariant="tray"
             className="lg:col-span-7"
           >
             <div className="flex flex-col gap-2">
-              {payments?.invoices.map((inv) => (
+              {invoices.map((inv) => (
                 <BoardInnerCard
                   key={inv.id}
                   className="flex flex-wrap items-center justify-between gap-3 p-3.5 text-xs"
@@ -512,7 +618,7 @@ export function EnterpriseSuiteView({ workspace, onShowToast }: EnterpriseSuiteV
             )}
 
             <div className="flex flex-col gap-2">
-              {sheetsAudit?.rows.map((row) => (
+              {sheetRows.map((row) => (
                 <BoardInnerCard
                   key={row.rowNumber}
                   className="flex flex-wrap items-center justify-between gap-3 p-3.5 text-xs"
@@ -547,10 +653,10 @@ export function EnterpriseSuiteView({ workspace, onShowToast }: EnterpriseSuiteV
 
         {/* TAB 3: ERP & Inventory */}
         <TabsContent value="erp" className="mt-4 flex flex-col gap-5">
-          {erp && (
+          {monthlyFinancials && (
             <BoardTrayCard
-              title={`Monthly Profit vs. Cost (${erp.monthlyFinancials.month})`}
-              description="Automated P&L rollup across service revenue, inventory COGS, commissions, and Vapi/Telnyx usage"
+              title={`Monthly Profit vs. Cost (${monthlyFinancials.month})`}
+              description="Automated P&L rollup across service revenue, inventory COGS, commissions, and voice/telephony usage"
               icon={TrendingUp}
               iconTone="success"
               bodyVariant="tray"
@@ -559,31 +665,31 @@ export function EnterpriseSuiteView({ workspace, onShowToast }: EnterpriseSuiteV
                 <BoardInnerCard className="p-3 text-xs">
                   <div className="text-muted-foreground">Gross Revenue</div>
                   <div className="mt-1 font-mono text-base font-bold">
-                    {formatCents(erp.monthlyFinancials.revenueCents)}
+                    {formatCents(monthlyFinancials.revenueCents)}
                   </div>
                 </BoardInnerCard>
                 <BoardInnerCard className="p-3 text-xs">
                   <div className="text-muted-foreground">Supplies COGS</div>
                   <div className="mt-1 font-mono text-base font-bold text-amber-600">
-                    -{formatCents(erp.monthlyFinancials.cogsCents)}
+                    -{formatCents(monthlyFinancials.cogsCents)}
                   </div>
                 </BoardInnerCard>
                 <BoardInnerCard className="p-3 text-xs">
                   <div className="text-muted-foreground">Staff Payroll</div>
                   <div className="mt-1 font-mono text-base font-bold text-amber-600">
-                    -{formatCents(erp.monthlyFinancials.payrollCents)}
+                    -{formatCents(monthlyFinancials.payrollCents)}
                   </div>
                 </BoardInnerCard>
                 <BoardInnerCard className="p-3 text-xs">
-                  <div className="text-muted-foreground">Vapi + Telnyx</div>
+                  <div className="text-muted-foreground">Voice &amp; Telephony</div>
                   <div className="mt-1 font-mono text-base font-bold text-amber-600">
-                    -{formatCents(erp.monthlyFinancials.vapiCostCents)}
+                    -{formatCents(monthlyFinancials.voiceCostCents)}
                   </div>
                 </BoardInnerCard>
                 <BoardInnerCard className="p-3 text-xs">
                   <div className="text-muted-foreground">Net Profit</div>
                   <div className="mt-1 font-mono text-base font-bold text-emerald-600">
-                    {formatCents(erp.monthlyFinancials.netProfitCents)}
+                    {formatCents(monthlyFinancials.netProfitCents)}
                   </div>
                 </BoardInnerCard>
               </div>
@@ -592,15 +698,15 @@ export function EnterpriseSuiteView({ workspace, onShowToast }: EnterpriseSuiteV
 
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
             <BoardTrayCard
-              title="Salon Supplies Stock Levels"
-              description="Monitor backbar inventory and trigger one-click vendor restocks"
+              title="Inventory &amp; Stock Levels"
+              description="Monitor workspace inventory and trigger one-click vendor restocks"
               icon={Package}
               iconTone="warning"
               bodyVariant="tray"
               className="lg:col-span-6"
             >
               <div className="flex flex-col gap-2">
-                {erp?.inventory.map((item) => {
+                {inventoryItems.map((item) => {
                   const low = item.stockQty <= item.reorderThreshold;
                   return (
                     <BoardInnerCard
@@ -642,14 +748,14 @@ export function EnterpriseSuiteView({ workspace, onShowToast }: EnterpriseSuiteV
 
             <BoardTrayCard
               title="Staff Commissions"
-              description="Calculated per-stylist commission payouts from completed bookings"
+              description="Calculated per-team-member commission payouts from completed bookings"
               icon={Users}
               iconTone="purple"
               bodyVariant="tray"
               className="lg:col-span-6"
             >
               <div className="flex flex-col gap-2">
-                {erp?.staffCommissions.map((st) => (
+                {staffCommissions.map((st) => (
                   <BoardInnerCard
                     key={st.id}
                     className="flex flex-wrap items-center justify-between gap-3 p-3.5 text-xs"
@@ -784,7 +890,7 @@ export function EnterpriseSuiteView({ workspace, onShowToast }: EnterpriseSuiteV
             className="lg:col-span-5"
           >
             <div className="flex flex-col gap-2.5">
-              {brandCtx?.syncedTargets.map((target) => (
+              {syncedTargets.map((target) => (
                 <BoardInnerCard
                   key={target.target}
                   className="flex items-center justify-between gap-3 p-4 text-xs"
@@ -804,8 +910,8 @@ export function EnterpriseSuiteView({ workspace, onShowToast }: EnterpriseSuiteV
           </BoardTrayCard>
         </TabsContent>
 
-        {/* TAB 5: Vapi Call Squad & Minute Tracker */}
-        <TabsContent value="vapi-squad" className="mt-4 flex flex-col gap-5">
+        {/* TAB 5: Voice Call Squad & Minute Tracker */}
+        <TabsContent value="voice-squad" className="mt-4 flex flex-col gap-5">
           {squad && (
             <>
               <BoardTrayCard
@@ -829,10 +935,10 @@ export function EnterpriseSuiteView({ workspace, onShowToast }: EnterpriseSuiteV
                 <BoardInnerCard className="mb-3 p-4 text-xs">
                   <div className="mb-2 flex items-center justify-between">
                     <span className="font-semibold text-foreground">
-                      Monthly Vapi Voice Minute Tracker
+                      Monthly Voice Minute Tracker
                     </span>
                     <span className="font-mono text-muted-foreground">
-                      {squad.minutesUsed.toLocaleString()} / {squad.minutesLimit.toLocaleString()}{' '}
+                      {minutesUsed.toLocaleString()} / {minutesLimit.toLocaleString()}{' '}
                       mins ({minutesPct}%)
                     </span>
                   </div>
@@ -840,7 +946,7 @@ export function EnterpriseSuiteView({ workspace, onShowToast }: EnterpriseSuiteV
                 </BoardInnerCard>
 
                 <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-                  {squad.members.map((m) => (
+                  {squadMembers.map((m) => (
                     <BoardInnerCard key={m.id} className="flex flex-col gap-2 p-4 text-xs">
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-semibold text-foreground">{m.name}</span>
@@ -876,9 +982,13 @@ export function EnterpriseSuiteView({ workspace, onShowToast }: EnterpriseSuiteV
                     <BoardInnerCard className="p-4 text-xs">
                       <div className="mb-2 font-semibold text-foreground">Top Call Intents</div>
                       <ul className="flex flex-col gap-1.5 text-muted-foreground">
-                        {squad.latestAuditReport.topIntents.map((intent) => (
-                          <li key={intent}>• {intent}</li>
-                        ))}
+                        {(squad.latestAuditReport.topIntents ?? []).length > 0 ? (
+                          (squad.latestAuditReport.topIntents ?? []).map((intent) => (
+                            <li key={intent}>• {intent}</li>
+                          ))
+                        ) : (
+                          <li className="italic">No call intents recorded yet.</li>
+                        )}
                       </ul>
                     </BoardInnerCard>
                     <BoardInnerCard className="p-4 text-xs">
@@ -886,9 +996,13 @@ export function EnterpriseSuiteView({ workspace, onShowToast }: EnterpriseSuiteV
                         Recommended Owner Actions
                       </div>
                       <ul className="flex flex-col gap-1.5 text-muted-foreground">
-                        {squad.latestAuditReport.recommendations.map((rec) => (
-                          <li key={rec}>• {rec}</li>
-                        ))}
+                        {(squad.latestAuditReport.recommendations ?? []).length > 0 ? (
+                          (squad.latestAuditReport.recommendations ?? []).map((rec) => (
+                            <li key={rec}>• {rec}</li>
+                          ))
+                        ) : (
+                          <li className="italic">No recommendations yet.</li>
+                        )}
                       </ul>
                     </BoardInnerCard>
                   </div>

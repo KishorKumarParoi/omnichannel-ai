@@ -283,3 +283,174 @@ def test_exec_assistant_ghl_sync_and_lead_scoring(isolated_workspace_env):
     )
     assert scored["lead_score"] == "HIGH"
     assert scored["provider"] == "deterministic_fallback"
+
+
+def test_workspace_agents_crud_and_task_assignment(isolated_workspace_env):
+    h_a = isolated_workspace_env["alpha"]
+    h_b = isolated_workspace_env["beta"]
+
+    created = client.post(
+        "/api/workspace/agents",
+        headers=h_a,
+        json={
+            "name": "Aria Sales Closer",
+            "roleTitle": "Outbound Sales Specialist",
+            "agentType": "sales",
+            "channels": ["Voice", "WhatsApp"],
+            "greetingScript": "Hi! Let's lock in your VIP consultation.",
+        },
+    )
+    assert created.status_code == 200
+    agent = created.json()["agent"]
+    assert agent["name"] == "Aria Sales Closer"
+    assert agent["agent_type"] == "sales"
+
+    assert len(client.get("/api/workspace/agents", headers=h_a).json()["agents"]) == 1
+    assert len(client.get("/api/workspace/agents", headers=h_b).json()["agents"]) == 0
+
+    # Cross-tenant update blocked
+    assert client.patch(f"/api/workspace/agents/{agent['id']}", headers=h_b, json={"status": "Paused"}).status_code == 403
+    patched = client.patch(f"/api/workspace/agents/{agent['id']}", headers=h_a, json={"status": "Paused"})
+    assert patched.status_code == 200
+    assert patched.json()["agent"]["status"] == "Paused"
+
+    task_res = client.post(
+        f"/api/workspace/agents/{agent['id']}/tasks",
+        headers=h_a,
+        json={"title": "Follow up warm bridal leads", "priority": "high"},
+    )
+    assert task_res.status_code == 200
+    assert task_res.json()["task"]["title"] == "Follow up warm bridal leads"
+
+    listed = client.get("/api/workspace/agents", headers=h_a).json()["agents"]
+    assert len(listed[0]["tasks"]) == 1
+    assert client.delete(f"/api/workspace/agents/{agent['id']}", headers=h_a).status_code == 200
+    assert client.get("/api/workspace/agents", headers=h_a).json()["agents"] == []
+
+
+def test_feedback_summary_executive_analytics_and_jira_aliases(isolated_workspace_env):
+    from backend.database import save_call_log
+
+    h_a = isolated_workspace_env["alpha"]
+    save_call_log(
+        {
+            "call_id": "fb-call-1",
+            "tenant_id": "salon_alpha",
+            "caller_name": "Claire Bennett",
+            "caller_phone": "+16175550141",
+            "service_name": "Balayage",
+            "call_outcome": "Appointment Booked",
+            "sentiment": "Positive",
+            "summary": "Happy with same-day slot.",
+            "recording_url": "https://cdn.omnivoice.chat/rec/1.mp3",
+            "duration_seconds": 145,
+            "structured_data": {},
+        }
+    )
+    save_call_log(
+        {
+            "call_id": "fb-call-2",
+            "tenant_id": "salon_alpha",
+            "caller_name": "Samir Patel",
+            "caller_phone": "+16175550142",
+            "service_name": "Keratin",
+            "call_outcome": "Escalated",
+            "sentiment": "Negative",
+            "summary": "Requested refund escalation.",
+            "duration_seconds": 95,
+            "structured_data": {},
+        }
+    )
+
+    fb = client.get("/api/workspace/feedback/summary", headers=h_a)
+    assert fb.status_code == 200
+    fb_data = fb.json()
+    assert fb_data["activity_breakdown"]["active"] >= 1
+    assert fb_data["temperature_breakdown"]["hot"] >= 1
+    assert fb_data["needs_attention_count"] >= 1
+    assert len(fb_data["call_samples"]) == 2
+    assert len(fb_data["feedback_history"]) == 2
+
+    exec_an = client.get("/api/workspace/analytics/executive?period_days=30", headers=h_a)
+    assert exec_an.status_code == 200
+    ex = exec_an.json()
+    assert "financials" in ex
+    assert "unit_economics" in ex
+    assert "booking_source_attribution" in ex
+    assert "top_social_channels" in ex
+    assert len(ex["growth_opportunities"]) >= 1
+
+    # Jira tasks aliases forward cleanly to Kanban board
+    j_create = client.post(
+        "/api/workspace/jira/tasks",
+        headers=h_a,
+        json={"key": "OMN-301", "title": "Wire voice analytics", "column": "in_progress", "priority": "High", "assignee": "Maya Lin", "points": 5},
+    )
+    assert j_create.status_code == 200
+    j_task = j_create.json()["task"]
+    assert j_task["column"] == "in_progress"
+
+    j_list = client.get("/api/workspace/jira/tasks", headers=h_a)
+    assert j_list.status_code == 200
+    assert len(j_list.json()["tasks"]) == 1
+    assert j_list.json()["tasks"][0]["key"] == "OMN-301"
+
+    j_move = client.patch(f"/api/workspace/jira/tasks/{j_task['id']}", headers=h_a, json={"column": "done"})
+    assert j_move.status_code == 200
+    assert j_move.json()["task"]["column"] == "done"
+    assert len(client.get("/api/workspace/kanban/board", headers=h_a).json()["board"]["tasks"]) == 1
+    assert client.delete(f"/api/workspace/jira/tasks/{j_task['id']}", headers=h_a).status_code == 200
+
+
+def test_morning_greeting_crm_webhook_and_support_endpoints(isolated_workspace_env):
+    h_a = isolated_workspace_env["alpha"]
+    h_b = isolated_workspace_env["beta"]
+
+    assert client.post(
+        "/api/workspace/crm/customers",
+        headers=h_a,
+        json={"name": "Elena Vance", "phone": "+16175550199"},
+    ).status_code == 200
+
+    mg_post = client.post(
+        "/api/workspace/automations/morning-greeting",
+        headers=h_a,
+        json={"enabled": True, "send_time": "08:00", "template_message": "Good morning! 20% off today.", "run_now": True, "dry_run": True},
+    )
+    assert mg_post.status_code == 200
+    assert mg_post.json()["rule"]["enabled"] is True
+    assert mg_post.json()["latest_run"]["status"] == "simulated_dry_run"
+    assert mg_post.json()["latest_run"]["recipients_count"] == 1
+
+    mg_get = client.get("/api/workspace/automations/morning-greeting", headers=h_a)
+    assert mg_get.status_code == 200
+    assert len(mg_get.json()["runs"]) == 1
+
+    whk = client.post(
+        "/api/workspace/integrations/crm-webhook-test",
+        headers=h_a,
+        json={"provider": "gohighlevel", "location_id": "loc_123", "webhook_url": "https://hooks.example.com/ghl"},
+    )
+    assert whk.status_code == 200
+    assert whk.json()["provider"] == "gohighlevel"
+    assert whk.json()["mode"] == "simulated_offline"
+
+    t_res = client.post(
+        "/api/workspace/support/tickets",
+        headers=h_a,
+        json={"subject": "Need phone number port", "description": "Please port +16175550188", "category": "voice"},
+    )
+    assert t_res.status_code == 200
+    assert t_res.json()["ticket"]["assigned_agent"] == "Voice & Telephony Specialist"
+    assert len(client.get("/api/workspace/support/tickets", headers=h_a).json()["tickets"]) == 1
+    assert len(client.get("/api/workspace/support/tickets", headers=h_b).json()["tickets"]) == 0
+
+    ai_chat = client.post(
+        "/api/workspace/support/ai-chat",
+        headers=h_a,
+        json={"message": "Please connect me to a human engineer", "request_human_handoff": True},
+    )
+    assert ai_chat.status_code == 200
+    assert ai_chat.json()["handoff_triggered"] is True
+    assert ai_chat.json()["ticket"]["priority"] == "Urgent"
+

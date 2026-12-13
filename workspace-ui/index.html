@@ -3,12 +3,34 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>OmniVoice.chat: AI receptionist for busy front desks</title>
-<meta name="description" content="OmniVoice answers phone calls, WhatsApp, Instagram, Messenger, and web chat around the clock and locks bookings into Google Calendar.">
+<title>OmniVoice | AI Receptionist for Calls, Chat &amp; Booking</title>
+<meta name="description" content="OmniVoice answers calls and messages across WhatsApp, Instagram, Messenger and web chat, and books appointments in Google Calendar.">
 <meta property="og:type" content="website">
-<meta property="og:title" content="OmniVoice.chat: AI receptionist for busy front desks">
-<meta property="og:description" content="24/7 phone and messaging receptionist with real-time Google Calendar slot locking.">
-<meta property="og:image" content="/share.jpg">
+<meta property="og:site_name" content="OmniVoice">
+<meta property="og:url" content="https://omnivoice.chat/">
+<meta property="og:title" content="OmniVoice | AI Receptionist for Calls, Chat &amp; Booking">
+<meta property="og:description" content="Manage calls and messages in one inbox and book appointments in Google Calendar.">
+<meta property="og:image" content="https://omnivoice.chat/share.jpg">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "WebSite",
+  "name": "OmniVoice",
+  "alternateName": "OmniVoice.chat",
+  "url": "https://omnivoice.chat/"
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "OmniVoice",
+  "applicationCategory": "BusinessApplication",
+  "operatingSystem": "Web",
+  "url": "https://omnivoice.chat/",
+  "description": "OmniVoice answers calls and messages across WhatsApp, Instagram, Messenger and web chat, and books appointments in Google Calendar."
+}
+</script>
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="/favicon.ico" sizes="32x32">
@@ -21,32 +43,34 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://clerk.omnivoice.chat" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Host+Grotesk:wght@400..700&family=JetBrains+Mono:wght@400..500&display=swap" rel="stylesheet">
-<script>
-  window.__clerk_publishable_key = "pk_live_Y2xlcmsub21uaXZvaWNlLmNoYXQk";
-</script>
-<script
-  async
-  crossorigin="anonymous"
-  data-clerk-publishable-key="pk_live_Y2xlcmsub21uaXZvaWNlLmNoYXQk"
-  src="https://clerk.omnivoice.chat/npm/@clerk/clerk-js@5/dist/clerk.browser.js"
-></script>
+<link rel="dns-prefetch" href="https://api.vapi.ai">
+<link rel="prefetch" href="/workspace">
+<link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Host+Grotesk:wght@400..700&family=JetBrains+Mono:wght@400..500&display=swap">
+<link href="https://fonts.googleapis.com/css2?family=Host+Grotesk:wght@400..700&family=JetBrains+Mono:wght@400..500&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+<noscript><link href="https://fonts.googleapis.com/css2?family=Host+Grotesk:wght@400..700&family=JetBrains+Mono:wght@400..500&display=swap" rel="stylesheet"></noscript>
 <link rel="stylesheet" href="/assets/system.css">
 <link rel="stylesheet" href="/assets/ui/cards.css">
-<link rel="stylesheet" href="/assets/motion/motion.css">
 <link rel="stylesheet" href="/assets/backgrounds/backgrounds.css">
 <link rel="stylesheet" href="/assets/layout/layout.css">
-<link rel="stylesheet" href="/assets/icons/icon.css">
 <link rel="stylesheet" href="/assets/ui/base.css">
 <link rel="stylesheet" href="/assets/ui/window/fragment.css">
-<link rel="stylesheet" href="/assets/ui/chat/fragment.css">
-<link rel="stylesheet" href="/assets/ui/voice/fragment.css">
-<link rel="stylesheet" href="/assets/ui/notify/fragment.css">
-<link rel="stylesheet" href="/assets/ui/toggles/fragment.css">
-<link rel="stylesheet" href="/assets/ui/checklist/fragment.css">
-<link rel="stylesheet" href="/assets/ui/calendar/fragment.css">
-<link rel="stylesheet" href="/assets/diagrams/diagram.css">
-<link rel="stylesheet" href="/assets/moments/counter-rolls/moment.css">
+<link rel="stylesheet" href="/assets/motion/motion.css" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="/assets/icons/icon.css" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="/assets/ui/chat/fragment.css" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="/assets/ui/voice/fragment.css" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="/assets/ui/notify/fragment.css" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="/assets/ui/toggles/fragment.css" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="/assets/ui/checklist/fragment.css" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="/assets/ui/calendar/fragment.css" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="/assets/diagrams/diagram.css" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="/assets/moments/counter-rolls/moment.css" media="print" onload="this.media='all'">
+<style>
+  /* Performance: skip off-screen paint/layout until near viewport */
+  main > section:nth-of-type(n+3) {
+    content-visibility: auto;
+    contain-intrinsic-size: 1px 640px;
+  }
+</style>
 <style>
 :root {
   --p-bg: #1c1c1c; --p-surface: #262626; --p-ink: #f1f1ef; --p-muted: #9a9b96;
@@ -62,7 +86,7 @@
 }
 </style>
 <script>document.documentElement.classList.add('m-enter');setTimeout(()=>document.documentElement.classList.add('m-enter-done'),700)</script>
-<script src="/assets/backgrounds/backgrounds.js"></script>
+<script src="/assets/backgrounds/backgrounds.js" defer></script>
 <script>document.documentElement.classList.add('mo-js');setTimeout(()=>document.documentElement.classList.add('mo-safe'),2500)</script>
 <link rel="modulepreload" href="/assets/moments/moments.js">
 <link rel="modulepreload" href="/assets/moments/lib.js">
@@ -201,7 +225,7 @@
               <p class="t-label">Connect</p>
               <a href="#integrations">Integrations<span>Calendar, voice, and CRMs</span></a>
               <a href="#book">Demo calendar<span>Test booking on your schedule</span></a>
-              <a href="workspace.html">Sample workspace<span>Explore the demo dashboard</span></a>
+              <a href="/workspace?sample=1">Sample workspace<span>Explore the demo dashboard</span></a>
             </div>
           </div>
         </div>
@@ -211,9 +235,9 @@
       <div class="nav__item"><a class="nav__link" href="#faq">Questions</a></div>
     </nav>
     <div class="nav__actions" style="gap:10px;">
-      <a class="nav__link" href="workspace.html" onclick="if(window.Clerk&&window.Clerk.openSignIn){event.preventDefault();window.Clerk.openSignIn({afterSignInUrl:'/workspace.html',afterSignUpUrl:'/workspace.html'});}">Log in</a>
-      <a class="nav__link" href="workspace.html" onclick="if(window.Clerk&&window.Clerk.openSignUp){event.preventDefault();window.Clerk.openSignUp({afterSignInUrl:'/workspace.html',afterSignUpUrl:'/workspace.html'});}">Sign up</a>
-      <a class="nav__link" href="workspace.html?sample=1">Sample</a>
+      <button type="button" class="nav__link" id="nav-login-btn" style="background:none;border:0;cursor:pointer;" onclick="window.openOmniAuthModal('signin')">Log in</button>
+      <button type="button" class="nav__link" id="nav-signup-btn" style="background:none;border:0;cursor:pointer;" onclick="window.openOmniAuthModal('signup')">Sign up</button>
+      <a class="nav__link" href="/workspace?sample=1">Sample</a>
       <a class="btn btn--primary" href="#book">Book a demo</a>
     </div>
     <button class="nav__toggle" type="button" aria-expanded="false" aria-label="Menu">
@@ -232,7 +256,7 @@
           <p class="hero__lead">OmniVoice answers phone calls, WhatsApp, Instagram, Messenger, and web chat 24/7, locking appointments straight into Google Calendar.</p>
           <div class="btn-row">
             <a class="btn btn--primary" href="#book">Book a demo<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a>
-            <a class="btn btn--secondary" href="workspace.html">Open workspace</a>
+            <a class="btn btn--secondary" href="/workspace">Open workspace</a>
           </div>
           <p class="hero__proof">Target response under 500 ms across 5 live channels.</p>
         </div>
@@ -295,7 +319,7 @@
         </div>
         <div class="span-6 start-7 stack-4">
           <p>Phone transcripts, WhatsApp, Instagram, Messenger, and web chat arrive in one queue next to the active thread and calendar hold.</p>
-          <p><a class="link" href="workspace.html">Explore the sample console</a></p>
+          <p><a class="link" href="/workspace?sample=1">Explore the sample console</a></p>
         </div>
       </div>
       <div class="ui app fill" role="img" aria-label="OmniVoice queue beside an active WhatsApp booking thread" data-ui-pause-host>
@@ -530,10 +554,10 @@
       <div class="grid">
         <div class="span-5 stack-5">
           <h2 id="integrations-h">Calendar and messaging integrations</h2>
-          <p>OmniVoice reads live availability from Google Calendar, routes local phone numbers over Twilio SIP, and replies across Meta channels from one webhook server.</p>
+          <p>OmniVoice reads live availability from Google Calendar, routes local phone numbers over cloud SIP, and replies across Meta channels from one webhook server.</p>
           <ul class="rows">
             <li><span class="rows__name">Google Calendar</span><span class="rows__value">2-way sync</span></li>
-            <li><span class="rows__name">Twilio SIP &amp; SMS</span><span class="rows__value">Local numbers</span></li>
+            <li><span class="rows__name">Cloud SIP &amp; SMS</span><span class="rows__value">Local numbers</span></li>
             <li><span class="rows__name">Meta channels</span><span class="rows__value">WhatsApp, IG, FB</span></li>
           </ul>
           <p><a class="link" href="#book">Schedule a channel walkthrough</a></p>
@@ -543,14 +567,14 @@
             <script type="application/json">
             {
               "layout": "hub",
-              "alt": "OmniVoice connects Phone, WhatsApp, Instagram, Messenger, Google Calendar, Twilio, Gmail and HubSpot.",
+              "alt": "OmniVoice connects Phone, WhatsApp, Instagram, Messenger, Google Calendar, Cloud Telephony, Gmail and HubSpot.",
               "center": { "label": "OmniVoice", "icon": "ui:phone-call" },
               "spokes": [
                 { "label": "Google Calendar", "icon": "google-calendar" },
                 { "label": "WhatsApp", "icon": "whatsapp" },
                 { "label": "Instagram", "icon": "instagram" },
                 { "label": "Messenger", "icon": "messenger" },
-                { "label": "Twilio", "icon": "twilio" },
+                { "label": "Cloud Voice", "icon": "ui:phone-call" },
                 { "label": "Gmail", "icon": "gmail" },
                 { "label": "HubSpot", "icon": "hubspot" },
                 { "label": "Slack", "icon": "slack" }
@@ -648,8 +672,8 @@
               <p style="margin:0 0 8px;font-weight:600;color:#09DD98;" id="demo-result-title">Demo Confirmed &amp; Workspace Provisioned</p>
               <p class="t-small" style="margin:0 0 12px;" id="demo-result-desc"></p>
               <div style="display:flex;flex-wrap:wrap;gap:8px;">
-                <a id="demo-workspace-link" class="btn btn--primary" href="workspace.html" target="_blank" rel="noopener">Open Realtime Workspace (Clerk Login)</a>
-                <a id="demo-invite-link" class="btn btn--ghost" href="workspace.html?tab=team" target="_blank" rel="noopener">Invite Team Members</a>
+                <a id="demo-workspace-link" class="btn btn--primary" href="/workspace" target="_blank" rel="noopener">Open Realtime Workspace (Clerk Login)</a>
+                <a id="demo-invite-link" class="btn btn--ghost" href="/workspace?tab=team" target="_blank" rel="noopener">Invite Team Members</a>
                 <a id="demo-meet-link" class="btn btn--ghost" href="https://meet.google.com" target="_blank" rel="noopener">Join Google Meet</a>
                 <a id="demo-cal-link" class="btn btn--ghost" href="https://calendar.google.com" target="_blank" rel="noopener">Add to Calendar</a>
               </div>
@@ -678,7 +702,7 @@
                 <div class="ui-cal__events">
                   <div class="ui-cal__ev" data-ev="7">
                     <span class="ui-cal__date"><b>7</b><i>Dec</i></span>
-                    <span class="ui-cal__evtext"><span class="ui-cal__evtitle">SIP &amp; Vapi line check</span><span class="ui-cal__evsub">Suite 1 live test call</span></span>
+                    <span class="ui-cal__evtext"><span class="ui-cal__evtitle">SIP &amp; Cloud Voice line check</span><span class="ui-cal__evsub">Suite 1 live test call</span></span>
                   </div>
                   <div class="ui-cal__ev" data-ev="10">
                     <span class="ui-cal__date"><b>10</b><i>Dec</i></span>
@@ -698,59 +722,399 @@
   </section>
 </main>
 
-<!-- Screen 9: Dealt Footer Statement + Close Type -->
-<footer class="footer closing footer--statement" id="contact" aria-labelledby="close-h">
-  <div class="wrap">
-    <div class="closing__cta close--type">
-      <div class="section-head">
-        <h2 id="close-h">Start OmniVoice calls and chats today</h2>
-      </div>
+<!-- Screen 9: Editorial 3-Doodle Curved-Hill & Dot-Matrix OmniVoice Footer -->
+<style>
+  .ov-hill-footer {
+    position: relative;
+    width: 100%;
+    overflow: hidden;
+    background: #142a1e !important;
+    color: #c7ddd0 !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    border-top: none !important;
+  }
+  .ov-hill-footer__sky {
+    position: relative;
+    width: 100%;
+    background: linear-gradient(180deg, #131c36 0%, #172342 58%, #1a294d 100%);
+    padding-top: 64px;
+    content-visibility: auto;
+    contain-intrinsic-size: 1px 420px;
+    contain: layout style paint;
+  }
+  .ov-hill-footer__cta {
+    max-width: 780px;
+    margin: 0 auto 36px;
+    padding: 0 24px;
+    text-align: center;
+  }
+  .ov-hill-footer__cta h2 {
+    color: #f4f7fb !important;
+    font-size: clamp(1.75rem, 3.6vw, 2.75rem);
+    font-weight: 700;
+    letter-spacing: -0.03em;
+    margin: 0 0 20px;
+  }
+  .ov-hill-footer__parade-stage {
+    position: relative;
+    z-index: 20;
+    width: 100%;
+    height: 118px;
+    overflow: hidden;
+    margin-bottom: -34px;
+    pointer-events: auto;
+  }
+  .ov-hill-footer__doodles {
+    position: absolute;
+    bottom: 6px;
+    left: 0;
+    display: flex;
+    align-items: flex-end;
+    gap: clamp(36px, 6vw, 72px);
+    will-change: transform;
+    animation: ov-parade-walk 20s linear infinite;
+  }
+  .ov-hill-footer__parade-stage:hover .ov-hill-footer__doodles {
+    animation-play-state: paused;
+  }
+  .ov-doodle {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    background: transparent;
+    border: 0;
+    padding: 0;
+    cursor: pointer;
+    transform-origin: center bottom;
+    animation: ov-walk-bob 0.62s ease-in-out infinite;
+  }
+  .ov-doodle--pink { animation-delay: 0s; }
+  .ov-doodle--blue { animation-delay: 0.2s; }
+  .ov-doodle--green { animation-delay: 0.4s; }
+  .ov-doodle:hover,
+  .ov-doodle:focus-visible {
+    outline: none;
+  }
+  .ov-doodle__placard {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 10px;
+    margin-bottom: 2px;
+    border-radius: 7px;
+    background: #ffffff;
+    color: #0f172a;
+    font-family: ui-sans-serif, system-ui, -apple-system, sans-serif;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    white-space: nowrap;
+    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.32), inset 0 -2px 0 rgba(15, 23, 42, 0.12);
+    border: 1.5px solid rgba(15, 23, 42, 0.14);
+    transform-origin: center bottom;
+    animation: ov-placard-sway 0.62s ease-in-out infinite;
+  }
+  .ov-doodle__placard::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    bottom: -10px;
+    width: 3px;
+    height: 10px;
+    transform: translateX(-50%);
+    background: #d97706;
+    border-radius: 1.5px;
+  }
+  .ov-doodle__dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 999px;
+    flex-shrink: 0;
+  }
+  .ov-doodle .ov-foot-l {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: ov-step-l 0.62s ease-in-out infinite;
+  }
+  .ov-doodle .ov-foot-r {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: ov-step-r 0.62s ease-in-out infinite;
+  }
+  @keyframes ov-parade-walk {
+    0% { transform: translate3d(-440px, 0, 0); }
+    100% { transform: translate3d(calc(100vw + 80px), 0, 0); }
+  }
+  @keyframes ov-walk-bob {
+    0%, 100% { transform: translateY(0px) rotate(-2deg); }
+    50% { transform: translateY(-6px) rotate(2deg); }
+  }
+  @keyframes ov-placard-sway {
+    0%, 100% { transform: rotate(-2.5deg); }
+    50% { transform: rotate(2.5deg); }
+  }
+  @keyframes ov-step-l {
+    0%, 100% { transform: translate(0px, 0px); }
+    50% { transform: translate(3.5px, -3px); }
+  }
+  @keyframes ov-step-r {
+    0%, 100% { transform: translate(3.5px, -3px); }
+    50% { transform: translate(0px, 0px); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .ov-hill-footer__doodles {
+      position: static;
+      justify-content: center;
+      animation: none !important;
+      transform: none !important;
+    }
+    .ov-doodle,
+    .ov-doodle__placard,
+    .ov-doodle .ov-foot-l,
+    .ov-doodle .ov-foot-r {
+      animation: none !important;
+      transform: none !important;
+    }
+  }
+  .ov-hill-footer__wave {
+    position: relative;
+    z-index: 10;
+    width: 100%;
+    line-height: 0;
+  }
+  .ov-hill-footer__wave svg {
+    display: block;
+    width: 100%;
+    height: clamp(68px, 8vw, 118px);
+  }
+  .ov-hill-footer__bar {
+    position: relative;
+    z-index: 10;
+    max-width: 1120px;
+    margin: 0 auto;
+    padding: 52px 24px 36px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 20px;
+  }
+  .ov-hill-footer__brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 13px;
+    font-weight: 500;
+    color: #b6cfc0;
+  }
+  .ov-hill-footer__mascot-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    border-radius: 6px;
+    background: #247bff;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+  }
+  .ov-hill-footer__nav {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 12px 20px;
+    font-size: 13px;
+  }
+  .ov-hill-footer__nav a {
+    color: #9cb9a8;
+    text-decoration: none;
+    transition: color 150ms ease;
+  }
+  .ov-hill-footer__nav a:hover {
+    color: #ffffff;
+  }
+  .ov-hill-footer__social {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    background: rgba(255, 255, 255, 0.08);
+    color: #c7ddd0 !important;
+    font-weight: 700;
+    font-size: 12px;
+  }
+  .ov-hill-footer__social:hover {
+    background: rgba(255, 255, 255, 0.16);
+    color: #ffffff !important;
+  }
+  .ov-hill-footer__wordmark {
+    position: relative;
+    max-width: 1440px;
+    margin: 0 auto;
+    padding: 8px 12px 0;
+    overflow: hidden;
+    user-select: none;
+  }
+  .ov-hill-footer__wordmark svg {
+    display: block;
+    width: 100%;
+    height: auto;
+    transform: translateY(10%);
+  }
+  @media (max-width: 768px) {
+    .ov-hill-footer__bar {
+      flex-direction: column;
+      text-align: center;
+      padding-top: 40px;
+    }
+  }
+</style>
+
+<footer class="footer ov-hill-footer" id="contact" aria-labelledby="close-h">
+  <div class="ov-hill-footer__sky">
+    <div class="ov-hill-footer__cta">
+      <h2 id="close-h">Start OmniVoice calls and chats today</h2>
       <a class="btn btn--primary btn--xl btn--wide" href="#book">Book a demo<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a>
     </div>
-    <div class="closing__links">
-      <div class="grid">
-        <div class="span-4 stack-4">
-          <a class="nav__logo" href="#top"><svg viewBox="0 0 256 256" fill="none" aria-hidden="true" width="24" height="24"><path d="M 54.8 54.8 A 103.5 103.5 0 0 1 201.2 201.2 A 12 12 0 0 1 184.2 184.2 A 79.5 79.5 0 0 0 71.8 71.8 A 12 12 0 0 1 54.8 54.8 Z" fill="currentColor"/><path d="M 154.8 228 A 103.5 103.5 0 0 1 28 101.2 A 12 12 0 0 1 51.2 107.4 A 79.5 79.5 0 0 0 148.6 204.8 A 12 12 0 0 1 154.8 228 Z" fill="currentColor"/><path d="M 170.1 85.9 A 59.5 59.5 0 0 1 85.9 170.1 A 11 11 0 0 1 101.5 154.5 A 37.5 37.5 0 0 0 154.5 101.5 A 11 11 0 0 1 170.1 85.9 Z" fill="#09DD98"/><circle cx="128" cy="128" r="17" fill="currentColor"/></svg>OmniVoice</a>
-          <p class="footer__lede">AI receptionist for phone, WhatsApp, Instagram, Messenger, and web chat.</p>
-        </div>
-        <div class="span-2 footer__col">
-          <h3>Product</h3>
-          <ul>
-            <li><a href="#product">Inbox queue</a></li>
-            <li><a href="#features">Desk features</a></li>
-            <li><a href="#facts">Timing specs</a></li>
-          </ul>
-        </div>
-        <div class="span-2 footer__col">
-          <h3>Channels</h3>
-          <ul>
-            <li><a href="#integrations">Integrations</a></li>
-            <li><a href="#features">Voice calls</a></li>
-            <li><a href="#integrations">Calendar sync</a></li>
-          </ul>
-        </div>
-        <div class="span-2 footer__col">
-          <h3>Workspace</h3>
-          <ul>
-            <li><a href="workspace.html">Sample workspace</a></li>
-            <li><a href="#faq">Questions</a></li>
-          </ul>
-        </div>
-        <div class="span-2 footer__col">
-          <h3>Start</h3>
-          <ul>
-            <li><a href="#book">Book a demo</a></li>
-            <li><a href="#facts">Coverage limits</a></li>
-          </ul>
-        </div>
-      </div>
-      <div class="footer__legal">
-        <span>&copy; 2026 OmniVoice.chat</span>
-        <span class="footer__legal-links"><a href="privacy.html">Privacy</a><a href="terms.html">Terms</a></span>
-        <div class="socials"></div>
-        <span class="t-small muted footer__credits">Product names and logos are trademarks of their owners.</span>
+
+    <!-- 3 Walking Doodle Mascots Carrying Placards Left -> Right Across the Hill -->
+    <div class="ov-hill-footer__parade-stage" aria-label="OmniVoice AI Receptionist Mascots Parade">
+      <div class="ov-hill-footer__doodles">
+        <button type="button" class="ov-doodle ov-doodle--pink" aria-label="24/7 Instant Greeting">
+          <span class="ov-doodle__placard">
+            <span class="ov-doodle__dot" style="background:#FF2E88"></span>
+            24/7 Greeting
+          </span>
+          <svg viewBox="0 0 64 68" width="54" height="58" aria-hidden="true">
+            <path d="M14 26 C8 20, 8 11, 13 10 C17 9, 19 16, 21 22" fill="#FF2E88"/>
+            <path d="M50 26 C56 20, 56 11, 51 10 C47 9, 45 16, 43 22" fill="#FF2E88"/>
+            <rect x="15" y="13" width="34" height="39" rx="17" fill="#FF2E88"/>
+            <ellipse class="ov-foot-l" cx="25" cy="54" rx="5.5" ry="4" fill="#E11D74"/>
+            <ellipse class="ov-foot-r" cx="39" cy="54" rx="5.5" ry="4" fill="#E11D74"/>
+            <path d="M24 27 Q26.5 23.5 29 27" fill="none" stroke="#1C0C17" stroke-width="2.4" stroke-linecap="round"/>
+            <path d="M35 27 Q37.5 23.5 40 27" fill="none" stroke="#1C0C17" stroke-width="2.4" stroke-linecap="round"/>
+            <circle cx="21" cy="31" r="2.2" fill="#FF8EC0" opacity="0.7"/>
+            <circle cx="43" cy="31" r="2.2" fill="#FF8EC0" opacity="0.7"/>
+            <path d="M29.5 32 Q32 34.5 34.5 32" fill="none" stroke="#1C0C17" stroke-width="1.8" stroke-linecap="round"/>
+          </svg>
+        </button>
+
+        <button type="button" class="ov-doodle ov-doodle--blue" aria-label="OmniVoice AI Receptionist">
+          <span class="ov-doodle__placard">
+            <span class="ov-doodle__dot" style="background:#247BFF"></span>
+            AI Receptionist
+          </span>
+          <svg viewBox="0 0 76 82" width="66" height="72" aria-hidden="true">
+            <path d="M55 34 C66 26, 70 11, 63 8 C58 6, 53 16, 51 24" fill="#247BFF"/>
+            <path d="M19 38 C12 40, 12 50, 20 51" fill="#1D66DB"/>
+            <rect x="16" y="13" width="42" height="52" rx="21" fill="#247BFF"/>
+            <ellipse class="ov-foot-l" cx="29" cy="67" rx="7" ry="4.5" fill="#1859C5"/>
+            <ellipse class="ov-foot-r" cx="45" cy="67" rx="7" ry="4.5" fill="#1859C5"/>
+            <circle cx="31" cy="30" r="3" fill="#0B1933"/>
+            <circle cx="43" cy="30" r="3" fill="#0B1933"/>
+            <circle cx="32" cy="29" r="0.9" fill="#FFFFFF"/>
+            <circle cx="44" cy="29" r="0.9" fill="#FFFFFF"/>
+            <path d="M34 36 Q37 39 40 36" fill="none" stroke="#0B1933" stroke-width="2" stroke-linecap="round"/>
+            <rect x="24" y="42" width="26" height="17" rx="4" fill="#FFFFFF"/>
+            <rect x="28" y="46" width="10" height="2.6" rx="1.3" fill="#247BFF"/>
+            <rect x="28" y="51" width="16" height="2.4" rx="1.2" fill="#93C5FD"/>
+            <circle cx="45" cy="47.3" r="2.2" fill="#10B981"/>
+          </svg>
+        </button>
+
+        <button type="button" class="ov-doodle ov-doodle--green" aria-label="Zero Missed Calls">
+          <span class="ov-doodle__placard">
+            <span class="ov-doodle__dot" style="background:#16D26E"></span>
+            Zero Missed Calls
+          </span>
+          <svg viewBox="0 0 64 68" width="54" height="58" aria-hidden="true">
+            <rect x="16" y="16" width="32" height="38" rx="16" fill="#16D26E"/>
+            <ellipse cx="14.5" cy="38" rx="3.5" ry="6" fill="#11B45D"/>
+            <ellipse cx="49.5" cy="38" rx="3.5" ry="6" fill="#11B45D"/>
+            <ellipse class="ov-foot-l" cx="26" cy="56" rx="5.5" ry="3.8" fill="#0F9C50"/>
+            <ellipse class="ov-foot-r" cx="38" cy="56" rx="5.5" ry="3.8" fill="#0F9C50"/>
+            <rect x="20" y="25" width="11" height="8" rx="3" fill="#0D1F17"/>
+            <rect x="33" y="25" width="11" height="8" rx="3" fill="#0D1F17"/>
+            <rect x="30.5" y="28" width="3" height="2" fill="#0D1F17"/>
+            <circle cx="24" cy="28" r="1.1" fill="#A7F3D0"/>
+            <circle cx="37" cy="28" r="1.1" fill="#A7F3D0"/>
+            <path d="M29.5 37.5 Q32 39.5 35 37" fill="none" stroke="#0D1F17" stroke-width="1.8" stroke-linecap="round"/>
+          </svg>
+        </button>
       </div>
     </div>
+
+    <!-- Double-layer Sweeping Evergreen Hill -->
+    <div class="ov-hill-footer__wave" aria-hidden="true">
+      <svg viewBox="0 0 1440 130" preserveAspectRatio="none">
+        <path d="M0,78 C360,18 680,10 1040,56 C1220,78 1345,76 1440,62 L1440,130 L0,130 Z" fill="#1d3d2b"/>
+        <path d="M0,96 C380,34 720,26 1080,72 C1250,94 1365,92 1440,80 L1440,130 L0,130 Z" fill="#142a1e"/>
+      </svg>
+    </div>
+  </div>
+
+  <!-- Compact Editorial Links Bar -->
+  <div class="ov-hill-footer__bar">
+    <div class="ov-hill-footer__brand">
+      <a class="ov-hill-footer__mascot-badge" href="/workspace" aria-label="Open OmniVoice Workspace">
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+          <circle cx="9" cy="11" r="1.7" fill="#0B1933"/>
+          <circle cx="15" cy="11" r="1.7" fill="#0B1933"/>
+          <path d="M9.5 15 Q12 17 14.5 15" fill="none" stroke="#0B1933" stroke-width="1.6" stroke-linecap="round"/>
+        </svg>
+      </a>
+      <span>OmniVoice Inc. 2026. All Rights Reserved</span>
+    </div>
+
+    <nav class="ov-hill-footer__nav" aria-label="Footer navigation">
+      <a href="#product">How to</a>
+      <a href="#features">Features</a>
+      <a href="#integrations">Integrations</a>
+      <a href="#faq">FAQ</a>
+      <a href="#facts">Facts</a>
+      <a href="/workspace">Workspace</a>
+      <a href="/privacy-policy">Privacy</a>
+      <a href="/terms-of-service">Terms</a>
+      <a href="/refund-policy">Refund</a>
+      <a href="#book">Support</a>
+      <a class="ov-hill-footer__social" href="/workspace" aria-label="OmniVoice Workspace">in</a>
+    </nav>
+  </div>
+
+  <!-- Giant Edge-to-Edge Halftone Dot-Matrix "OmniVoice" Wordmark -->
+  <div class="ov-hill-footer__wordmark">
+    <svg viewBox="0 0 1200 215" role="img" aria-label="OmniVoice">
+      <defs>
+        <pattern id="ov-landing-dot-matrix" width="7" height="7" patternUnits="userSpaceOnUse">
+          <rect x="0.8" y="0.8" width="4.4" height="4.4" rx="0.9" fill="#8fb8a0" fill-opacity="0.48"/>
+        </pattern>
+        <linearGradient id="ov-landing-fade" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#ffffff" stop-opacity="0.95"/>
+          <stop offset="72%" stop-color="#ffffff" stop-opacity="0.82"/>
+          <stop offset="100%" stop-color="#ffffff" stop-opacity="0.32"/>
+        </linearGradient>
+        <mask id="ov-landing-fade-mask">
+          <rect width="1200" height="215" fill="url(#ov-landing-fade)"/>
+        </mask>
+      </defs>
+      <text
+        x="600"
+        y="192"
+        text-anchor="middle"
+        fill="url(#ov-landing-dot-matrix)"
+        mask="url(#ov-landing-fade-mask)"
+        font-family="ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Inter', sans-serif"
+        font-size="228"
+        font-weight="700"
+        letter-spacing="-8"
+      >OmniVoice</text>
+    </svg>
   </div>
 </footer>
 
@@ -823,6 +1187,132 @@
       }
     });
   }
+</script>
+
+<script>
+  (function () {
+    let clerkInstancePromise = null;
+
+    function resolveClerkPubKey() {
+      const host = window.location.hostname;
+      if (host === 'omnivoice.chat' || host.endsWith('.omnivoice.chat')) {
+        return {
+          key: 'pk_live_Y2xlcmsub21uaXZvaWNlLmNoYXQk',
+          fapi: 'https://clerk.omnivoice.chat',
+        };
+      }
+      return {
+        key: 'pk_test_cmVsYXRpdmUtZHVja2xpbmctNzk3Mi5jbGVyay5hY2NvdW50cy5kZXYk',
+        fapi: 'https://relative-duckling-7972.clerk.accounts.dev',
+      };
+    }
+
+    function loadScriptOnce(src, attrName, pubKey) {
+      return new Promise((resolve, reject) => {
+        const existing = document.querySelector(`script[${attrName}]`);
+        if (existing) {
+          resolve();
+          return;
+        }
+        const script = document.createElement('script');
+        script.async = true;
+        script.crossOrigin = 'anonymous';
+        script.setAttribute('data-clerk-publishable-key', pubKey);
+        script.setAttribute(attrName, 'true');
+        script.src = src;
+        script.onload = () => resolve();
+        script.onerror = () => reject(new Error('Failed to load ' + src));
+        document.head.appendChild(script);
+      });
+    }
+
+    function ensureClerkLoaded() {
+      if (window.Clerk && window.Clerk.loaded && window.__internal_ClerkUICtor) {
+        return Promise.resolve(window.Clerk);
+      }
+      if (clerkInstancePromise) return clerkInstancePromise;
+      const cfg = resolveClerkPubKey();
+      clerkInstancePromise = (async () => {
+        try {
+          await Promise.all([
+            window.Clerk
+              ? Promise.resolve()
+              : loadScriptOnce(
+                  cfg.fapi + '/npm/@clerk/clerk-js@6/dist/clerk.browser.js',
+                  'data-clerk-js-script',
+                  cfg.key
+                ),
+            window.__internal_ClerkUICtor
+              ? Promise.resolve()
+              : loadScriptOnce(
+                  cfg.fapi + '/npm/@clerk/ui@1/dist/ui.browser.js',
+                  'data-clerk-ui-script',
+                  cfg.key
+                ),
+          ]);
+          if (window.Clerk && !window.Clerk.loaded) {
+            await window.Clerk.load({
+              ui: window.__internal_ClerkUICtor
+                ? { ClerkUI: window.__internal_ClerkUICtor }
+                : undefined,
+              signInUrl: '/workspace?auth=signin',
+              signUpUrl: '/workspace?auth=signup',
+              signInForceRedirectUrl: '/workspace',
+              signUpForceRedirectUrl: '/workspace',
+              signInFallbackRedirectUrl: '/workspace',
+              signUpFallbackRedirectUrl: '/workspace',
+            });
+          }
+          if (window.Clerk && window.Clerk.loaded) {
+            return window.Clerk;
+          }
+        } catch {}
+        clerkInstancePromise = null;
+        return null;
+      })();
+      return clerkInstancePromise;
+    }
+
+    // Lazy-warm Clerk only when the visitor hovers or focuses a Sign In / Sign Up CTA
+    // (saves ~175 KB of unused JS and 3 external requests on initial landing load).
+    const prewarmClerk = () => {
+      void ensureClerkLoaded();
+    };
+    document.querySelectorAll('[onclick*="openOmniAuthModal"]').forEach((el) => {
+      el.addEventListener('pointerenter', prewarmClerk, { once: true, passive: true });
+      el.addEventListener('focus', prewarmClerk, { once: true, passive: true });
+    });
+
+    window.openOmniAuthModal = async function (mode) {
+      const targetMode = mode === 'signup' ? 'signup' : 'signin';
+      try {
+        const clerk = await ensureClerkLoaded();
+        if (clerk && clerk.user) {
+          window.location.href = '/workspace';
+          return;
+        }
+        if (clerk && typeof clerk.openSignIn === 'function' && typeof clerk.openSignUp === 'function') {
+          const redirectProps = {
+            forceRedirectUrl: '/workspace',
+            fallbackRedirectUrl: '/workspace',
+            signInForceRedirectUrl: '/workspace',
+            signUpForceRedirectUrl: '/workspace',
+            signInFallbackRedirectUrl: '/workspace',
+            signUpFallbackRedirectUrl: '/workspace',
+          };
+          if (targetMode === 'signup') {
+            clerk.openSignUp(redirectProps);
+          } else {
+            clerk.openSignIn(redirectProps);
+          }
+          return;
+        }
+      } catch (err) {
+        // Fall through to workspace ClerkAuthGate
+      }
+      window.location.href = '/workspace?auth=' + encodeURIComponent(targetMode);
+    };
+  })();
 </script>
 </body>
 </html>

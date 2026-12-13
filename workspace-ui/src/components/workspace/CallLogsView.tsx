@@ -1,15 +1,24 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { ColumnDef } from '@tanstack/react-table';
 import {
   ArrowLeft,
   Bot,
+  CalendarClock,
+  CheckCircle2,
   Clock,
+  DollarSign,
+  Download,
   FileText,
+  Headphones,
   PhoneCall,
+  RefreshCw,
   Search,
   Sparkles,
+  TrendingUp,
   User,
+  UserCheck,
 } from 'lucide-react';
+import { getVoiceCallLogs, importWorkspaceVapiAccount } from '../../data/apiClient';
 import {
   CallLogRecord,
   CallOutcome,
@@ -95,6 +104,59 @@ function getSentimentVariant(sentiment: CallLogRecord['sentiment']) {
   return 'destructive' as const;
 }
 
+interface CallCostBreakdown {
+  total_usd: number;
+  engine_usd: number;
+  llm_usd: number;
+  stt_usd: number;
+  tts_usd: number;
+  transport_usd: number;
+}
+
+interface EnrichedCallLogRecord extends CallLogRecord {
+  costUsd?: number;
+  costBreakdown?: CallCostBreakdown;
+  source?: string;
+}
+
+function estimateCallCost(sec: number): CallCostBreakdown {
+  const mins = Math.max(0, sec / 60);
+  const engine_usd = Number((mins * 0.05).toFixed(4));
+  const llm_usd = Number((mins * 0.035).toFixed(4));
+  const stt_usd = Number((mins * 0.015).toFixed(4));
+  const tts_usd = Number((mins * 0.025).toFixed(4));
+  const transport_usd = Number((mins * 0.015).toFixed(4));
+  return {
+    total_usd: Number((engine_usd + llm_usd + stt_usd + tts_usd + transport_usd).toFixed(4)),
+    engine_usd,
+    llm_usd,
+    stt_usd,
+    tts_usd,
+    transport_usd,
+  };
+}
+
+function buildSeedInsights(c: CallLogRecord) {
+  const potential =
+    c.sentiment === 'Positive' || c.outcome === 'Appointment Booked'
+      ? 'High'
+      : c.sentiment === 'Neutral'
+        ? 'Medium'
+        : 'Low';
+  const positiveSignals =
+    c.sentiment === 'Positive'
+      ? ['Clear service intent', c.outcome === 'Appointment Booked' ? 'Confirmed booking slot' : 'Positive caller tone']
+      : c.sentiment === 'Neutral'
+        ? ['Inquiry resolved']
+        : [];
+  return {
+    leadPotential: potential,
+    positiveSignals,
+    customerReport: c.summary,
+    sentimentScore: c.sentiment === 'Positive' ? 92 : c.sentiment === 'Neutral' ? 74 : 42,
+  };
+}
+
 export function CallLogsView({
   workspace,
   selectedCallId,
@@ -106,9 +168,80 @@ export function CallLogsView({
   const [outcomeFilter, setOutcomeFilter] = useState<'All' | CallOutcome>('All');
   const [agentFilter, setAgentFilter] = useState<string>('All');
   const [dateFilter, setDateFilter] = useState<'all' | 'today' | '7d'>('all');
+  const [liveCalls, setLiveCalls] = useState<EnrichedCallLogRecord[]>([]);
+  const [syncSource, setSyncSource] = useState<'live_voice' | 'local_store' | 'workspace_seed'>('workspace_seed');
+  const [isSyncing, setIsSyncing] = useState(false);
+  const [isImportingVapi, setIsImportingVapi] = useState(false);
 
-  const selectedCall: CallLogRecord | null =
-    workspace.callLogs.find((c) => c.id === selectedCallId) ?? null;
+  const fetchLiveCallLogs = useCallback(async () => {
+    setIsSyncing(true);
+    const fallbackAgent = workspace.agents[0]?.name ?? 'OmniVoice Concierge';
+    const { data, source } = await getVoiceCallLogs(workspace.id, fallbackAgent);
+    if (source === 'live' && data.callLogs.length > 0) {
+      setLiveCalls(
+        data.callLogs.map((c) => ({
+          ...c,
+          source: data.source,
+        }))
+      );
+      setSyncSource(data.source);
+    } else {
+      setLiveCalls([]);
+      setSyncSource('workspace_seed');
+    }
+    setIsSyncing(false);
+  }, [workspace.agents, workspace.id]);
+
+  const handleImportVapi = useCallback(async () => {
+    setIsImportingVapi(true);
+    const fallbackAgent = workspace.agents[0]?.name ?? 'OmniVoice Concierge';
+    try {
+      const res = await importWorkspaceVapiAccount(workspace.id, fallbackAgent, 250);
+      if (res.source === 'live' && res.data.callLogs.length > 0) {
+        setLiveCalls(
+          res.data.callLogs.map((c) => ({
+            ...c,
+            source: res.data.source,
+          }))
+        );
+        setSyncSource(res.data.source);
+      } else {
+        await fetchLiveCallLogs();
+      }
+    } finally {
+      setIsImportingVapi(false);
+    }
+  }, [fetchLiveCallLogs, workspace.agents, workspace.id]);
+
+  useEffect(() => {
+    void fetchLiveCallLogs();
+    const intervalId = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      void fetchLiveCallLogs();
+    }, 15_000);
+    return () => {
+      window.clearInterval(intervalId);
+    };
+  }, [fetchLiveCallLogs]);
+
+  const allCalls: EnrichedCallLogRecord[] = useMemo(() => {
+    const baseSeed: EnrichedCallLogRecord[] = workspace.callLogs.map((c) => {
+      const costBreakdown = estimateCallCost(c.durationSec);
+      return {
+        ...c,
+        insights: c.insights ?? buildSeedInsights(c),
+        costUsd: costBreakdown.total_usd,
+        costBreakdown,
+        source: 'workspace_seed',
+      };
+    });
+    if (liveCalls.length === 0) return baseSeed;
+    const seen = new Set(liveCalls.map((c) => c.id));
+    return [...liveCalls, ...baseSeed.filter((c) => !seen.has(c.id))];
+  }, [liveCalls, workspace.callLogs]);
+
+  const selectedCall: EnrichedCallLogRecord | null =
+    allCalls.find((c) => c.id === selectedCallId) ?? null;
 
   const agentOptions = useMemo(
     () => [
@@ -123,11 +256,16 @@ export function CallLogsView({
 
   const filteredCalls = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return workspace.callLogs.filter((call) => {
+    const todayPrefix = new Date().toISOString().slice(0, 10);
+    return allCalls.filter((call) => {
       if (statusFilter !== 'All' && call.status !== statusFilter) return false;
       if (outcomeFilter !== 'All' && call.outcome !== outcomeFilter) return false;
       if (agentFilter !== 'All' && call.agentId !== agentFilter) return false;
-      if (dateFilter === 'today' && !call.dateTime.includes('2026-11-25')) {
+      if (
+        dateFilter === 'today' &&
+        !call.dateTime.includes(todayPrefix) &&
+        !call.dateTime.includes('2026-11-25')
+      ) {
         return false;
       }
       if (
@@ -140,9 +278,9 @@ export function CallLogsView({
       }
       return true;
     });
-  }, [agentFilter, dateFilter, outcomeFilter, search, statusFilter, workspace.callLogs]);
+  }, [agentFilter, allCalls, dateFilter, outcomeFilter, search, statusFilter]);
 
-  const columns = useMemo<ColumnDef<CallLogRecord>[]>(
+  const columns = useMemo<ColumnDef<EnrichedCallLogRecord>[]>(
     () => [
       {
         id: 'caller',
@@ -195,13 +333,34 @@ export function CallLogsView({
       },
       {
         id: 'agent',
-        accessorFn: (row) => row.agentName,
-        header: 'AI Agent',
+        accessorFn: (row) => `${row.assignedAgent || row.agentName} ${row.assignedTeammate || ''}`,
+        header: 'Agent / Teammate',
         cell: ({ row }) => (
-          <span title={row.original.agentName} className="block max-w-[120px] truncate text-foreground">
-            {row.original.agentName.split('—')[0].trim()}
-          </span>
+          <div className="min-w-0">
+            <div title={row.original.assignedAgent || row.original.agentName} className="truncate font-medium text-foreground">
+              {(row.original.assignedAgent || row.original.agentName).split('—')[0].trim()}
+            </div>
+            {row.original.assignedTeammate && (
+              <div className="truncate font-mono text-[10px] text-emerald-600 dark:text-emerald-400">
+                Teammate: {row.original.assignedTeammate}
+              </div>
+            )}
+          </div>
         ),
+      },
+      {
+        id: 'appointmentTime',
+        accessorFn: (row) => row.appointmentTime || '',
+        header: 'Booking Time',
+        cell: ({ row }) =>
+          row.original.appointmentTime ? (
+            <Badge variant="info" className="gap-1 font-mono text-[10px]">
+              <CalendarClock className="size-3" />
+              {row.original.appointmentTime}
+            </Badge>
+          ) : (
+            <span className="font-mono text-[10px] text-muted-foreground">—</span>
+          ),
       },
       {
         id: 'outcome',
@@ -225,10 +384,30 @@ export function CallLogsView({
         ),
       },
       {
+        id: 'cost',
+        accessorKey: 'costUsd',
+        header: 'Cost',
+        cell: ({ row }) => (
+          <span className="font-mono text-[11px] font-semibold whitespace-nowrap text-foreground tabular-nums">
+            ${(row.original.costUsd ?? 0).toFixed(3)}
+          </span>
+        ),
+      },
+      {
         id: 'details',
         enableSorting: false,
         header: () => <span className="block text-right">Details</span>,
-        cell: () => <span className="block text-right font-semibold text-brand">Inspect</span>,
+        cell: ({ row }) => (
+          <div className="flex items-center justify-end gap-2">
+            {row.original.recordingUrl && (
+              <Badge variant="outline" className="gap-1 font-mono text-[10px]">
+                <Headphones className="size-3" />
+                Audio
+              </Badge>
+            )}
+            <span className="font-semibold text-brand">Inspect</span>
+          </div>
+        ),
       },
     ],
     [],
@@ -296,10 +475,22 @@ export function CallLogsView({
               </div>
               <div className="flex min-w-0 max-w-full items-center gap-2 rounded-lg border border-border bg-muted/50 px-3 py-2 text-foreground">
                 <Bot className="size-3.5 shrink-0 text-brand" aria-hidden="true" />
-                <span title={selectedCall.agentName} className="max-w-[240px] truncate">
-                  {selectedCall.agentName}
+                <span title={selectedCall.assignedAgent || selectedCall.agentName} className="max-w-[240px] truncate">
+                  {selectedCall.assignedAgent || selectedCall.agentName}
                 </span>
               </div>
+              {selectedCall.assignedTeammate && (
+                <div className="flex shrink-0 items-center gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-foreground">
+                  <UserCheck className="size-3.5 shrink-0 text-emerald-500" aria-hidden="true" />
+                  <span>Teammate: {selectedCall.assignedTeammate}</span>
+                </div>
+              )}
+              {selectedCall.appointmentTime && (
+                <div className="flex shrink-0 items-center gap-2 rounded-lg border border-brand/30 bg-brand/10 px-3 py-2 text-brand">
+                  <CalendarClock className="size-3.5 shrink-0" aria-hidden="true" />
+                  <span>Booked: {selectedCall.appointmentTime}</span>
+                </div>
+              )}
             </div>
           </CardContent>
         </Card>
@@ -307,6 +498,94 @@ export function CallLogsView({
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
           {/* AI Summary & Transcript */}
           <div className="flex flex-col gap-5 lg:col-span-8">
+            {/* Call Recording Audio Player */}
+            <Card>
+              <CardHeader className="border-b border-border pb-3">
+                <CardTitle className="flex items-center justify-between font-display text-sm font-bold">
+                  <span className="flex items-center gap-2">
+                    <Headphones className="size-4 text-brand" aria-hidden="true" />
+                    <span>Call Recording Playback</span>
+                  </span>
+                  {selectedCall.recordingUrl && (
+                    <Badge variant="success" className="font-mono text-[10px]">
+                      Audio Ready
+                    </Badge>
+                  )}
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="pt-4">
+                {selectedCall.recordingUrl ? (
+                  <div className="flex flex-col gap-2">
+                    <audio
+                      controls
+                      preload="metadata"
+                      src={selectedCall.recordingUrl}
+                      className="w-full"
+                    >
+                      Your browser does not support embedded audio playback.
+                    </audio>
+                    <a
+                      href={selectedCall.recordingUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="self-end font-mono text-[11px] font-medium text-brand hover:underline"
+                    >
+                      Download / Open Audio File →
+                    </a>
+                  </div>
+                ) : (
+                  <p className="text-xs text-muted-foreground">
+                    Audio recording URL not yet attached for this session. Live calls automatically store playable stereo recordings here.
+                  </p>
+                )}
+              </CardContent>
+            </Card>
+
+            {/* Per-Call AI Insights */}
+            <Card>
+              <CardHeader className="border-b border-border pb-3">
+                <CardTitle className="flex items-center justify-between font-display text-sm font-bold">
+                  <span className="flex items-center gap-2">
+                    <TrendingUp className="size-4 text-brand" aria-hidden="true" />
+                    <span>Per-Call AI Insights</span>
+                  </span>
+                  <Badge
+                    variant={
+                      selectedCall.insights?.leadPotential === 'High'
+                        ? 'success'
+                        : selectedCall.insights?.leadPotential === 'Low'
+                          ? 'destructive'
+                          : 'info'
+                    }
+                    className="font-mono text-[10px]"
+                  >
+                    {selectedCall.insights?.leadPotential ?? 'Medium'} Potential
+                  </Badge>
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="flex flex-col gap-3 pt-4 text-xs">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge variant="outline" className="font-mono text-[10px]">
+                    Sentiment Score: {selectedCall.insights?.sentimentScore ?? 80}/100
+                  </Badge>
+                  {(selectedCall.insights?.positiveSignals ?? []).map((sig) => (
+                    <Badge key={sig} variant="success" className="gap-1 font-mono text-[10px]">
+                      <CheckCircle2 className="size-3" />
+                      {sig}
+                    </Badge>
+                  ))}
+                </div>
+                <div className="rounded-xl border bg-muted/40 p-3">
+                  <div className="mb-1 font-mono text-[10px] font-semibold uppercase text-muted-foreground">
+                    Customer Analysis Report
+                  </div>
+                  <p className="leading-relaxed text-foreground">
+                    {selectedCall.insights?.customerReport || selectedCall.summary}
+                  </p>
+                </div>
+              </CardContent>
+            </Card>
+
             <Card>
               <CardHeader className="pb-2">
                 <CardTitle className="flex items-center gap-2 font-mono text-xs font-bold uppercase text-brand">
@@ -375,29 +654,71 @@ export function CallLogsView({
             </Card>
           </div>
 
-          {/* Interaction Timeline */}
-          <Card className="h-fit lg:col-span-4">
-            <CardHeader className="border-b border-border pb-3">
-              <CardTitle className="font-display text-sm font-bold">
-                Interaction Timeline
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="pt-4">
-              <div className="flex flex-col gap-3">
-                {selectedCall.timeline.map((step, i) => (
-                  <div key={i} className="flex items-start gap-2.5 text-xs">
-                    <span className="mt-1.5 size-2 shrink-0 rounded-full bg-brand" />
-                    <div>
-                      <div className="font-mono text-[10px] text-muted-foreground tabular-nums">
-                        {step.time}
-                      </div>
-                      <div className="font-medium text-foreground">{step.label}</div>
+          {/* Interaction Timeline & Cost Breakdown */}
+          <div className="flex h-fit flex-col gap-5 lg:col-span-4">
+            {selectedCall.costBreakdown && (
+              <Card>
+                <CardHeader className="border-b border-border pb-3">
+                  <CardTitle className="flex items-center justify-between font-display text-sm font-bold">
+                    <span className="flex items-center gap-2">
+                      <DollarSign className="size-4 text-brand" aria-hidden="true" />
+                      <span>Call Cost Breakdown</span>
+                    </span>
+                    <span className="font-mono text-xs text-brand tabular-nums">
+                      ${selectedCall.costBreakdown.total_usd.toFixed(4)}
+                    </span>
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="pt-4">
+                  <div className="flex flex-col gap-2 font-mono text-xs tabular-nums">
+                    <div className="flex justify-between">
+                      <span className="text-muted-foreground">Voice Engine</span>
+                      <span className="font-semibold">${selectedCall.costBreakdown.engine_usd.toFixed(4)}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-muted-foreground">LLM Inference</span>
+                      <span className="font-semibold">${selectedCall.costBreakdown.llm_usd.toFixed(4)}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-muted-foreground">Speech Recognition HD</span>
+                      <span className="font-semibold">${selectedCall.costBreakdown.stt_usd.toFixed(4)}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-muted-foreground">Studio Voice HD</span>
+                      <span className="font-semibold">${selectedCall.costBreakdown.tts_usd.toFixed(4)}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-muted-foreground">Cloud Telephony</span>
+                      <span className="font-semibold">${selectedCall.costBreakdown.transport_usd.toFixed(4)}</span>
                     </div>
                   </div>
-                ))}
-              </div>
-            </CardContent>
-          </Card>
+                </CardContent>
+              </Card>
+            )}
+
+            <Card>
+              <CardHeader className="border-b border-border pb-3">
+                <CardTitle className="font-display text-sm font-bold">
+                  Interaction Timeline
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="pt-4">
+                <div className="flex flex-col gap-3">
+                  {selectedCall.timeline.map((step, i) => (
+                    <div key={i} className="flex items-start gap-2.5 text-xs">
+                      <span className="mt-1.5 size-2 shrink-0 rounded-full bg-brand" />
+                      <div>
+                        <div className="font-mono text-[10px] text-muted-foreground tabular-nums">
+                          {step.time}
+                        </div>
+                        <div className="font-medium text-foreground">{step.label}</div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </CardContent>
+            </Card>
+          </div>
         </div>
       </div>
     );
@@ -408,6 +729,38 @@ export function CallLogsView({
       <BoardSectionHeader
         title="Call Logs & Transcripts"
         description={`Inspect inbound AI receptionist calls, outcomes, recordings, and full transcripts for ${workspace.name.replace(/\.+$/, '')}.`}
+        actions={
+          <div className="flex items-center gap-2">
+            <Badge
+              variant={syncSource === 'live_voice' ? 'success' : syncSource === 'local_store' ? 'info' : 'secondary'}
+              className="font-mono text-[10px]"
+            >
+              {syncSource === 'live_voice'
+                ? 'Live Voice API'
+                : syncSource === 'local_store'
+                  ? 'Local Call Store'
+                  : 'Workspace Seed'}
+            </Badge>
+            <BoardPillAction
+              variant="secondary"
+              size="sm"
+              leadingIcon={Download}
+              onClick={() => void handleImportVapi()}
+              disabled={isImportingVapi}
+            >
+              {isImportingVapi ? 'Importing Vapi...' : 'Import All Vapi'}
+            </BoardPillAction>
+            <BoardPillAction
+              variant="secondary"
+              size="sm"
+              leadingIcon={RefreshCw}
+              onClick={() => void fetchLiveCallLogs()}
+              disabled={isSyncing}
+            >
+              {isSyncing ? 'Syncing...' : 'Sync Voice Logs'}
+            </BoardPillAction>
+          </div>
+        }
       />
 
       {/* Filters Toolbar */}
