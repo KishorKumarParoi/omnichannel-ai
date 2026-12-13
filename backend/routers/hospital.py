@@ -7,7 +7,7 @@ import json
 import logging
 from typing import List, Optional, Dict, Any
 from datetime import datetime, timedelta
-from fastapi import APIRouter, Query, Path as FPath, HTTPException, Body, status
+from fastapi import APIRouter, Query, Path as FPath, HTTPException, Body, Request, status
 
 from backend.models import (
     DoctorProfile,
@@ -398,7 +398,7 @@ async def handle_doctor_vapi_tools(request: Request):
             )
             res_text = res.get("message", "Appointment cancelled and calendar slot released.")
         elif fn_name == "doctor_triage_assess":
-            triage = assess_patient_triage(TriageAssessmentRequest(
+            triage = assess_symptoms(TriageAssessmentRequest(
                 symptoms=args.get("symptoms") or "",
                 severity=int(args.get("severity") or 5),
                 age=args.get("age"),
