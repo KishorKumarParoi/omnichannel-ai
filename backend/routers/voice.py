@@ -1123,7 +1123,6 @@ async def handle_vapi_tools(request: Request, payload: VapiWebhookPayload, tenan
 
             if phone:
                 try:
-                    from backend.database import get_customer_by_phone_or_email
                     cust_rec = get_customer_by_phone_or_email(phone=phone, tenant_id=resolved_tenant_id)
                     if cust_rec:
                         if (not name or name == "Valued Guest") and cust_rec.get("full_name"):
