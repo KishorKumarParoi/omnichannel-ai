@@ -2003,24 +2003,42 @@ def mark_1h_call_sent(booking_id: str):
         logger.debug(f"Excel reminder bypassed: {e}")
 
 
+def _ensure_reminder_columns():
+    with DBConnectionContext() as db:
+        for col in ("reminder_3h_sent", "feedback_6h_sent"):
+            try:
+                db.execute(f"ALTER TABLE appointments ADD COLUMN {col} INTEGER DEFAULT 0")
+            except Exception:
+                pass
+
+
 def get_pending_3h_reminders() -> List[Dict[str, Any]]:
     init_db()
     now = datetime.now()
     window_start = (now + timedelta(hours=2, minutes=30)).isoformat()
     window_end = (now + timedelta(hours=3, minutes=30)).isoformat()
 
-    with DBConnectionContext() as db:
-        db.execute("""
-            SELECT * FROM appointments
-            WHERE status = 'CONFIRMED'
-              AND (reminder_3h_sent = 0 OR reminder_3h_sent IS NULL)
-              AND start_time BETWEEN ? AND ?
-        """, (window_start, window_end))
-        return db.fetchall()
+    for attempt in range(2):
+        try:
+            with DBConnectionContext() as db:
+                db.execute("""
+                    SELECT * FROM appointments
+                    WHERE status = 'CONFIRMED'
+                      AND (reminder_3h_sent = 0 OR reminder_3h_sent IS NULL)
+                      AND start_time BETWEEN ? AND ?
+                """, (window_start, window_end))
+                return db.fetchall()
+        except Exception:
+            if attempt == 0:
+                _ensure_reminder_columns()
+            else:
+                return []
+    return []
 
 
 def mark_3h_reminder_sent(booking_id: str):
     init_db()
+    _ensure_reminder_columns()
     with DBConnectionContext() as db:
         db.execute("UPDATE appointments SET reminder_3h_sent = 1 WHERE id = ?", (booking_id,))
 
@@ -2031,18 +2049,27 @@ def get_pending_6h_feedback() -> List[Dict[str, Any]]:
     window_start = (now - timedelta(hours=8)).isoformat()
     window_end = (now - timedelta(hours=5, minutes=30)).isoformat()
 
-    with DBConnectionContext() as db:
-        db.execute("""
-            SELECT * FROM appointments
-            WHERE status = 'CONFIRMED'
-              AND (feedback_6h_sent = 0 OR feedback_6h_sent IS NULL)
-              AND start_time BETWEEN ? AND ?
-        """, (window_start, window_end))
-        return db.fetchall()
+    for attempt in range(2):
+        try:
+            with DBConnectionContext() as db:
+                db.execute("""
+                    SELECT * FROM appointments
+                    WHERE status = 'CONFIRMED'
+                      AND (feedback_6h_sent = 0 OR feedback_6h_sent IS NULL)
+                      AND start_time BETWEEN ? AND ?
+                """, (window_start, window_end))
+                return db.fetchall()
+        except Exception:
+            if attempt == 0:
+                _ensure_reminder_columns()
+            else:
+                return []
+    return []
 
 
 def mark_6h_feedback_sent(booking_id: str):
     init_db()
+    _ensure_reminder_columns()
     with DBConnectionContext() as db:
         db.execute("UPDATE appointments SET feedback_6h_sent = 1 WHERE id = ?", (booking_id,))
 

@@ -473,13 +473,13 @@ def test_telnyx_connection(payload: TelnyxTestRequest):
 def get_ops_overview(tenant_id: Optional[str] = "salon"):
     """Unified Monitoring, Squad Performance, Kanban Board, and Campaigns overview."""
     from backend.database import list_all_appointments
-    from backend.call_report_store import list_call_reports
+    from backend.call_report_store import list_workspace_call_reports
 
     tid = tenant_id or "salon"
     appts = list_all_appointments(tid)
     reports = []
     try:
-        reports = list_call_reports(tenant_id=tid, limit=50)
+        reports = list_workspace_call_reports(tenant_id=tid, limit=50)
     except Exception:
         reports = []
 
@@ -541,7 +541,7 @@ def run_ops_eval_suite(tenant_id: Optional[str] = "salon"):
     cases = []
     # 1. check_availability eval
     t0 = time.perf_counter()
-    slots = check_slots_availability("Haircut", "2026-12-14", tenant_id or "salon")
+    slots = check_slots_availability("2026-12-14", "Haircut", tenant_id or "salon")
     ms1 = round((time.perf_counter() - t0) * 1000.0, 1)
     cases.append({"name": "DB check_availability", "passed": len(slots) > 0, "latency_ms": ms1, "detail": f"{len(slots)} open slots"})
 
