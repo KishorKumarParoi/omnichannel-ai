@@ -1229,11 +1229,9 @@ def health_integrations_probe():
             return 0, {"error": str(exc)[:180]}, round((time.perf_counter() - t0) * 1000, 1)
 
     def check_vapi() -> Dict[str, Any]:
-        from backend.routers.voice import _resolve_live_vapi_ids
-        api_key = (os.getenv("VAPI_API_KEY") or os.getenv("VAPI_PRIVATE_KEY") or "").strip()
-        pub_key = (os.getenv("VAPI_PUBLIC_KEY") or os.getenv("VAPI_PUBLIC_API_KEY") or "").strip()
-        configured_id = (os.getenv("VAPI_ASSISTANT_ID") or "47b92dd7-6751-4c12-b531-23adf3614d35").strip()
-        assistant_id, _ = _resolve_live_vapi_ids(configured_id, "")
+        api_key = (os.getenv("VAPI_PRIVATE_API_KEY") or os.getenv("VAPI_API_KEY") or "").strip()
+        pub_key = (os.getenv("VAPI_PUBLIC_API_KEY") or os.getenv("VAPI_PUBLIC_KEY") or "").strip()
+        assistant_id = (os.getenv("VAPI_SOPHIA_ASSISTANT_ID") or os.getenv("VAPI_ASSISTANT_ID") or "ca1a3cab-e8dc-490b-bd88-ca5dd5766e82").strip()
         if not api_key:
             return {"status": "not_configured", "public_key_set": bool(pub_key), "assistant_id": assistant_id, "detail": "VAPI_API_KEY missing"}
         code, data, ms = _http_get_json(
@@ -1252,10 +1250,8 @@ def health_integrations_probe():
         return out
 
     def check_vapi_squad() -> Dict[str, Any]:
-        from backend.routers.voice import _resolve_live_vapi_ids
-        api_key = (os.getenv("VAPI_API_KEY") or os.getenv("VAPI_PRIVATE_KEY") or "").strip()
-        configured_squad_id = (os.getenv("VAPI_SQUAD_ID") or "767bf6bc-c1fb-4de8-bc32-d33d2522d07b").strip()
-        _, squad_id = _resolve_live_vapi_ids("", configured_squad_id)
+        api_key = (os.getenv("VAPI_PRIVATE_API_KEY") or os.getenv("VAPI_API_KEY") or "").strip()
+        squad_id = (os.getenv("VAPI_SQUAD_ID") or "d8bf838d-3986-4b22-89cb-76f2cb181f2d").strip()
         if not api_key:
             return {"status": "not_configured", "squad_id": squad_id, "detail": "VAPI_API_KEY missing"}
         code, data, ms = _http_get_json(
