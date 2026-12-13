@@ -460,7 +460,8 @@ def get_vapi_web_sdk_config(
             squad_id = vapi_creds["squad_id"]
             has_explicit_custom_ids = True
 
-    if not has_explicit_custom_ids:
+    # Only auto-resolve from VAPI_PRIVATE_API_KEY if no explicit assistant/squad env IDs are set
+    if not has_explicit_custom_ids and not os.getenv("VAPI_ASSISTANT_ID") and not os.getenv("VAPI_SOPHIA_ASSISTANT_ID"):
         assistant_id, squad_id = _resolve_live_vapi_ids(assistant_id, squad_id)
     return {
         "status": "success",
