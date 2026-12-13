@@ -302,16 +302,22 @@
     }
 
     const selected = $("vapiAssistantSelect").value;
+    const isSquad = selected === "squad";
+    const squadId = vapiConfig.squadId || vapiConfig.assistants?.squad;
     const assistantId = vapiConfig.assistants?.[selected] || vapiConfig.assistantId;
     try {
       vapiClient = new VapiCtor(vapiConfig.publicKey);
       $("startCallBtn").disabled = true;
       $("endCallBtn").disabled = false;
-      $("vapiCallStatus").textContent = "Connecting microphone...";
-      appendVoiceLog(`Starting call with ${selected} (${assistantId})...`);
+      $("vapiCallStatus").textContent = isSquad ? "Connecting to 6-Agent Squad..." : "Connecting microphone...";
+      appendVoiceLog(
+        isSquad
+          ? `Starting Squad call (${squadId}) — Sophia will handle booking & warm-transfer across all 6 specialists...`
+          : `Starting call with ${selected} (${assistantId})...`
+      );
 
       vapiClient.on("call-start", () => {
-        $("vapiCallStatus").textContent = "Connected — Speak now";
+        $("vapiCallStatus").textContent = isSquad ? "Connected (Squad Active)" : "Connected — Speak now";
         appendVoiceLog("Call started.");
       });
       vapiClient.on("call-end", () => {
@@ -323,6 +329,8 @@
       vapiClient.on("message", (msg) => {
         if (msg?.type === "transcript" && msg.transcriptType === "final") {
           appendVoiceLog(`${msg.role || "speaker"}: ${msg.transcript}`);
+        } else if (msg?.type === "transfer-destination-request" || msg?.type === "assistant-request") {
+          appendVoiceLog(`Transferring call to specialist...`);
         }
       });
       vapiClient.on("error", (err) => {
@@ -332,7 +340,11 @@
         $("endCallBtn").disabled = true;
       });
 
-      await vapiClient.start(assistantId);
+      if (isSquad && squadId) {
+        await vapiClient.start(undefined, undefined, squadId);
+      } else {
+        await vapiClient.start(assistantId);
+      }
     } catch (err) {
       appendVoiceLog(`Failed to start: ${err.message}`);
       $("startCallBtn").disabled = false;
