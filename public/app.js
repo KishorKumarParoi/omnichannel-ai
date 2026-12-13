@@ -329,8 +329,10 @@
       vapiClient.on("message", (msg) => {
         if (msg?.type === "transcript" && msg.transcriptType === "final") {
           appendVoiceLog(`${msg.role || "speaker"}: ${msg.transcript}`);
-        } else if (msg?.type === "transfer-destination-request" || msg?.type === "assistant-request") {
-          appendVoiceLog(`Transferring call to specialist...`);
+        } else if (msg?.type === "transfer-destination-request" || msg?.type === "assistant-request" || msg?.type === "transfer-update") {
+          const targetName = msg?.destination?.assistantName || msg?.assistant?.name || "next specialist";
+          $("vapiCallStatus").textContent = `Transferred → ${targetName}`;
+          appendVoiceLog(`🔄 Real-time Squad transfer → ${targetName}`);
         }
       });
       vapiClient.on("error", (err) => {
