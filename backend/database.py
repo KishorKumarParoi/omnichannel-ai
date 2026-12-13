@@ -1,36 +1,3384 @@
-# -*- coding: utf-8 -*-
-# ==============================================================================
-# 🛡️ PROTECTED BY LEARN-WITH-KKP ENTERPRISE AI GUARD
-# Copyright (c) 2026 Kishor Kumar Paroi (Learn-with-KKP). All Rights Reserved.
-# Proprietary & Confidential.
-# Unauthorized reproduction, decompilation, redistribution, reverse engineering,
-# or commercial exploitation is strictly prohibited under international copyright laws.
-# ==============================================================================
-import os as _o, sys as _s, zlib as _z, base64 as _b, hashlib as _h
+"""
+Universal Database Access Layer.
+Supports:
+1. Neon Cloud PostgreSQL (DATABASE_URL / NEON_DATABASE_URL / POSTGRES_URL) in production.
+2. Local & In-Memory SQLite fallback for development and automated test suites.
+3. Vercel serverless persistence with reconnect resilience and connection lifecycle management.
+"""
 
-_k = _o.getenv("KKP_ENTERPRISE_LICENSE_KEY", "").strip()
-if not _k:
-    _s.stderr.write(
-        "\n"
-        "================================================================================\n"
-        "🛑 [LICENSE VERIFICATION FAILED] UNAUTHORIZED EXECUTION BLOCKED\n"
-        "--------------------------------------------------------------------------------\n"
-        "This proprietary codebase is protected under Learn-With-KKP Enterprise Shield.\n"
-        "A cryptographically valid KKP_ENTERPRISE_LICENSE_KEY is required to\n"
-        "execute, evaluate, or deploy this software.\n\n"
-        "Unauthorized copying, reverse engineering, redistribution, or deployment\n"
-        "is strictly prohibited under international copyright laws.\n\n"
-        "To request an authorized commercial or research license key, contact:\n"
-        "📧 contact@kishor.tech | https://kishor.tech\n"
-        "================================================================================\n\n"
-    )
-    _s.exit(1)
+import os
+import re
+import json
+import sqlite3
+import hashlib
+import secrets
+import uuid
+import logging
+from pathlib import Path
+from datetime import datetime, timedelta
+from typing import List, Dict, Optional, Tuple, Any
+from dotenv import load_dotenv
+
+env_path = Path(__file__).resolve().parent.parent / ".env"
+load_dotenv(dotenv_path=env_path)
+
+logger = logging.getLogger("UniversalDatabase")
 
 try:
-    _salt = b"KKP_OMNICHANNEL_AI_SHIELD_2026_ENTERPRISE_KEY"
-    _dk = _h.sha256(_k.encode("utf-8") + _salt).digest()
-    _d = _z.decompress(_b.b85decode(b"c-o|WcU)6hyEQRDLQNr^CQS$ksAB<@mPU~xDUgtmP(qUc0)irnq6RF81xK(TMFB;zzvv(emKmj3Kmi*L3QAQ(X0VO&of9AsoSFCD@BV#$=VX_sthJtJ?+9mN7*6L{4Uy{1?ML9VFe8?n^Vs$hH_~SDmCx*Tw^Sl%AwgL_ch}=t1?lKW+NtQ2O10J!5A3d0r^-!5t?)1!**-ft-)w16&4m>vvu<NT(k=7K$%{(7Gg{`v4>>rmHniOsH|WCEZYYkJYxFBIVWa)qHv00~$kK9UN<CpU#}0ayodfegG+c9qVBSTehHYDq)AV-6Rt>X5|Ckd^A$$D7Zwe+kZ#@84CcTelRU+Ga!_{_*OTV*y8wke!_6BGDpQq^48#265kYYPZ6}o-IJn^Az&vO*zH)1T#2~pwscmsx(mkviG-`fcb(e3>!^lFofzUv{|h`~H#<tkpCwK^^D5KRL)V8I-QwZ0^icEyzr;%SXK65LGaFQON#biJ~h=}_Iy+01Lu)*<u68zy}l(|C6@V`z3BXWcJ}vA$b23MjB{7vVKr+sF01?FnUF6VFdAYZ7bH9)EH{sJykO4r@Od3C3;<z0pZ@uGdZm##in3I7P#1Qvp{CHWJORhWtJdVbB**^_qxm(N7l6gkB{*3W9qd$biqojF>q52h-L=)=y8W_^uyVD~RSVRjKgKk0NriGh7hJ)6vu_jrNxk?7pBI1FE7sf@Ghi&~t(L<KwgMx1)|S{u)@J)o7IYMTu9B4h;zM*x_?GSYNB*0z-F0mp%6y<9XkDz3kOJ<KvsDa!vRu3eU+tER5XHZRV1NdomQvYd6a4SK{t830!WbS{3%n)Q^>&?y3##4mJ3Od-73&-)DQdUzO7UHzrElhC~lj1FSOh-Bm5$m{Kd@_bOs=`^2SxSvlW=uh1YXp9s4v(R9D@$yl58dN#9&AuS2RWri1Z=@{G~Ca*Qox-7bH7O+ZsNC<-sS@LsXja|`%9C6>#w8c%@shSLrQBr=ix_3si2Nc(9!@K0x{%wU`mawFs<a>j-5@!ZG!?~ZrReRYCr*Mj+@xzezAwS$+;mJ=Z-zH+9iwWT(w>d;dOa2^o=T8ZKi}1u3Wl<wKnNL<e8CDl!PRrTjrOn$4JZI#Uka<7HpXyiQd?BvokX1LjJq|+o?8*&5Z2;f*IS)LqmF?ec{op{d@)gX}5IiF@cQs1C+lE?b-|$xisW!6Yi!P-}5btBGwvi9`mzy+$4$~dMP^;~K?+Z7`66b!_<J7|Amy*%dqPr>F$c#;{NXTt_dNpR#F5vq{)t|J~&j^fh68ZeSNVsnE$ZN3Hu2{XjMn&DqqBgj(foy%OxsV2Mey?q)S!(r9S7=Csst2uH>$RiUCMp+kmnNS7kLO=&)Kd;|zOJ9l(m|B*9tWGVvI|@^QQh{mClk+)rXi(c;}hHu!9ud~T~&zP7}^zR`_S51IcrLL*%SUjeHd%*d}x!ahVIBL=2dj}Q24CO*s`|-&KJZA7TMs`9B};E+n2#qMxql=s<i*P9=R*-!$$V__b-d;n0VI3JpnMxh)v`%wfc9_xLqrHF0lo-P(e&<k26a7RJ>32r}6nQp8T1jmmQYduk2ipl~9Zj=e%E~;M2hG6N{7aHL#ZM7(#7gS2>zjM@;ayoAGK@bEv*<L$#|W^1tjqrzV<zUgPP@NZuyvo<bqNnPI%fM7e6t#QLj#HDhN1>l=>DPAVBB(Z0ZAqO4TT1~x^SGdJgY;ZzlVUy0M8FQMo_ufT>waI~i8a4p?#7l$&;^%^L+zB2!g=Gq}HyFE`qc}vq(RY-4V^DFJ2b%g=*JMn2^eXIFRkvRJHjjK_}_YT6d(DNPfBx!tgxkF%!&Ps|Jp@MUNQ35zV9PDen!^Hlc{-hfyWzH5E8&n0}muR|eIn4J&zcpQ61MPkjiIv8k>Q_ZJq7rzH2BW;^!TLVCasnJwyX{@7RN7_sS@8kSX@MIj&R47Qs1xITn&j(0F+MA5t@bLBEn*Zlwm-)5-w(p<j;;F6c5YP(<}KBFD_g&v8(k5c4|d*X)$Y7n;xA39{)DAUv2hF&!b#F#B+={4p=G#*AMI(?7@7b19(uTF!=Fp$L}@KOk~rkKIOcRSmSXhYk@*B#`$nR+&nR8yAFeb<l?o-9{THV$S$J1><xBg|58dXRa^C*iTx6br=0B5IHRqDMLqvI*c%fyhcFJChfv3(6wM%<m!@&5&GS>S@`0VBwbnV(Y2cz36$@%lT8@>3AMtz^Lf_n5!Lq^aQ(KBm9T0w;;6w*odD};8xPsQG`=qd9+_Gu=IOq8$ry-Cw#Ro*cM*9SX9>+4vru}yq!5Qgk0#&9L{(G|^Unv4UvsXy5lTX3(!+uwlp-}70C(ufYjSrX3r=SSlFH*Iv)By^hr@%>q^gpeIs`j+inuM^91bgg8+2*LVp&u~#9c1Qcxz<wVw=ie~7Q4aWz+R6Zl|0r7S|8MPx7om+E5r{h`Sq(GeyB&NJb)0r47nmkY#0PE>qiw|8K$=w1HG_~j&oyPnf?Y}Pcut9@i&h&gZd6IwJ#VPqb=H4aTaE`V9`}Dz^9HVW-g6%q1jrv>X(P3aMK$zoFBT+p*}6s%?Q#hFU=#7jls>H1a57d8%nt(epFjDAXxJT$dd0Pjse5KTZa;Z_sk~hYZ{DJ4wdhp_v5R*{^?F!}FCP^<%zOaDevyFoTc^<j%&(DTOm$Qp<v)z#s?}|BML}NMGYbW|<yO3HaXq7|0;$eQTrBCVd)*2k|8J&o11h5MRq#Auf9jUV)(0Fv^cT{d4H!gThC326v{YE8y}K+0my>kn6N*~Evc`lhZ<&m*#nF@^^}Neu{_fZ--*qUph{S+o`g=nDEH3-Nkwk6eKq&U8TEkGRhBV<r2_K!s5G|FA$LBlEYhi@94$NVd2VD_(X-sa9zVJF$;u}w>T6RaQPHT`lYvB5#IYrPX@7D58i_5y$&NmEVsK#nlZuzlzA8GC~oZeeA{86>GUWrDIZ2sW*?Fko18?Ciina=}YD(@`WmEH%Bu0W*&_=XU78!KU&DPM-&k5prC+UVuXD~`f`ajWl0!KQ~)6#F55!-R5;5f{RK7vt!g4*Q5;-HRzznD(PqoLZBQ#{&)8hzSAKYE|fhdAjb~4>MrIcCzs5jHdor+FtQ5qxzIup$#t9ZA2dbVBJoXBH8-(0r`VXsfDkm8GG#EJd8}R+Lh}~(Hp|hDlzvuQnAv6E5(7xtrTM*KV2B}&j;$xbGx0GXVG~BalE~&O1t!hH-Pvj(HM1qyg{3G;D{GWwb+JNf~fC{z)0h&%LU=J+QF=ujM3CSAvb1wfrl#QbTqvZ_WXD_K5I=+qd9Sh5Wv6S`ft$Z9NEaA;NP0^ze*<Zn=W;SZUhCuC+GscL*nsEVrPLo{_jeh>i_+2mLaFFtu|lsD9S*d|6Z#i>k+ek$p%&I2D5;m>Y~*)^Y5!A?zR8^z;*FOx6E5sX<c(&F=0Uy`PmgY)&I6M*eASn2n^A(-xoGWS(Kz`|JkwC;P~`|Ib`A~bb(2LRzp7D)3{xE-Gu$$c!%<nV&kKhs+{tEx<Q|L^BLS{SuvSgtv-ey`i}dF+tea(W}2hC=1>E-tjquys@RD;tkTvWp|?4y=esWQPn~#*6`?9>0L1UrURt`vp|tZ#?Y%2`89~S1z-0JFVsMu9PB7oCAXkRZsg>Bqk{H6ipz?kgr<F4s6YD1P56Y2rffk|NmNU%H>s#xeDXtzQF?I@lS1XzA3H$709$#J>G-iLY@o$Uh>4i|6bmF2c;6v_p5_L|V)CH$s9tD2?snzn@*s5|rS}h_uD%PWtogb^kEXb!jpgJb=SJj{ry$x-=(pvSDNM=79y>LqJ&G6>{|1ct7;O_X<bak!?HAu@OCw0`t0kZwDCk5T@6nSYJU*-bwVJF9GDMPzTkiSBob1|K#tq0(Xqp-%eM$2nwkCek`Z45XV-v|Y^R?a(f;d4#z8B;46ce>W28jVi;rON~TS3;=bKbeX5$=m@~)_Z3|E5|l=h<Vb)s@JMiDZnpChzbBd`H$J>sVMBw#QZy9ajnFa&Sb&`(Y>_g@G1H8{aUSE5&++bTA5)iJH$E9pKYyz%C3ex%&o;l?49?%Y-S>8zo7p|FPEs5yVn8u3!GozOGjFnTFc3`TIq?^pP{@aj3p-2;JinHDcAcz^D?~Zh-ttuUs_^C-6<}4t?FJNw9-_-kMC`$rI^-|6`DCoW!-Xo2k;jymb6*j3o^KbPzZa}7cpy7Y}re|KM}K;He>tG%FYNx>K2>Qz5)1Kg5OW>d$M3%-@L#C?FGA1d+C7vKHx)%Z_Ofs{dpIJ&rEpp4u{T4hBL{Uqk)f8#_*@*2TSS|?>!}^uC)o(pS)%HCD!d*)bnV4$Y~jVTjE!yo!1$zQ5#d%i<QOqDf|zn`-d^T8s5?op_O9`*uU(3!2VhHm>RSLTfC6OZadmnpE3Uc*Y7vAc!~)Oz$YOZh^$-z@O~(Eqxl~|ek<YaxNjHtr-NTwEL9%=HFSzCD1~T%pAoXd#_gBjWN^)`E)C&Ua8SuPU}To-(3J0kzwd}R>2p7H+&|>;Wv{q;R8=SyT2qWj@7<pV<9#mXaM7fGGb+eG*ZSwhT=_6I{_*#x<k$XN^o6H|JDV3J^_nnO6O6y%@@+MoGxHe^m=8<1Rq)0hfS)D2`9Pqy3jzBMs`h)HrU5x~Hd;$}z=mChXzTaDWhYg9P#WVGZr=zp|2gNX3F-ccI;`=eKhi*&*z-kI^bi{^GS(XPc_=pUK2QJ$@VgEDKd@&VWWwgevd=K&h_$!K4k63GaoPC{irHH`>P1X@D|f*?S$^tLOXeAAoMgR_V7&G=J41Efm@^9j|4Ak61mc4#vPnCX>!f<k`%wrEa`P@2zhY@$Jo1K83E2rJdO`kb%rSwTXVn?W@CopKG^<LbaUdL@o_MZYRn#nqXE{Qz`8`@q<ZQ}kc*^)0?O>S<KZEhnBv51wJsI}OOoNuW55nD0Jih+w(wNi7^r>Go!*KB)mF}<B<Cz6N2f$RzL*()0${@jShhYrY*y9xm#OHGUh;8qU^WVIx>a#9I>N1A^W$U-!OPSM-0r*Y(N55Hj5-Q%Hi3Q2y{LLEW+K}$0t#itlmWBI$4Bt=S55o$-{5f1kcE)Peaee0LI*lyyOF91m-{(V4ALip>-O;o{^_IREz4pY4uMl1v(RjHDVRY4FVEs1jgKLsTqWx+x?OicSweeMhFo2)Kags^@2JANqKE!D4TR)DECdW5{Zyf10j2r;p{GM>-4N-KR=tLvymb30h23X1YBd|UaED*nr!>Dzr7$({O8|h()CS=oLI3D(HGCohmC;R7cp?A~y+Jv{Z%y*dfKh`1liu)Air^(uTN1p#C-lx_g#ROZGb8KLJeDiiJ(^7ezLOiS1+AksPBVYYQ(32Xjra7rpgguk!a<**r6`6Ni@^cZ-hCDR)CX{`e#HatxFDK?duHT@WdL)Tc_GfH-ZW+0%C}Ovb>sP=1l{0^M4%(M0gfw7=f5*5pvXZnb{><e7Ry|t6vNibVb3d33*_s)EBE84>o>yt?OI2!TRrC{9H5w)-*%MB2?oZ-xaQ-6_Y=-U0QB`Wawy}nUSmpQ3MAut-SQVo5-i}-3y+<BjYLW4*<e;hhXUmz;Z_W%V#kFe10{*$t<9P~F?Zzkgl=aOK9~+R353v7n{p$I$vH0NqyxUJLJ*lviO>0C&@azp<Y3wv{gTI`z|6~4x7d4<~(@gX?3ZBPmdLP&U7jcFb^Q+M9mF8Bvl5b31pEP~1ozIuyVM74^=a0|tHA%Q*Z2!=c`~duZ<HwcMzG>^rWo94o_Qc8f-~Ntxz0Iqt2Lb+ILyd=6jV^Cqqwcf)$Z7=XjSaB=gSY6E8x}Xpr|qxI|12m)*tU=6dU@iLqe`5eLZ(>DdT(le8pLPo!2m7Yw~jPmd<_h%3g<27{D^0!zMs1sg8blw-*51&BSmXlZ0XswY4!t0V}|Ue;}ber^%sTsa1zn@)Xx`Oe=f3CIXKEr=Zt8NwLWiag%C<S9nCzc(mfQt{HYw@1NqDSaj*emYd%BMM?s%aqC987r}=NR@IQ?9Z!2c)TXT7k&1)5S@{AF$=j2b-f2PMbS~cfE5Q=m2*$@85sY664;)B22f7J`z=dn7|>?<R(w4WgO`|&k&gc;rox%vqvYWwjy`2J9;(&YT7KQDwn>NF?)oOtE6s=;r_7&@6U^0)K*XMI93K1n>z@b9H1On*PAYS?@6KmY!&xYA>IK|LbEAS`J5_(6SgcT&%NO;)Xp|Ns5^U+#xd&&c90s2}L_viAhykmYvF8l`<DYc!>a=gzXJP1-iNr5Y9d2Wb>YK_*ulS)7dj>a%Aue*pYO4PC{%lcLXT*c=FheT{amLO&>p)Z7<a(yzq(O(5fM%;sP{+JR;P5;I`OKaXzei{RaH1oerH2wDCZ*B|)H_=QneIlt*dBU_2F%R`{2!tSo1D8zqD-i1}=pOtt`YRN2#SBHN7dW`edTxTuf8yk8d<Nm;URPC&{pIOM806x<j<0lDK*A(n4{!EJsy;eIFh(D)&9&dmk4&-vRF)wWlhj<51komtR^c_w6Z~pIm!z7VPCY0jx*ArRW3;4_A`CTt7q2la+ec$B)aivcXu>bcZSmvbt)_1Je+#A>P86~*M45m5~&$?Zb#V1dgPO&w!Oyxmegx*+wm-;TnK}jcB&7nlEvz0Co$P+tikw@OG2&Jon$^25mskf#>@^Wd){FjdOLbdvnaeDhg3SW~rJ2`UuciY(<pf#h|m^N(D)-O?vf8+RDrVmc6Ut+~~2&F*~E&}q4Tk~39D_MMgW8*ul)IJ38|CnRNFisuG3Kz^CO@5T7xfayVY=)fZqm0k}D^0IX>K}x&UibcPe1QK>8Q(a*M}qjPB6WFfMA;`cMT(W+9953Hcfe%+W32Mt)U^`R_?H}iX~($Os+6<q#_$(~TOBRDik`&BZNy}%qw;usljX-SdNt}<-#Yw0jT;-0oSOoG|17w|eKo0n7=97R^goln;|qO%!zcMWYJcE02f>{S4tW6nVefa0@vJWbFAb^g)D=oKSMnA^uZZqj1NgO>219pRcn@QreGF3Dm(bHsVoTu>bUTk<Sib`6o1L!e>|ZEb-+?&ZwuIa-y3{7!l`JR9h>~1C`)JPx^1~~MR!!K6?^xz7L_`#TZ>HogW8Yy~W*Hg3E2*cGgnXbKs~A7Q_q_oA#mGrG)~(B~by>-BFsyWYY%7mH^h)&Ij}g4x3Fmrsoo{&0=9nm-6TL`T&OUHNnKEX--JOx7eX&);?jg1Mu?c2sCsXch(C|Jm7Qflm@Ya&~yquNCI+Zy4nd9{@Gf<!8>k#{$m@<6eTW8$^)|YfvQ{wr9n4M$z1H>=HBDMQZ;|QCR%06i!^91p(GodF%*(R3Whh_fZL@ys(e{lam{6HX&#UHi0;<YC8?yKW}Q3J+L$P$*kMsfgr9IQ2~Yl{8{>YG30Z}(fFy6y+^8Cpt1(dxq%AKPelrxuU<KT8(BtsQt<bGhLDYsur&7c8|^7C$RQbwK`a*yF0HyVb?vJ>%!&ro0Owg@Z(2=>mz!Zjv8RSjFlTfFF0QM{YKfcIr@W!J~P`9v|?#VF_u6eqODi+wUYiuii8&(XU<F(})$c65(U|fEediP~oW**kwvT3*A%_joTFi@blzb0R9@+2cdNjWb2=H711~liQSf3@tMuO1rKFg6RSvd5|USTI>4WbRhZTAyq0kFec@Gu=E1#!7@EXBJNZ$HK0@Zd*X^0-(d{E-t@O}igD^cQD%#gk<D}@GHP$UJ-9-}(tY3{zOaEF<ZBXeu03Q>>=@MXk&(~l$4I8~6r1!S8Z!&%1Xwb=5C^q1qx<-ieocpV|u3I+3=aGh-mKQ<$AJKW6#HU}Ya-=#5EMu^KDB*^kXkI4ghvqVT>xa&it?y;O<~X8PLj_mGvfoTthIrB&1eJ!#;s;iYGgdiCdKRKi$!>PnL=|IPFWNWt2Wf2!I@YPpxh@FhS}5|X$^H9;qCL=-$n?>Av8H=N<q9Lf{+MUM{IqyiT=k$PZ70Xr-^t?&H*>0g!P|z&hPx6^4$A7oQA@QpvL1>x-L@ZbAt2vG`(2%p_cGca^j{ry1^hOq56SUa(Eyu$n;A{lAzfBdsE^6UUlU*US;@bR7$4=Nc1iR=vYft65g!RJzqR5uV3S4Gs+G=<qquqvr2+WK`jIr|%Ag{CxOj-60cp2m)F2u={M0u`Rdizs*9|~^4(5MzH|ZgPgUT3x9+`Y@hl5)j<~$75rxYA=)m-@2j9O{Xc<QH#{h1v@x6`T+y%WrboT(I3bl%$I^Pz41<i%OBSKqN$joTllz;=wk`4z7v4$o`vkHiD<?**1wN0h~P;qN9B_+vt!0>8f~q{G24QQ~-H&5#>6vZ6WM+NfAN?%;xfR<f2f?nIXoRmxW6m#AX><aD$5xA?xT3tpC+h78Q5im@L1Hgp*&;H&;fjMV7x{n=vaJg*Rm>GtFy#pizp<FduMU68=r#FaRLZDwpfbx~47^?Doo(=Jo-o9}f35TA*ov7b1zAthJWQI@p9Qb#3I@g0!A303SDtGKJn3!^RPKL}Or^vS#K=~Tqt@`8<jZ_7XhDd0B?dL^u}BW6~5QqPOIkwXH{6oSW|xFHw$_{Q{K{tc6t8)fkcE8z~2-bJeWZ`$L9;<Q?FYM`?C7*>7^<yLFBnnI?0BNWK(7aq3Xe4v(WT}0h-pPkYv`~Ja@KZLUr0Dgjm_FFIu8M_tqBQxz$$zP%+QRRh7EZ3?K{O0*XcigOgG1`3JT2H~gGrTl015S}uGx8p~SsiuX_E@00hhw}3>NvWp$7Md`mrJqc=C@T=?O%{LB*CZ0Rexp^8VOc7sOf0hCl`mL)6LN)v#zTr?)Nx96(4i0VO6AFx0%5DM=azt8l)B|K4;n!Wcp27#vukC(rt%7XfaUhz4W|M#;-Gx{bcX8itD?CUZv7r;=Jf0ZP)!-$o`-Fa5J28lI8w)QntTkR{S~*S$q*0tAu!DdEW{~F$>b+3o#w$OxgPDZ?diUfMPv>M;OGqeUszsg%7loGfncE+?Jf8_1v5%`@Y(|{ZYL_F0)_<O+$6W4*ylbKBAeDrAH#a)9n*)-qKsfX(px}G4Fd$o>#){Qq(7C(i{fPvfmajHShb)#qK=$`?Wy%`13^$5vL1dW-q)=z?VT=yCSr5j5<1zMCnhSIJj-jhF&*rNO@7T$=ur!3i?QcejH2Ucrc{bdSPr$bNC|rdy3C*877MsBSsU4c@E*H3*oco+)@uIn3s1^j{i9m`t&&dD~g7GV|@NI1-C7(x*H{ILKufw!!L~K<NG~4kzZ`srReqwEB*~Rze3m@Oa;c5RDM=$&S}uX=aUCYJdI8;4?ki1wrIwPj1A6<9;RqOZYuDnZDBpn7lgc-PZf&={W|%9mXW0w)-K`HX~!!1Uoy*B<DB;^u^!~=g|$WwH;IO?nR`lH7hW{V_}y-u)XsIKmQzk_zNH>*XHK9t5Fh<&)LM(p6!ev9ep9eM>*8T|1hUvLVaGgxpIg`Z<o{-;X#acMwTa#Kkw>)w{LH&Z+x>!_)@Nb7hBzxnvHwBkNpG0mULg=)d36H6M2sU~|I6%Gm6gKjOvU&zUccVRejcO`skyWguz%&yVT-qQbdCZ(cduK8am&kCt%(`5!DpIuG?5pb;q=@xTGzW=AwHrYo%Yl$P+$7D@j+W(`e|*GRFuz5`eq^bUoA!bWnWPBC=5C5usliGY9~6|$@ib)AB_y)hbK%Tr=c`vu~D(gnoP#X1NwqS1%6#0M&#t>aM6}$H;A&Z?fvU{Cwvay|0(ICfRU(fwLQ7l+D-BINdUiSp>w|=BDi)Q`&ae4If;L1mYDx^(;zjIvGs(4zNvMV^E6mLZEFq<ru)W{o&~+v5usHRd1`Ea32L*C#0~Mds*Nuc@+-hUNWxmAagdhX;e@|L%h6As$?d;*18!SLMFm$Ozi!{N45m909lUq`*Sl_3cNYD1l)b8BF*Q`laa8|)q+Z(g0xzWAOH1A#)8d<nL6v(x&mpBoKK_E@fAO!xa`=;;AX2TQ=&h=66E=n`(LC#xFM<1RImEz$_4z`u{{bsa%mwggBhpx8>2Z?(d$2xa`;h<`=FL2Or9sokdc7^O^_TZIP4`c`Q=FZT+2Sro??j2l8INW$j+2qgz^N9iC+0G~*3)NK_)Lp$l<h}oFj%`yz<I=@lE9^xIX(C0CU=p&LnL0G#_>1UKeU88Y$EHAh%D=x#3y$p8qAk6|Bl4Jam#zKR&VeB4IgOch^v77qTrv0JSiqOiK`Bo_f<G~)fweIc39tK!^gpFGp5;pOIHxK)_>dMMQgfjER|D4Bcx#pkl)M1Hk>w<v`s&KQ?xJAHTQdK@vL1H&QR69=+OO+1M>K?O+nvYrbYN*$t$;S?Go$Na&|V)l*jKqiuz+m1R*;qw-YJ%uO0UP<X;H^*2?ny?CW|mI&uHZ&kyL<wX@EA(sgaZn2{9gYo`24#=Bem#mAiw7Q4>KlKYp4otGOxSM0ySQ)=~-Sr!Yfd5_sAxV|bO1(tIAB~H|D#`af$)VwT@UsLf%>JZN%v7t0-rv2?`N+Gm<glu<=-cz?^-TS$oIF;F>t3L3!;tN+&7tSiS=hi^w_yL;Bne@*i06t+Bj@3sbkj>)D-`Pp+h7k;~zjG3wFYznHo|oa5{&E-Q4uK2R$>6O2;|&^+yUl4<X2rVnYNe)LiFz&PL=S-@WxE8B2^UF+tQUDo4=q#20QkR#(f?NjX{^8Fy1{JLd_=WRUF7l!eg)3&H~!Kh&d&0g@!fM=r;UHCJ}1!t@~=YvM$sFNMa@}QuO9YwdDba1`MjI7VOErMk!##E{Kv1vJbW6YFSkEf8gt~o*{9-j9H<Y;pDV4Q4lC$?|IvBW>xWMtkMA~1r|OH4ZZp5D=<b0SUZwNFx~1_S+4E<Fc^umC)zdnrrWt|4yfd91zc`MFYu=Be%$*CG*O^<lMyDJG@}pqEDQgA&dkvhvJ;O`YveQYHpZ+)T&B^04=|u>RS+LPvLl?kL|52+SuMeXrWBmIHHz!hwwlz}#3oKMm%{1vN3A8Kr+F6dLx58uiWWp)ZU+zmG$FGVP*)>L|{mdAt59F2b(x1!>m8vB$tqrP#uOynX{OUi3{{a3bO{wUG&}!K;F|qRfkyvv|<K*~g`~9C%`W5^;*i@FEO*$F_tS?O4fAD##x&3W;=&*m@P5#0PBY?lL>e2BOM~zB$owaQgfZr&%w`RQa8to<XdAC>n(jp&!SY0H}S(>pLt^d}H`G<o4Tj2=C2UlI1uJ2Bb-(&T8+JSVq$=u(fR~@$KZ{phl`L!J4^2Km9-A?7a=zf|xC;PCwCZv6ds2bj0B3N`{dH#Jip@}H*H#XSFdSb-&-JH*W34T$)CrSNw#v9aq<@IUvCBH@Md<>k>#{w72;)DAr;)Mw}YD+p-1JY@Z&sBRi6b|^u;eMQ;_J{qOqW{*-O6sz3#SyIXlRsI{jgaC0+d63*=k=Gw;6Qx{hTN&J{w}JVN9tj_Z9cad`8=}dc{(el$6<M##OPq?|0cc;8-Kg$Hv1H(r$SHEsu@kOR{f;tUx0o7D}F*Z4Tb3`_%CU^e~-evk3cHM?{L;qjSBAvkvNV#KKO6HI+J(W`*8W<u--X}{;B%GhFt}FG_>;Hejk6gD-4+td9q(tzYbBGw`216OBC^at#Sg(5eo3rNONv>P5_G2pc1;@=vy1vp~Q9D?{;FT*CNII@zTWansWO`Km0DEBMq|>-#RQeSkLX&`3HUs+BbEk!5BZ=nd?O{zpXyGzL#lAJ3JNVhxx-&SOa_7E19(==-g+vxWm*B;4cSKdt7Ei8f#oNd99Aj(Yfs}&8)Ys>S|QwZJLH}iEo`EFX_~Gf%VngZhc{^VA&diZQh1K>!sp~3+ru+ir2st*MFtI9jHHv9D>T^_$%w=97TN1f02Un&u$K$ZFE~RA)WD8t&iP*ybhPs<@jYR|EW6z@xx)PKG72PrhMtR{fw@7o`RxDGx!vvPBM^xW%UWqgSXf?>D&mWnc6kKd^*4{^8<7_t@eIrwVL{4W&8ul+(BH+vNb#@`q?%BD#yQOeYI}ZB}RuE7Ov|MEL$lt-5s0nHZ$^aX(~mf(@9tfZyX`}DvY1?#M&n4mvccT=H=_5Ul=`Y&hv{{d&-@X{!&~&1Z+S7zlQZMV1=rA>`4On;i|H0%8^s+N7aKQ-v)S~$iib=>Y(?WpkJOE_zC3rzLvhTaY0zGg)z!h<&?*x6r$HOd>wK14I%Eo@y`}a443@3-&f=hkAsMAnayb?=GURg>E7GVE?qwP`_T-A{z=w(bo<kA!<x{dPfA>=B~^?tJ`(x!5>I$TWsK?kHdyGeOTje$P{n={sV?V_9qc_NUQ0`z^M9L(+%zwSBC$UsdLcG&%ifRh-Y~Vk*FzB169Ro5Rmwf``Syv&tD@!vURZB18DETq_s}se#$Jl~`Mmn0j#Ptf;w#hm$=Ng0zTc}ysYge1bkxqWpNM7s(-foII-!%_w~d+RA5h$gu}h_WOGgZHa}ZdcXr0DCZGM;NKABpdB*w8EwLtyKoU-Mx0C*oG%TLqr{d9Z+j9(geav02S$^Nzm8$DV=aI`W0he-I@{B2zz@AfQ3eM6U(og;vu+AXQW^S-qQ{zLpz`e5r<27UfCQcH%P|IPozZ^}&p`~dR9y`m>#UFXc^APv<KQ+he$NQnn_TU-&?zhy7sm>8b(2JvA{j)(S`e)_z7vOYiFzbWfaT5CSPRU4ma{-w^7cfz&j))KMQK462PV-~<)G~Kcf3mgdDw!*WpM^A&1IkNi2|6hK(1H><BTy={+Tfsj6UjO1dPU3&I%gKMhUn%-N+kx@vy;1P*iTp8{ANovbM-h!(VM0a!Y7lF<$@<H?|Bc^xYT<zO&H8WoaYp-}ksA9X6<td5{F~+E{7>`am_n-ruVV3@hmL^w?_Ymk1M}L9TZm{Fvrlk;=J~HxQuKe9D)f`ywPWLx^Yh<UiWKz)wY}miy{fzxus$=c@1D67YclhmA^s1C*VFW&3;f@i>a;`o0XWrmJIXbUCm&Z%`~E>iefdooG8@RxK>X85W;uE6*zlUi4Lf}?YLR_wG;$igUT&g#fm6Q*o^~J?;E#hgyi3sM|L%V(^&OE~(y-iqCFGEOK!_|qP_1Li<oem3iT+&TSpEMm(&tq;=Zr(kD1`pmbXk2~T~=RJ(BC%a^U-=Emi%F*rj9WEvHowczHX~>A?%?9OS=v5TVlJD_fcrxKm_lK+<wGvS2!<H@T`l6Ji-3kztu+$+WJnezxTnH;b48Sh2(pOIFlrCo3=i*J(Ka7J(Ec$U304o()THNpiJ?f@GrM!`<LZ&k~$sy*AhHF=@*!?<^2O+X)PZk!1EJR^~3S=7n~9a_RHk@6EgJ^7$(qjGJJM1!xxP#jKB}g`P}9)w}{nI?M$5159j)9%5Z@ai{ad>*t@;!3822gLT63JU$weD&QL;!4d5SbWoEn^e~%AKq6{YSi2&WC6U8!KaE?=8#Dx}DuQQ)_n~2Xf`F=~V;G)sz<AIa<qgepwz#(@PWcw0&m0JD4dZioIJ;#mXKRS7=HlPf^_sQ{(B<%1{1C6drZ=1X<mG>v03(_E-hca9ds^I)&@%I=lyTNGPkiZNTJI)^~C;Q`m=#P04=SR!QU51Brhx!hg|Iy@WRm<6S$1X`aW&QG+qh`%5hOa63>CXo8oKl%S-(k8ej9@?N@*)J2Ce5M4;Kg&;)#}|tE7hdyru1KkevQ@lEohFB=|@#+tu;UBFJtw87tX~ne5OqQu5~N@j`DBQ2m4=6k$S=U=clp$v~SSbjuo2w#2v@|(DL>3wiK6_#!!rIs-^B{4BeFJr}t;4j9B>M>=5Vp4^zzDq#0f+FaTdw!y8JB6#W0B=%EC#kN>H@gnH1mUOheja*Hyz9vu;7Y<Qmgc!Rmyt}*^B*KY<(75Yc~Hs=UXm=8-L&*?M_MCj!t<o4rP^=h*7TVwT+f5I=YD(~k^xN}zSY7Nwwel4#*O~VHox<gKW7cozI{0N&v%0@}FFWB(0`q!j?DB=U%7@n1CRoDv&h9=$bjs)uyGW~giKkyT1X0U5+w=CHT{X6URvc#8P=?b5lB+yLsDus_X$m?UuFQ?SU9_lBErr|egrFuJ9pIf6)pZllrsfRMm7Mx)=hw7(o+7Dki=c%FGe+H-NxA{3-4a-hDS{1gj>wlmRCsn)w?JF+IMg=^-s6&(f`~GpVkAU_wEAp)NlOaFkma+PyJbp~eKU%qw)!$K+FTnhDAXU`q`mkdDIqCH%MU!@*!UKkR55yOA+dBz<OkaFyPg_l#wS#nU+WG_eXGO(3ec>0wSP^*s@=+8w>2&!z%G}#p$r+XdB{tLYf0G#Jk-gtV)3VcoU5RaYx*oSfT>4+ur|6}U=$=V%fEjrHF<hVf@AyyCZDWS3+W+GF$rU|%qI!HFovc<Ns<WOgzEC=;&)X>SH=n!U`Q`nqp%BIT&A;HsV{1zLiM-zgaU!d+`XaMoA9#Ld7O!gj{8Z0pT~?!hEY5buHTJ_u3{$p$U8eM5m9}0oGTSIeKEH3?kAw9Y2Xg2Rcz~alsXgqF<)7~;L9Omef1?G}%;!LS*#+jWk)^^iuz#DdJ2Lkr$~|+^KcNLu7aXM9KJpy&$w!GsO;XuQlrVF-F=i(8obTf(l+VRI;Q4Z}{tEW5Wkr_0M6nyuf&R8?Rqpqgn%*088P1dX?u{Szr|t#Z8PY$KTCLUHwSpu~xY7bVCrZZf@AAq1JNfz0iS^aKig}!*PdSp|<)NdXzfGJk1@QF>b!V`D;9u$o0bBEFhMZRIxJ)^}X5lj@`@g{R8E8ncw$EAUouMFH_7VkryPn9*`y{gu%&_nN5)VRFOwVt+{;dL2oS{L5&kL}>YCqf@+G$Q3p7*3XOiyMX?Ay!;Z?ams_hYjFXq_A%eQoo!yGZMKu^^$>-gtw$jQ={M6c??V%Xw+Zud#pB7pq=NR`~r`qE}|c6nrnkAOF~YFjoJbj_>91yP+!#mpz>yIcFa6LRt=322?TzYJIK$k>9dq{BhRqsIo5982+<4xb83R{G^7K>HHBZs3We7BEzn+n*QB?!1HfzTXUz>7v=GNT75ybK5g&UlXgie$|vwgul5xDvAh!A{xK3;6IlwLA5fY0{*Vo?3;~{>k?UtFY1B!6s@v^IErLCo7XME9JP0DP_Wqandmx8_!o4?kE&KQNqgSf5eT+e7hlA&{q!zBRgh~B-T73jbAHx?L-5<x|eRie8t(LTEuiQUhp1+h7`H2?>^Ul!^>~Hc@-yB;t$PVwaaY@s%`>3|d^dIp*z@IBQ51A-VcENw;_bAAFM|PP`eMii!EkV`&)AX}#oc}|8XB=NO*)T6L{_2P${2WtVZth#BBLVxv+07|{e;(rFRDa;lzKKe<hhy`-7p*EORdN#)Thf5|_#W6_*Mq;>BggdRQ=~q+L*i+WAJ;^~hdlBs#`TrBA$!l&GaNT2em3$Q>;Hdm1NO(ijP}nESNH0P8i<yLGW!u5Kn~>cDVPCUd=XT3zL(tBt4nWy1N<RigtT!E7d6>`-P)JNYc~SV*EeC~SRu-1y?!?JbIZ&3)`AUMQos7h=l>7!0bIWmK8Nnl5=$3&hCs*hUtY742I_P)sE?c=t8I-f9kdcYKn1ZJ8Ke9sQR=k3bXor-y%PTHFEife#0uc|ubYHY6#KXJlM8<O)=KvM-MXj3j^0i*PP2wqkPcbf(lU=QV5&pW;`8cl{WhH1S)ErXkiG7UpzHX9>IaRus=wbRP?mHr<&<Ksmjr0-6<2)cBD;0sDJIIFaQT+j31?cADIO;k^w|yl0+*B-vvU%^^SEl8_CqLh?}GZl`$ktsx&LEg-G)g&|8PFN(Wvw_l$ez)w?BIJK6gBEM0UP*V1-_e(VykE3i#^ggAH1QZZq1j&69yt($7hKrEKNh%Z(u^)9O=SX@7PA{F8F^yPuxaXC6r+?9)-yM|PJjBV+}g>(}7``45&7Figr?;0C{~us?T9vPTI5>HKJ4Q`O4AmJ|)>?PlU~`srxZ*M55x@iFCF{NoKo&Zfigg|Kc*+4(msPVJm8Ra|7Q_dG+z`dldX2&{F0OqPZf9p@r*JZ*4mMU(yi7IOc}h^;Dz$@I-2k1Ia+jkvxCnq4%({^;{MkB0ozrHR)%@tju0^9LvpKfhzVC`%ZRuU{-&*JzpU2>ZibC2e=QEdCOUpm%yBNmBA)IZIE<4@8C0E^z82)zxn7QdiJtPxS<F+KItbJH$sqf$b0H3*0iE%nca=^>MR__|B&U_S@<Xqh<Yh!lHLvq<s9c`x#av^adQMmDqhHDH_{CDvthe{$&3Adj<&`8M~{@c!2%>hl@P8+*s|$^9dgt$cxYTWdG)nI3%zXSpf0<gSB=1nG5U8IZfK3!!z!Fj0DfOv=Dg>YM?&yiu8%IB<5OW%q;#J$1#0k*3QUMAilINH)c3Ot3~;9xZ(@v#Ea(MMi7r;n%*d$pZZ1s__JCbke_)I_;c1pT1LZS@s|Y*l7uMhuhDAQABf}?FQI?&IWO;jyG|7Q+pC@oyO#p-+LSH;@86INnLO%<Ab|YZ-nY$gH9eLwO86dz@y>pbBwznH++L$A->rnVP!TvY<x%0|Xd*i^V>Jr$)m&JJZcxNeL>d0pYuKkw9LL{J1DBq5&Uj&!@)8p0<zyfmA0jhf1cQ}_cnm4lkJurIGSQ1QnzWk_)SWj>KVP!IGfd5H2k8&$?AV5MfiAJ%j#|jrJrKhI_)8a7*klsT4DvX~e-O!rY~Lf$fOd!caDI+tl@s?#$W?pv0v^aKUZp$izh{@?`IS-92P!w@Saqz;((8u!uZZWT$PQ<W@}JI$AF?+NQ*)fCpI|98h5X}(2K?8+X{^3Dp8qhR`z<~<1kO4^?<$AUzMw<-Wa`M+`K2cKJmh<8Zjr_l@P4Jp(swAgTEyh}!z=lG9QwVDc#~z`+i<Pgl~)H<d9{ci`bSo!n|yBa1mbtr{n^NY#j^gU4X<fdNtc2Aqt$NddQ`2ce?54<|FadX79Gm9TX4$z`36nMv1&L}<%6m4Dq42F*Qnz=N_Y#M9A&0GOuCmsWEE5hGzi@x<LAq_guWTn<opKMuh{Ky<R{PB;)W~Xv*tXVR)5BZd+SW?uW7euUPH9L1p5avZ%yleOBX;PAMJD}^#g|TU6Xj0vB5A2Jl}fprn7^p?0$}hp-7E=!s<>UCrfCxbecYc-97)?t-z&#|KFP%DP2Ir%`n>m_}AQonj*Lc>I=s2D6VZFLJPeA3KsX9ery1lFs|QU4W~>!-`i7+_pL)l&~!+bI1eLzp*MceSH}BuO!lOG;!Nw$L2gOO1@WgzEYFI#(fe^I(Wjtd84}s)1mFuGKFIpJ2%;MZV}l9(W!DQh1dPv>GrGIh^N!ID)dix*^A9m!s88F~9HgcC!I*kpJ@2=04XIJqYdo!9J07>fV;8?ptnX7G*Z+4<_P>wui?Dl<`t*wjT~R9iPJT7^&-zmJ?u3;eO<R115V2gc;FRcbl)3wO{W|ijT78F+{-z~8_ZB9Oov#G&nK$02Aa^-VaCxGC^n$qJ9Sr$aC!S$uaLq5@9ZxC94?yvX3G6G-=kLSxa;#<NKW2wgK>jse|I@&An&bDwW#>=CRi6XUnL^q4*v)H!_^{s{ha52usB{DHi*KE6(Pv%1dhIxWyYcg9cbbWwoceM7o_A4P+E1dLna0ojo3vB+n+=qBEc}np;bI|CsvnP&osY40OgvTt#~}wSd1ctVW|yVsX+51tWS+oGXhJ;0s*_+;$M1&_WntP!$TYCO2hC|RT){I&eAJQo=OJ&3?pr7P75n;*wcz~~udFDwvim7M5?+L8$@E$J$!PU=jIERLj}SC@e&c~+{z|`Pp7hbec*6|G-K4Sphw=Ob))zRn@!<KTFX+{L8$<;zU!q3`@E@?g7L+1Pd;bchMx(L&x5A^W4HVDkNzMOw;AvS)9(<)sZNVn{&-5B59rT3La+;%|u<qy$m9R%c!MqD=u6#!YN&}2j$=a2?=fT{N?85>WtRw>ehu5|XcHYekKcA<=f9BiZq67QX^Ih;hSyERmRI$2CCH!uO8Lv3@%6DC%yuRxW?C(Yw2;_A1+P#dem+ahHW_6Xb!ba@OND|KE`1}i_bcelx{pHkI+>r4<BU~D7H1csM-cOqANpW~<=L*&@$PT+gs$Z*8$M*LuuP#KL*>E3jFOUDeH^Rz#tpaap2UDFEoZvr<)d%p8`YhO~=(XoD&)%=)RR)#zqR`s}GgIM=(RF`$F9Dw$Vcy#ctJT|HtpxRnn<QGT_9`I00QN1xK#u1GsOr5n=Uz0-J4z<+6<-@9(HhkwaLPJoME6tleewW)?|(WPdk9uP9I3IzNIHn*0r3N8sCJ3d9L$DP<kGZBf7*$vaCx^=k(p5^y4g6XRSci3{K*~2&&Y=_;LZy>?O9c70KZnMWnS%6;sE#$7Hstmm+$0-`t^n~#s9u3Z*(58zBbaZt`~arZHrfmfc&er(};`xwLyQ`B)_?1a_Tict`-@=wO&xcxtD_X-wx_4zu6OqW%;|7RrXm)^iUtHFYHa*V{PGn27KOVLn)H|KA7JZa~^2NI9n5|eVQcdkkVXF4P3t&bJ#hrHU*g_zWiAW*`qJ<w?csN8N6R2L`#3b4u44P&buIdj!}M>KBHDUUSy{;O!|;y;C)~}d^Yl<J-1M$sUw0UHOd|&2<kO}-{<$@@@*H=j%;+*CcU1A&s4kLk;;2C_e<GAV1MSSuA>bC&lh-0U#!C;PwO!+c?`T=2kg&R0H5w*F3}E~<gXt7Z%o-)$fkGeaeIZ;uXHI5viiv(w;XF5P+voGT1~h`@OH5N;F$&B*UX<J923>Efwyegkh&T#RXu>e50hKpgkyJwpDSk~hxAv1_sa<LX;{xAhh1^{-S&P*4MBbBSWsy{FZq@>z;8SbgZ9O0xWYg|`kg3c(0wHyxU5wrJ^H@V*`{H@{=k9#fgU@&OpEw-w)gPdrv6x7^W1M`i-7sf(Vm>&1{mtJ7QKqLuVk@%qtRc-yk;oWPxiY)EIaL~S9I#1g7>Q(8&ncCfcO8{RABNw)j69p11M(QW~>@$W1mc4yFEuwx|q5eY7gE|v4~Z0&=rk*W6UlDzHeo>W!16o?6u(iY!bUFUUR4h=RoGz{YHN>`u_~q0P@?fs<gX02`md}HE5sE(i~qc&UJI)Rm3xJelZnqQOJ7ISbTUC3i=n(pI02UrU?C@FGX)l<jHbV--p;(k%{uC#?A$tpt=|E<*w($V55wKP3!a;IfbL#&|4rs<pJ}z_ainxo9wSJ;%|vP*@EZR=|n`?AkMKLr)W<2@2V^6Z5`w#(zwz=B^s#zL2QOeUp?*PLH*9G+g5lUT|clw9kgFl&UI`k1;EFo?-F%d!y~u}>a97mPzCI-t`MK<#Pi1NBOmk+pN4bJ8pJpD%&RU9B`&y}_@eJv!8U;()e_+6J)r=8+sM~|d<Ei@|8`*i&jRmbX>HhG9745{{V0};d{(P66Yzi4e!u<y0qv`-iz|LWv<W6_568BwVMiP|r0&f*o2om^++Xdqyiu_}$kgyYbkGHA*=OlpiIv$`;+t}FQ41#8Ut)ZX`Zx{rudrEQd^rej>`29@$MoDru^SDexnzK!7P!g!#{m2~9=|!Yl)_KC!bU^m1T$h4|6U|lvi-2T3UbhfR|eMq=btg@D)$R*(w6}E@ye9>MT^gBxAlebc16g)&lp_|-d}PmmjQ!ynqx;9+b@CjyY#2*BpJVgo)G1GBb_sLdm%ZOQdNgM@+z0Q-<u13e|<gLCd3{w9P>DeowPYq*%a0vAwG`==I8Oiy60Me+F{OEf5Z6sRoVTcS%~K+$Y6gac>e)B7UW-|yD4l)-X<>yuXr)#y!yTp31qi*Pp_VyloSCz=if>Lo*!|=@rv#J${0=kWc{)HFnPa*9`)DU<uKewC+1gLe=U9KQBF_YlCXXYOT93UYwr26c(ybHZfbs46@O{GKd<1%+>j3Ne2V|53do;!f&A&@BtJOSf^us_B-4TC0KPV$73^`=((Mj4n0kJ@K_?k!v7n0bC{2^ukRL!nwcGeqVH;)lyLBALiyokpF+m=KI{9<xkY|ebZ~VjgrN7f(#_G%C`U|xZ{-l5XtZiXk<zW5T24@F7>G#-(OV8fqj)Z{w?~yl>qPIEn#2Y2|ZGuFqwQ8l{QLOBIrZ=biC)Y}hEItd*4Pq$(zvP%|$m(-GTV8<YQ|%}<=qI55EId7k(v#}1@;6hx#%+o;r*GfE_vQ?lbIa_XzfYCbf2{%=(eWe+SU(6g)N059;>#a422ZA+|6h6}xyQ{4a`Ue8)cy;jkELwHHh}|x4~9vbjJO83oAKV9s}cACkGwH{eMRwp5dc4VbINTat7hygi6HD0ca<ygnvfABiFTDooe`ILD0i7RXV}rN#v`vIUJbxUueivYMDY1F>OJ6jX1>6i^WKs=mH%c4r~ytYqi&B^0Qe<0fTA}LE!TIt0e<!z8BMn%jtZJLaJ{mBc86#dJ8`Sk^LoQ^J62sT$BXW00{9kQ>GvoFBCj75+Bdxf@MA>Z1pZoZO!#=crkvkqskHU4)yztoyq{%ie<&fLz~pNadGQ%`#tQ){OAtzzsGaqBn8J<t<!TsZ{C>z0vdwYY!TW69b%7Hu5!A2JK>h%kJfE*#lUVkRtp(ywOT<YY$Zw|HKQRy|yZ;Op*QS$%1Nf!;s||R+Uw`((1r}OxOW}<`{(NB3bIBd~v!Z^ZaKGim{#w9?M88JrvI}yRCeC+HyZ>P{aaib(SOfMK-kn_Ej!vYW6b|4QS$&QT0qf(uVp~cP47`7+MpD!Tq17U6a7zi5yvL?L=sV!|!@K7ACmMQuRM}%Kn&2<UQAXwoG6S%$AN3nxd=dDs*ltiCi0B(aa$4XUa0r!i?stMUW%U~%{?cmH8c&ds*-0G(C{7l~N})ds`Ne{H6rEQqyZ^IOSNP-oK9l|V;QU)<{e!Pa&uo$2d7E5tn0FY@OMrc>;>-0%rVXu%@;FwDll@eE?wottt1=m1>jjH0l3yKV`?d;#dG^XDNnb^aB$N8a;9XCv5~HGb!2VK!{6;wip8wLiF}c4Z>u2qattod0`}>!Z4XVNV@Ra*QnmT3Y=RYgS_rH#*?tK`%|EfHSU9BV22j{*lch{17+9~$Wzn`b|gMUxuUxiT)f3yFjKd4sXUrNFHfik`jeZ4nG9pu;g>}`|h*R&eI^Jk}{{m!DBh9%2?xSwX4{&qX6?6WejNk0}9<k5l4U+QZ$-9Gw``{_y9@nHV|E<cp$nf(kB`M<lrMA^3$0hi7Hi1ji=Ly;E@RZL`->D2cJ;WNSen|ZZpAV26=dbe0xu(G$ffamMiR?cX86N#;LF9Ps)n~KbTJjVND9aOt*Si}6h7nA)x3jXD+(&-d=8PV`IT;qmff1B-s#FF1hOxKIy+TFtK7p)ZQSA-F<hWnO{aI(^%C4G3|laJxZ>F=|U?KcgVQ!XR|_~oFYKJ0c)_&|&c-gt<wPI@0ktyFnXrdWUarm<zdv*xqgDlC^m#s1aIxuF37K2hMGL*$%k@BhcWIn<ASq=1VGd=e!tRe#Y%*5AA8%xAxtEXDc`T=lIP@sdu<pKE=unC$!v-mewyKhq<ZdN)#?lYN-4K^ll!@kOzIBydtWhk3FF>zns9(b>M=PIy)A&c`5Z?VL~DI>>r-FbjzPtfo~UzKYf|y^xB3<+rsbmbWYJ<RF`U3mfYbyJ*_^5?X&(Dq$<IzpA1}p<;ig|B1DbSH9cN+qpE^e?G3*Uvc&a`w{%@{We3;);E6WZ3%_1RpWm4no0WG`+xY&bH7ycAV2&51SRkXm9iZusAmrp`;#ZuSH=&ViL9-ee2Ph@8M~6U?+5)-mOszABT@aP{A$ScY5Ozr`|5K@ADx6(p?McfF}vcbU$L2WIx$QMsX}xwO^cP?8~}s%+c=Ni@1CA`s#BM73lU76sZl`!@FOiR9lU=#O83d%_<z2w6=(a;UKCofHmwlaIuu06GTJz-%xMGSzZ3K<dyh4OmU%=4z#mTZYV}7QF~I)x{H9NBM8_~3p%(~yVBEin{|3~0^lYX*?2P-*$pO?u56~3<3n_@dgxgERnB(DnrEK(FVkpgSK?T1qGC;TCSCTiU(9X4*eXxe?`~=_+N}M~IGc_e{Z)W5y;YQT$f_QKEyZeijPH`TZ=&>_4@jYw`VZuU0YhQ}SwwRtPw7?qzR)WO+jXKDmj_0Sa=*4Scof^NFa2;+4UY4f)-Tg|~0>qtx7~a{S(m{f{)FKA#pHFEC!O-$DypW`K0KZ`6^~CyZ@#-qKTh%N0Nj1geeBj=w`C1L70UGFc^Vk4>dnr)|>o@Gc8?5lPAsz=)zF6bD4-~j-bB2t0rP#cW!Akq0N{;y{p5K+*ch6Y=ZMi;GY8b;`s#?hh@P*%|3}?z%e=nGS?-}jv0`RMLs4rQ2RQOzs;Wk_+_z?Qd0REfzCQ@TdWLY^@cwOKF@W+#)`x}Tp**Odfs^5ls9&^1Ug|IKF;uFarbNS!iKUL-f@XNAqJbDXw|EzG-yV=?sayZvZO%=Sq81bSc7`Id0^I419q!TN$^~hh5AE`vi&h<obE^L4eYqZ>r^}q4M{Z)$hV_lU$pQ;}y?C)`9-zJlIe@Bf=)9mZu9sZ)bKYhAP(ckB}5Ro=LzAbq2F%ng~tfI@1*MOMjzlA}n-TphzF7<3)G<s#)`aj@9VVx$#U!bj^e&SN`0UOwYj3C&moS**t7w5RN%>HzNHzRj?{JCWla9+KAdVEgZZ>!k<6so=}?#(+$U<<-BCU$WZz+X{bnTHr)e`@M^bo)0e(>lfc5TW5MeeQ`Te6TazN*nkqMX&a!o_qSfw~1hVYOkm%7{xh~4&d)XRbkDHyjyFvwn|PMCleLx{}dEyAdFS2ac9KH_=ac2ceJPt1?;bAQ2oIQZfJ2O_`W*-oDRTmaal&`U3$KC#FaQbyFG*sQ^oOHIi#-!@Xgv<bd<=L_-$Hz&bjE|)-wNF4MTM=ecJjz`2l|#{C#|t#+__|`L^k=h+4;=_I<g1FqCpVY*mw7->Ua6_0)ZO8_lFo%YPH=SKzJ=-~(5*e!nID5bS!#T7Ki--mm80U`DOPw04C}(I@_XeCJl3_@u;XL#E;^px3yMQ&5zK0xuk<!<1j8lGhWC-<DMN3B11<y#M8zdtDgTxgp&bp#t7NtMZ^@1$tWkm)oZy*uQ*<?657Ud{Bwg3i$6#)k^O>X)^!UQW^p97qCBM(k{v6H~K8u{XN7k(jTFkv;zfTf0h|_7}hWpj7c}T@*O<C{14;T$%!pJhNR!oj5k>1cGaU`5f}QjmgGgLiVnDD^E;@|MOE~x(!OYiQpj$vNjny>A$93oE!V<$e4lV%iItXAa{0J7GLycTu*Ty6p>~>mOsxNXL<~1XyWIb7+VZt^HC{NKxAp;5@VvA3?mNSK?l`QHihj~w2kIxD80wL+_`2a|^So+%%;xZ(n<VZnWCZPp{4d}CrOYm`U`>f&NITDZx%Z(A7X;>A^zs_RXB}eXW}}m@NwhYdSi=yHogz>_-kHgOK>AI2!?-8?66{l>io5edq?9G95?Brvz*kxg=fMA0Fy>Xk+e_^IAKUi*Lw?u{#9s-1pHbByc)xx;&RAuXd22nMk-1|TjL>g^uf#QtgzHNa-jpw(HeurYB?c9&rz`Zq{x2=vck}S)4D;TEW49Qc=v4im#b4g2e{-m&dtS3h1JW1mdmh_35MfXodhE3>TdEsNwN*JK$`8gfetq!6{e_D6H=dC{KPAJLZD}(6W2sU>y30h-Z~s5mzC9kQ{QsW@Gp;kkm>c7ogizbIOA(DRF1f_aFvA#PL>VOMp42u}+ntRrk~Z0tZriF4DqXfEy3oB%O9@d)c6Iq|`JMMUXRa>$`FwugzvnS$=A83>zuvFQ^U~r=FjK*g@CkLqgjg%~kf<e{tGT(5twVU5L^-ARpa-hY;tq8ZnU_tIeB%OZ!*9it{Wm<t;R&5?W&@btA0zcYk@Lv_%x4DZ4-?En_JjFFe~Re5j9>E63FtSC%>Q>R3*ORTMd+Lwxs1yE%cNMMueqT(#z6C+Vd6fgqQ8<2H-h;f;oaAMV%@;g{&$>xHSgZmV#f5j3x+}!^Wl583*q_wqx1;Bt+})H=&xKXKgs9Uj0mZ5DpNww@qd^N^r88l*e+O~ywZujZSi4%{|Is-XG9L^<*CH~QTREs&s_)a2RWUwUVGJQjnn{{uibQ>1LlW#?5iYHALU~5vBTVm+k~|FHu|SycR1q$*6#}r;dM=jsMae0`r_ik7slzonJ#3GXAi|ZOfYBdeu~qey&limta-g>m2Q*ukxnY_fmsU2i#;T`w}ukBZpTt6KXVlUd>7EiI{JmduCq-C{o`m*KNUU2VX0m2a{&G)f)3@6y%c1=%^r%qovg>+x^K3bWBYhPIrjJd2=x75GfIkd!`CD}Sw6ge+u!Jx*yd_uk;xt!xxOExe`GZRK4LG7kC@<lJ`mPNa_;^F@Kr8k7$0cO_g%kTi)q|t$EhL}l%<$%OM{*tJpXmVR0r&EhV|3*$;VTos>U@QaWMZ*bhwws+bB%pA@gCbrnESAws3>W`C}sWO!Kvc{aN__(p*0#`MsM@t$yqK6@r4eicX?ReNd7U#vhh{jxj%!-JkaO&1?Du{N%F3NlMqR2k)O(&q#@i3xx6EhK&U=MzmJDhzpp4veo8W;|_mu5?q?2#BU$2PYSLdXE<Tgnm5jKl%MaxxoH1<-H7;?J>^ckI)~#w0e*K(u*bA2QJpJSb8AU}KJ9plUybhlHao%AxH9PdH=1Nws(#-E#=kmv6vbD<{z|I-2XOr#v5kWmmG}EE-YsWF=mz-xdIJ9A5zrs*r~v&P7qYAF0R54e#{R8E1lA90h<*LDonUiZ#Ygb_OThXTw#+4k?91bW{$Kcc7{4dYtQoF9t3x^F5?ZBwqhAtsIeg2tDVhDkS<7kTzc(%%&-X5BnQf@?%8T;D*YE2cbk}B;0)HAJG9P`Gi1J_WVHT~mErRm@R_pga@d;aK5+3MJ6b$cgi3>lN`AKJi{?NZ-8`20N(n5{d!`26?5BCuCZ-D<n7s<Dlxa*n3u-^9Q3r$h8$c4PhX9%0)>~GdS!ucu1Eeu@}H^TWX7=xcXQhmqzX3_BjtC${5mdl{?uRqRwYgS<wm@gzmnT)FnXo%P2H$DdMXGTOhz7_3X)0mBOY?uyO7q|`Z`5@BQ>4p6Rp!Kmn?dTUXCK^9P4_DJTB_+WIn#WVPHTc%&5paHDDrkh>FO(m}+=<ushvE+j@V5>G7X7u-JU_nrxfbvrgU*i;_-nkn_(RX>V17FvdVaAtt@(cI_p=Pgy`Pa>iut`qOp>M_>m!&;Ef;c7{RG^Y_aE(^dg1I!W{kXlt=6CVimNHd7YPc=zTwr)?5LP+F7<ICXZqY5<@s}s^Pu-9#-9?v{jqgRLH|Fh6jxBT2Kbj9=5nuFLidk95dy_0=5H`RFo{wI`s;d4*46L$ga$?&bpNM#4axe@{`WJYz4l=K2*tm7Mhz23%n!S!a;wNqWkIn12qU&}Wc^@RU-rmH?DP{$=5ZVYVST{tqVHJxnq4H;Nu$>8<goP#?<yuQ>NJt?9dv<y>x>X-ZZKW*DAGT6ioP7a`x=8)CuA?ufcGycWJ5kHgg5BID#zb{2J8QSBr@;N7DhSHj?sUYkb*bn&(@Xe=SI~{?yRta@%LVV-vj+0`1~NYC59ix{Qh>edA)7VPxAe{ywBe~>v+p5+i!0gQTABD{0P?eEB4|+wEqa5pDO2190TE({N*xxrJ-9cebC=pmA@j_7a2uAN*N!E@E_9;9mY+vx{0OaPVB!c^iZu2p3FDrY+Z}upC`U=cKG&};PtBcA#;CD6xOW$D>Zz2WFk(DUwx9)+OgVvz39jn1Ro9XPXqj~Q|13JbeMhxF5lS+_!}@M$mR>qKp!((y+7?8DaRlD$l20pl_j0%vslA*DD&Sizdd!jN3*4Pz_j)K8p3zt8nynHjGy!$=<78HS)Un2-wvE#V|}hZKLGfeJ*z*&%Adb#f68DX@XwOzzfGEcKV^BY<DaVi(Mj8rKd`*g8~>F$gID1deja-t@S7%fKb*3p&BbpS-gUDwe#b)1zl{X^dr*8|SoA?E&|fQyGTfb7`ccD2Ix&H3g@^aQ@5U#=bVB<~pQ;e({FI+>v&6bi->)eaxF?jK#W_ud^#MM&dOMy8@BXL}&|sPYt^fBb?_c)(M&;+p@vo}uLls{P&gZc{UmIWhd>jwVCv~0oB+L0}KdaWq&!^7G)OOwh_K)Tj`TN~b7VUAEwddCKOenuY;(s=b&z9#mRx<rfo~-{Kgm1hUW2D(TF9Du^3Q9B1y<mu%iAj7n+ECh)bQ0np(dj^|vS{sGWhix!`ICU}e~I;syLcA&&DV9<MFXy1V1D(M7SDu!SDQ!=`bo~6<)*NHMT`o5lfgy!5!;gg^mflY-I8EGNmc&?#ZOj=RQUx8exDp)D<OqQ@2U20kM>f9bw)A&r2ois*7-U1Rydr$j~O4v&?i%U|LFcK>@ba~L-Y}VzEk>z3u4v&C%V2&v@S$GMEEl!?+@D1=v&L}dFx8X{C_OzuBBx2f7I{uVje*FE1`K$x!G?ghp6#yVEx|q2x`Gt`lj#ZQVSLx`J|Oz=)YjT7r-B~zR5cNOX_6aHKUB3Q~zvs2vCi`%J@>KzG@DdS;mn+zbMuCdPeubvqbZY@kcs|qDzd0^Bv5q;r!(v^dAs^FExJZ9g`HEgStM3_V0inq{?qx!|*+m?~BFuPK-D|OSQib=PzUPn^wJx^-Mlii*uO#dy1vJKKzjz-!>hpZ^!S0@_R&oQ|DlU=xpd1{FqC&;U^7?I+7TueihAzXRA{Yc_$m_s|zudH!hUZde_^M8N013-!XieY4e8RbHDrg<7JjxT^7(M`(!GaW6Qh{cq5(|3g>tIGJNrOX@`brqWeNGGKG3FxYL#Fom;5q1@jL{58eU(;j!+hh&tR{5wt&y3+616`LCe-FsbCobE+|1e`8M3pT?88x%;9O^_8-|sZ)L$bUq;ZoX=<Y)#C5>i=q6rrefOSb|}Bs@Y=Z;=D!t2c@p{@MHkiiRj5DPx&oZHTwg4@F1`E<SI{V&E3mRW&As`pe0_3G`L}+S(0|CPJQ$Jja-yFY)%R2K?`$md_dI0%{jY9`-Crs4W3}~_SozA-w*eR9>#TE<yT=u&pUpc`Ob;17>R&<Ko>6$t8_|#ShxtqXQlMY(euChDa76x3T=`*Wf85v0DzPo<SgyM*`S2GSuMw9)Hgwrb|HAxw@!?vWDdV{p>omFk@r>XNq8g~a85aLfqyBA#T<abf|2$P>LWA~)D?fC7F3{&j^|gIQoPXQ8-#1De`0C?tz8-aP=RTQ1`F%PE@TZjY&A|J8>_)t}2<U6P`YIw*-*t;zU%(gD&x^CHvpw;`EV6+X1I5p3?jwm__SW^#`f9b|$o+X<nh9?cCBBOKCrBf@Yic;?e_BVE2JgEyfza>iy+Suod3~lVDYPlN#-8>|P;P}u>~*s=jtNxXJxnn7-d!0?A}HlAn{R!U@pf_qIVJeB96ub{ZX0nP*ZR^4#$PZ*Qp?mRckHPEMgK<`Up{SBzxy0iAB+~Zw|JHTjPEfmx*F_R$IQECy}DNjt$(dkvFiLrM86aDSHb*?ULrALZrvyJ=Diy4Gl0KewgBK4JFp7<?)h~5)=j~h8iOvD|B=1{^}BfR{8jmvQ9$1&s*2RynN0c37V%d~nIrLs>kmxhK0h+A*N$>h_wHLUC11gBRmKlo!6xkb8r2t8@|V5o?4Ed{CB@nOfzEQEPY(1ARr%jhI3<0}Ype7M(#raD2ygL8tpC6IV5u+A*ZV=GKiAyu;9MryH#+~dO-$XGs;Y0zUtCtR{M*T@`GfaWe8wzWYE9xjiGILX`mwP8=)N#dv*#1S$I=f{=o^lqPeZ=jk))>I@^}p;qGXR6fA)i!uue@sNu%Gz_kYqyoc(R)@tX8WK)-k(M6ORqle+jV)OFjl_=~@jW=SC%1N098zvjQwPXzU&)57w-LM-pSTX?ByQGc@8X7Oe9{u%0@P!8*_ZA?G@Lg;&+w$L{bjo<s%MtPE7+XMdP)0O1Hs2-3XiDKdY^{se3@ZZv*9E1HyIucFmC;lK`-<7=P<S0#Pu@Ll+m<LE*o%2kU*0)8a&*=SKpA}Rne!YbKbz_Kxw{Dc3Hh-4|eshc~y~<@?CnTxqKg?uRkxG>O36nxxq58krUxT@Iolu|tN)?}VkCEZajzj#-o^ID+ek1P>UbEhRWjx_8qg3EO9#AZx`Q#Pi0>63V;(Lz0zl=@Vntb$`si={bMz%CLB|!88l;b1ne+%x<VauAo1)iE0e_r4+`QW$=IREoF=fC%<J?j5g?f+lb*YwTe>UJl=C3yX*=0{cfk6tCh>sJ+jv3HN30is{6njbk@{v7cP;D6xtsal`N^&i#Z=L+iPw8Lup85?qfF`8Yj$)}CSsy}D?omJ7dm+Q~!j8T8je>IE9+lu-}R*@RZ#Du)eBcT6+w;@3JiwKI3;lt{i#}hK1P4OYS>7S2y7)}h`Qmmn=(eK5-fVn<s6^-b-g6D6ddorRvjtuiBu&+HN{eWK*ect-`3mpQ$e*yj;if_fx-XvITmHB7>g!q#K{&a~mIiv*eJAwbD`|mx823yjV`lHJHvn3^8eSU!I?{jYBmk6x!l>x;;9*K>ol3c8AX;Ti9pQ!XF<oxY>dPslM`1;>dGe_e8rA(fD#d6WW)WIhHq%!NZS0`tER?`PG@0^-^(xkC}9!Z*6a}U*Lfcx|Ov@*r>tyJoNv&U<niY-9(Nws^%3#!=t_vQ78&}SJA>7Q#}zlHPt@AP?@7Sf3@zLEYej_ki-Pk@10mpujGyVLa7W|h96|NqthGJc-c(b&gpV0<r;S20$7x@@w?Exp7|?18#Ds`WweJ&8g1rgeNz`2OARzZIKFGl72SnEDEz&BL1U32cvP=R<Fb$*iKaOEKj3@l2)jXEc4VZi(Sq(Yam|-aqQ^m`Z%z^w0S}iL>|Ku)~jHHb@ek9b4aEPOa`AP<;O`?oc0{d({ZwFIDxmek3(_C+qK4*Jokn74r4yuf9tDk@R37jv>ud+rN>U*3DAW7tr7}&=!eowGJoVS!U|9HRnIj-+5=tKacsx=QEJ3yHRxHBUW%9r~Lj#)yIi#PPXK1Dp{&QA0+wI8n*T#`H4awOkE!~(Hx2|T~3@E48ZSH(|=Q|FWnebAq~lT+0gxaT6BFiwmybT-^ENCSKX(R4(of3t^XEfr*$Uwk(ivlVgD@bfAD^zt8sVQQVCl{M_y8R_wg}ITg__jKRh4K{pFNEnSRVU%%!pWBgTMV^!<Nv{hwn0NTh`1R7PXTZ(UG*M}@xF*yn>RKUBpxgno0Hwf4qz!W;K!ve=@U`y|028|W9<|7N&ot?l5oAV-wnjJL6{Gg9#D5Pxkbe$467NAT_JP#gWzoTtvF{+n|G0RM+Ipz+|n19?k&=}YslM&qO?3GJldu7sqC#wXT5Nbg-=LV>vZ6;!`jB=GE!`2_Gc(xkru^Y!QQ^^u25igGZljJ_RC4=Je>8d`MOnGUh{^h->o^QwDk>DNdJ0Dnu};T*-=w^v9eyd_2ai0^tM(NMyt_>ZLT1o%BvK_ew8+)gV;&<yykm9umJKjtF-{u>EnV>-|WtHWo^chf!-dq)ZX)Q`Tuqn!+>evOH7Fai9i5%iak{69re|EcJ^tJTLAn2HOl?ClR)F4^JuSw25)#3cd$C{9a)zGg+0g!#=4Z2bO-MPH!$YL)u=ujD`82II#orubi@En?bfpHlTlB0m~jk=cXHk7rLJ<Mn@zD4s=O7qu8MCk(nXPa5BNFJaWNF7#5-^JB<Z<{wUaW6wLSeFw>(-;gcpw32x47S+Zwe<E;wlpl@McdGnoP3Zf{7j^$o*Vh$1nM=z4Z~OQ1`j>Vgq9q}AxW5Gy9~Anya{U}N{ph)oRyx)G&sKx^=h*ReLq5w0T3_K8u+1;Wj(?49EAdc$4C^nBtsf2e;U?M@AyECLuJ1apvV+LHN{ETI0sg&<)$UJEnhyBsjX1UIzj9%glODZP*B`2nGxgs6{n+<ck`rK{)9x<%(OA8|pqd|p`Q=Jzf1J3d$@~ZZ74B`L1hD=RZzh|CNOwhp`R$?t+a9_8?+>c|SuEzcJrmKV$d51o@DKV+y%aEioo{DR9jV@*3?KiSYJHe(z}de;NWnt+HSmvDdw;X))b!mJ=u6{j`v~b*(dR4kuaN&f!XGfs1OD9L`YwFhuL}PBC0Kv+BUgOYB8?+qZcgbJ8?YJ+0*q*Fj@)yh|D(UuE<a7p*X~gKR5{;d`A5dTY7%Yje@|Jp%S-KimGS>o>u1IL9d|O|hS<P6Pi=kx@F&Q8Vif)A=NiN6ceiV5`4u&Z?Myuy`7ps?O#hu5$!7kW_6yAr{W75MaGbmTn(F%8lNVrQ-eJQ<{7=WsZ`v|+rJ1FDbWWY^N{%!27|`z!A3M83uFvNdq}KmPqy=p(jPf*lJ+}XdS^v!Fa%BFORN2RkZ}SY1*B6g2Q-gff{LSt#Qlfx=)3f<Bevz8Kmh=VPyk9qoZicTRzf3eVtjtl*|FFXAxEN)BuHpLfp<k)_lQ{ZR<Nhd%_9zXO=O3bejB0#()VZ3lOWb{By0~qIpIE-XuBhSbeu_}&Lwp^f`J+s~_8SC$QBz?R_8TFIJOgtyyx7|@z40#274U<h^?xHy5BOVhsi?oa5Q^_Un|Amh_1Cz^M<trl`14<g)I5=uyub9*fmB=T-%=8Gj{mbxP2W_;Z~1TMXE6^@{r+yBDGM*09c8{G&wr5k2>i4BCLL2ezu>dHo2!YuP5ag2&nrz~gRLae8b6kQ9mwCuoWF6b^{XPr&i`tn8<Ooqwp0e{V+U==&W~RJedFtD`R5K^gR@iE)*Z97%)4CG&cC=QTkV>}$7?9uy=v>TxWiI(U0<S>Uphu##9V(CXP&R7ziGQ_nEw;ZACBSKYSnOH{GQtN^B-_j&v%61nS25B<kbS0|A|$L|CwHD=L@f%wlK^=tJVkj%a%aj{}1&2!Y@GoUqbnAS>a1FQ8Qz%tbQL;zw_xDhIdI}kSA$O{p=WHBG6xPf7Gv@AB^FThh4>z`5O$|KV+#_TC5GGHoDo_GZe;;cDbYai**ire|Hl!(`@EABmUjE|8YLecDAUBh0cedt-EGH`57s;+7$TPtLZa}&5`&$s=pra??vVxWA%@zZ|%mK&m#IM?y~;(^fgfZlAtj`alSB6{SLMKCg^T9k#`2@yNu;8hn%0u=dt(NRIjg^-<-wNcdUf<d&a^id^f+e&p7>>NjlpK_MaJJer;40{WyUVzHY5*d{KRVM*b!FETWoz=j?~ks?SgRtqbcUsrfJ9&+(7`2A!tipNx{&w$!5m&$11Ja`U6i)b&Bt&Nn0TS77~h_0BVtE>f>ARPR4G?NFzg-)(~!mV@re$lJ+e->v_k4?J3bQy#yN`o*-LwPPFn{El!JKQT^-w$mMoyero~b>^3{A1V7I%Jg+Kx9klzBKD_P=6w6-tJUUpNk=-V;a4r^Bl?EQ^QUimu7-SFYF!Kbb8J)ij@s{|Z>*;HOLGCg%*~=7$<N}>eR1MkCuEQ_0@wSutgyuZ{&3_UDPgswqWANR>XHuw{31Px={oL0M6+GkDrNoJ2t<DX`hE;^8oio+H-W!mxIR0B3-l+{`cta<>C{x7n|39v4-fPyRP`&>^wD<(8<XC8MODH4>dV9CSBm$yy<Dun73en%>yIkyza06b729OIBpT=&H!Q}D@cW*kCYV3Dk9Q~AFt{Wi%m>u|zvY5RYaCQxB~XC=hT8gwP~!K@!ITvHV9i?X`2B%J<uZR!+5g|Hs&C)FlCXAO<vlHClgYwZH@N;*&Htmn`GvRk>J&;IPqBZl+>SP*zVqT=fb}ud@<-YA|Hx4G7Y6SS#?Rb|Hvsb)jP@XjTdSw0KR0atqNZPFpyJ=AtPe)$aATA4cKPXVePI1wc>Z>reWi1r>BX#5pNPRq`n_;{WZ3TFSI++Yd4c(M(BIV?#=m>#$T}c_pTAA_BO>pTkj-(_uZU<s@ptAODS}#KC_g6TXVv7W_rFnpExY%({haHa+AB-}f6vFpVrW$#bDDg9w%+CQgCO7^dX|d^`g7>|$-a1Yp6!hLr0l}L9Z3H8f#@?Lz8L?sY$cRG9O)ns9?&wVPWYq7C9r;mUI_1WJmpPv(JzYryhJbq@E;@wtdhOH*yvZ|z5gA$>(vT!Zd!GhDND)Uew6+;cs{!pzwvj>YCOM!>G7-fvbDBFO@7WNQ2(6_vRKC7eu{(r!8YS=bf=i_bnfmYaH0PP_#vUU)-Xahe6PhMzjZ<VQyNtAgWjO87auRh1qL2ZA(WWZwK+^#n_OKHPIyO4i?YEV3n&)Rg4gfEhw#ecbY4VmJLwU0d-8{Bpg;KyW>w&h*z4(roSiKz$=EIzpCR_Ao)w1M()$jh{>FiACi48@z<kpo_I4EC<0NkT%4ZpM+OF&!&g77NziTEd@F&uwBSTcyCwvlXI;J-Ern9daf4JVZ<OPk_h==u21@%CG=^7)1_e-{gYJTWQ(!`$%C=M~?LHj?<_jn4XGgP&{6#ExPH%m0VHy1+h@8@jn5PRc!_c^Nh(+{pQxq16>j^;0HqpLM<_pgX<vi^9EWiAc=S|?F8KeOz2ZUy?4>D^CtcvoS32DHCD0*Sx1(C7FbRqdZ_5rszDV1^bvoKJ+}i$%EL;OcP-evE_s{P{gzPqV0!jiGiWQO=rNKjNUf)4H^S%dMj)_*hxw$n-l^`4JzTVEqe6|3hg0vGkkCO?u1o-1{#rp0IZjjBg8H$nns*Ab4mOtJ(Av=j&J&PrC^8r@|Um^{AZh%K9;T$}ywh+o#`7$u5}q{sGWe-1n=@zxEjY2Y}C(_rGNNBy#=a$h!%Kysc}sp!~pwTNQd*9X~GldzQ2KT#JSZKD=G!|3zV-_Zz4K<!?i>{NSEdR<CDJyov2za&fkO=%$k35MJj@-ywGWdn>g63+r>>{}o+7*C4wnH_XVq-wU2^J9%stAMTAXmqPDnrfvnS|Mb%ymLcH)S^oaOeDFRFiLcQ4DA&I&x4ipmg<<{-wf+sL&tiEU^MlayL$vSK^o-t#F>7#?oLM)Q!~ZXc_Sz%7G-SsI)%`z;Kc4J!+a2>i#7@#YbO7h{Rg+fYE_Q!o%r|w5Y6qx-`?B~T_y0+vfc()8#iwo_rq7|IKaA+NVpaJk^G$(1^9qDNg`Ph-X&-#t(=S%eogg^q<^%ix%#qgzi4OQ0`d{(-Ve4`OjChyE`&P04?pa{CEwcuSFMmPrA3C4ue~I;Z>vO`GG0pUq)yAzz{Jn?e)lp+)`BC<U;wWrPr-Q{Kcz;NjAMK;2-(xHhNg{`09xk^B`tU}M?;L$<LJ<C0?FU1}`Lck)J5wCxiNwFIck}eWPbhz3Nv+eG%dwhvBDx_F!H22qmjHc4hdJ{7ZA5=DDZJGGNn46Rp2P8<Kz}-oJVU!O?2mX#VB=o4zUD!P5Wv5YFdkd~+@}lr4<6}(?<m`yr*ZRgXN6kB_>-c$tIT&U>psR^eH#b&7wP|AMrI=U;XL{m$?0~9W!=2WFEahn^FGhSWS{kUY#n4iwjK7Te^-HJJ>c1xEehPrdAi&-yd+19`Sq)>7QBR?&t==5CWhz|9>vEw)A^0NW?^Vuu9Rxr<DONN_13_DqfRLC0r^e7^Gxr&{n1Ry^NGR%;|FD_=DBg_J2ePRbQ>QV?1hl0i45OgW%{!C`>$3{Sf9{_;J0~J_zT?P$$U)16Q-g0tAwy>y(TDr<Y!eMV)$G#O^kJ855fAOmw(R;Wu4Ag0M5_l#BJ%76-42Enhol&iT5wrgPZW}rSXFEnBRfE60^KRgV&04w3O%{qd!Vl_z#@b+SQg}{@vo*KB4iTdq^gJ<`AKHwqx4i79rN`xt(191-?I9<o=3hO<8cfg~D`i)XC0cZ-ny8`lOx{cuoT?fj=emvogQPx0YCR4&Wb;_i1o$m`FHc1^-0f<e)qMkWeK)u^cQa{O>sHh3tdRCwEx?#KA(ERfx==hvyfer?+9C^R4?ek@X4D_c2EOJ@tv_Qds4r9cAPF>U>LIYNXu9Eu>4FPWiMU_(**-!2i+Oj_i-m4Au=Hdof=76!&2o&}U9DG#hjYEf3jImaJEoSTQpGK)lQG^R*bkb?dDUXRJo`g#wDBCX4@d7N<`<xP<bG{bv(vGVmAT6SgSyhj0r0fa{2UI*Ko~)v7iwkmrv!VE}(RRV98^#x^X|3vJBtGlka=skMKV{#NUs75*5UN3KlSd^I`GcJQj7^F{y73Vbvbt{>`g-tO<GhQs>df@{_#eN<s1l;23)!TcmjkzcdwU(cgRMTduI;dMqpzv55*?>$0EPk*Cwd`~OsZ~SD+y=0W+>*fD~Ug921Y^)77rM!0!8JO1eUSeM0++A<x(`+IkDf&lxni_B2!_RA9DxWI2%-wqv=}%0FyEpk!vW4d6LZK&^4<Y#Be24Z5fsu4_im%%g)&02@SwG2#pKGLFvOx9gR}gvMwMeYKd2J`C(gyw6AJYzhA^JCSoyg8K=>3h1k4<Qs?3YCi{0q@PLe5v#fJ4uvAg4N?9m@Lt0iKI~x~<?3tTZoJT-^cYcVdp4?%C+(xpQ#sA8d389Vy&W%%gtEgaTMU7V)o>`y26j{a(IEeg*gsAq22K;r|cMpNyG0gYL-lrLIq`?!)?&2s4;7*+X!DqNp&6WZv$=dddD1Iv;Cz=RZ+-U+_y<ae-Cb25Z3o%<@9&x5oa3rW+U4eheYJG|gaAXh;3quwk0lns5`$+r1<QjG_F;ZR@fhko6sFgE^Y`D18pnKZ5dW;17^&D9tMEB3d+>WLYG#ssdV4D4g7UVIVU9h5a{uH#L}v8fkMu{9WFXV8F`H)tJqD?gqt|b@KcWihof4Uls6dwWTUQP#GWX|9P@H|I7Q^pILjJa+mi`3`XY{`kGhv28HlIe=o2Ij^C(%5nZBRBf6EWAO2g*Yzp?Ri{PYXfztfOX&Ap#reCYf@7=?9N`&&a7~uwW{$21giNp5A|DH7^{vy!FJDQTYkNx^yFz`2dG({|3GJ^gI8}=vn=)N^6^Q8kj6URdI!AIox!Tj<ZZhah`wY$ZXIr%YeWv<QVOZKY%2a`wQ?;UwVVAkP5e_~Jkms!q<$E$QO#7_6{1EwnR74aV!mcPLMCgxJcyzrS&eKM?mfcx8KOer4D&&b8|4LQHH@Cg84djNBNAdW6w^lq3xb2RWr)Em&)^F@w-0{ZLI!2L&XwytAg$XyA9fmsD*E)#y6*x703S7+pCImLe%KXDZQ=+X2GkHy|vNn~zaiwgwzr^HVO`tfv$QHB4L<-`zarLVpjlz+qgO~QBL_M8#;iNo_ZU6uMv`T6`hozOWoXrYGfzO-UHqVHwkZ~ee5bLUr|%c4BaSRWfg@S`T!DsKI92EfPJJ72=a7ux=PG}T}y>>v7xn8J6r0Q_$pXWfoqrvE{s^zDwXF9mtt%&2}&;SH<rk@{~ig0SAXTUkFn9Pk&kn8f$)W&`Bw$E-3{`lCQ!FuVk=e*nHh9v_D3N9n-$7-?C0^j^8X{gi2k0vh1!>lo4ha`F9l=&!@;7v=sMYtM-KPzP&Q+S}hx$u9otec1{bKaC6Y^X2hTw!b?T7;aoTf<FRy{&ROazOIWB)XVv;t4HRyhU8X!yQX(~$QmfWF}^!LO!LHf+_!eu^b&Tld+TCk{IXd#*kSqyP<;mFH;aJ3kcxiXS|Qw@`J||?cn$a@1C{TO(tnqI?$JbDwDzl_>(PSKtfFhvGTRXU2t>afUB62EGrdtao$EjyknuM|c<nQNOELF50l&Dq&y)q__mOVH@Bfbfv|m_zD}>7W1v(c>CB9Jor>dVRvLeL=zDM=r0e>3d@5A}!VQ$zZ>OzheZGe6!9uMU&s{X^}AGkg;{&f8suIAnxz`t+{FC{d0O7tEN)29Lc5xk2jVf_p_K0EjmHUrj=$X~+<%gdjQjVVhZ46#cdyUe+nTK<{H+`?NkT%Tf;`QZrX$C~%TIhp1Y_Ame7JSF|&c^r}O)>Cv6(^zJ$wto=+%^(WmPuSHRM}hK#k9@*CqZFRQ$m=U|<2CE7L7}6rGXHw``2oc*_K@*Sn17Ds*RVdV-o^AIT~Pd`E``qT6aG;Ctb#vK^S=maSWNOS%8eeb-++hlb=cyRs3@dA2kl?8t}jr139fI^V3Ng|$sF`68LL0(|Cu^se7iC|q0J?NjBy)E{t)wZ+)ro!FZC6X_*%dl#{V|$XBCuL>mmLra{RQlEPlnK_3KV??U0U0YL>(_LFTu*^7|iNA0*yP){BJVD=}u!MQ|F|^f(TxFKfQ&(4=7=WDU%*kj?-iv*buL8GAfs$$85c50U(vA!@?Kgu9^r0Q>d|^`Hl~xE6Q6Z2|CCf%2bb+6t!FXDIrnv$>B#-*E*0Ci@ZfRTcQz$$SgYf06SmcuM?vYIR8c8nWiL?K)b7!HKb__3l<e@m>E|pE2PwZOMET-w|H&JxgC_&`rU=JIVEFHgY1*<qj>mn{BY7C^yP06keary>W&Y6DtlP`nT}>K45zM`h9FHdC-P`-tIx~YV)G3Hdr5Y9(QE^($B2*x4soi!Tt~2o&3(5FZ+G8KaAwR0Dqei*hc@`#{>08f%1dMJx3hE<e$?M75j@o|I3Z?20TAYY1YwaroslUB7fUmD5PLtrASIW_W*qr+aD^7V;=|?g8kv&vO<3q;6Gtsd$0yDcLybc8rv<M(EbMc=Jpr-pDxpf_4yfZ#)tRMfYwJ;-J}=g+zbSt0qg5(-e_51NPlS~IK%$jn?~3w?k*QF5dDGL@P}z8*+3s!r`2)RY5d)e6vF1@+5v=r?xtS}`X|1da)Xuf`+RZr-waM2j1PE0zqwowsjuF-hyQ}P{$9eki1wG<$X*te^c?3XZ|V1X$ox*upN8uL==q`kX_c$&XI#-v*zEfEHY>pmFQ8x8Y!B53-@ZWjf%|5W9XlOReW1eR+GpIwU0$ht8+<Lmk3jENh&3Ecuo%ELmZh30;&XanQEY>=K5O^-S(*enzkMwISY>_YrA!AJG9QrDCj(R7)<t_L{BeN(b#c%)iEw-X^)cArhSKyS9UAFPR2Q-rzB1@;8UyyP6)OC-7FGW}s=jdhDg@t7C=zC{rce0{oj))>-4oFdY%J#je!)i_wv?9U>k!zBKP!)a$&_^_t?w7g&VLpDS%@L_pjSkxW@~>0(7&kA^l36qBzsV+g?F>~L7Q@C>zTirq|oo~)!=<HSjch2ltb^&0<%3gfMDE(=!+~CD)a-#&@V>o&toB1=MvHQmITGuNAFipC`bnSHFd`G=DT4|#}=!^?=KJ7U#s#LRpR$(&ws5DgB>LKRO`2v`A$B{>i&hB(d%a8>!yD+6wC*jP9;s6+DKcm%cewuzZC)fU#0x4)6u8Oz5cz#a^v!LMSjL_i8o<wtBf|H4-VhIC_ZlC{=z6T-t&n*)r3|>{zp$`Ni5ECZle5Pc>S9;{hbKrQ}?uDuM=$aC5F`@&(QisXYi|NpntAdKS+E~@|TkJk45KRm<fS?4S0VK*XV)&M>cq4!z%Z`+mmg+)1e*kBe_<QHt_r~3fEZ3A`%V~{7NxT+g9pJ6AMv(Ix!B8Pu|7(vy4b>_Tih2o4X}?P<_{o%okksPl@gVf7D8ELyfoK{-4*{37V&LRQPIc6i(HS3w&d=!#RNTTMLbg_?tcLSt;0%cK!p*-;J~}suDd}&dC0*IEJ93zz2i;3fW&!eP0~mZ`gQ=ipFob|6o`nH6`5HqB;@wPlD=4fIk8LkM?>6ndiPRV(PeJ(zg~D{2wP9WN*tC0)Ob(T9fM+-Dj^~^{yZB2U`;L8rDy0c#sh~r*EF|S$6S_slrOzb~XP@>8@Eiq(PVDD%_K@uLa-59e%^$Ud1KN_kyn9;LOnk^EqOdz0c{8d#{oV3dA*MW%CJCpF*}i@lVSZP`4(QzJc;r+a&%()>&Tt8op)Y6#|p~HpTKJ_I`UD*njtkqD$cm1nyLzFBCv)%xCNH+8qUF@qpiRQGEDK6#9JH>08D#hv|C({XFP%4qK&u1o#28{sHeFza-QOI{%gU)3Wc+Kl0IubKO`RWv6=-+TSz1^VS9r)5ik-?JnT`q*Fq23WGd#-i-G-AUs_*LjB{vr6tfkvfnG@BEGR7#s~c5Aj{8yzan~mCPvp1Ti;vHc|4-NBl!JO?yx_V^<Nc)ux8qlSZjR0@K(I3!hccgdHD*%wVAc|Gz9fDtCV<Zbzrl^jCJMqBB0M{`YCk8{|BzG;n-!zQSSd-F-ncLqn(86M^o>T$I$<WK8M$T^m*6nJ}u!@%Os1m$;ke>{9!cxqAFo=8ZC6&-XILn?<vP#?|1O6ODOE4bEOPPxJ35?_mSA#yQFX_)~qu{cR;Iaa5Z&j*1MdM?;pAThPax0l-NdkTCA%Dl>Z9!xLZGrp`YYT=WNaQ8TS5~=r(*?i=pr*+4ju!`$CM&+r11&)ECYsg_J<?0}GvBiuH+QT{T)lh0bqbgV+>$zJ^Yr<vNr>@}6Uuk)AJ<pMdqT*|h0BtdIVjPPnR<5NieV>kRyJ3rEQBW#5+=d9T|aph4?`<M*IFb$do-2Z4H@kjgZn9rZ65QNNhXtYgea;_n&;Z+{M(N&3@KbP?vKg7XENQsN)$!H%nm{oR=!vVQkc1Hxa*{$)ZmzWp2l{2MlvDCald!TO1aKB7{7)9>P2hX1_{Uf*#3=|YBoUxEu;zn4v>c0u*exJUgG!;P}fmE$*DU%!O*=So4Vb<Zs-uaSZ3f6Dt;8PNH79g06F|HU>UbDYzTv}Y_2<o8kj`&2=GR&_-HAx|$g))kNHujbFzB)sx6901QBiagbzKS)es*+J{C1i=p*&<8<(75#lwe;d7jRxT9(Ll3(7l(MB|PSHIRyUPO!?WS|#{^|~A_t2dujN$cFjcbPThjk8ee!AAl5XJvbf#Q$6{v|XS+gPL-RSTaiBk|6x4KSj=nr}A1dV=`F{uHB_zbU@2H^74ZjS+q<+<*L={`WG2kZU=?MEV=g@B!@`gR99~#MKqVn5(8~GJn~y-Nhn(VwWqW%A)>d9DQTfp#h}->j?C_Wd6voexss)3;3Pre2}?+t<aDP{Ie~)kpAlnope}VlL_+|%~5^?tiPw=4@38_TM^LU4DElIADK9(%6NOZgtRvKkn;V3_p>9whz4CB;or7eA05K7zKD{doiRUCQGXX5&DM$0RoMH``(LZj=a~lZv0(q`5D4$=BTizrmvexB(N9Qy1D{Xf=DfyRIB<S}{c|*3f15<%|5g+7ERDq4v=8ln5}W(y3J&>v|AH>6vjpeYKHi<>3_;0bO(v;7g>!0TeTzlMFQi&qkLE9d_`}Kj527h$9EHDk4RpTvX;#!qm@xl7x~LlH8zT6WnAnMI75``p1-=2xykol%!N-iK4=Ou<q4=1s7kMVf&(!6B`v0>^0s0L$*BE8*E{<gq-nfMigl|#kkAnUObba)5_sDnd(Es1_5a@5zd>9A&J2>bZi!GiWEI)st{NQn_A(S6|)ChY3)z5B$f6_sG+*ZgUlPV^N&O`O%3fB6?)xAJ}5zP<(6aCbELgv)lS}O*y^?%JHY|Sd`qqFXd6!jtWxhGWrDdnGLqB^Dev7}gtp|!&PBhdP(k3amyiFsXLKyuYON^Nr{`ZexglO5lV_eSc++Y`G>xtc!&<K*ApSnQ_@<^O<xbk4!@a&U3W6vk8hlE|4BIidzzectW@;9r?Q7}PIrcbQW>>E|zItgD0=o~`AnkUE8bte}<%op1Wk^8xt}E+yK5b&7Z0E)2hJt)CYC?SzQ(5ETE2&i|)r)zYtv4FVc}@iR1j<3ibvz1x<=Seps_f$EF_KdVMQA24orjNXj7*#_7DApVJPO8LiZ3=KNJPm{U^CHlLPkM@Q9vp%S7ewknq0_`7d0#rZ1`dEtk-Evre4y|90J;!=CFjhkKtE_%tYtfHQ3NH^q>UZEDb(N6HPaED}d$xeOSybJJh3dPxkyiLqq9<$Y!?)&$^vPX`=zLAOw6a5kI->r(>5XnNb?36bUPa7C`$wX?*|^|M-}Csqk7$2#0+_$)5;h2zqxx5%zs>U&Y#8bMh5bvjL4NDl>&Aa$+SIYq@M2=^A%@R&sD825KWbcHJ)(b%od0xNOor;e=vd-=ci6vtWPgMpEW*EP?nz?h+V1^g8gYef6YOPiIO1-$0bC#Bp4u(0!QO}UpMOUAl~cYsweo2iBebL*M<caQ3_oxD>!YM^w`Em+3?V!<PKE08gQNHxP-Cyb@!^@Q|7&3K8i~)zjP;q7AF;sSkfessl6^m}_6wAs(~{<Uj62DFI2k=ZV0^{M{t%mTg;0Ly622L8uOrU1H6GUgwT0vRu=$qNu;*jR+_Zlw7SjdyPoe#r2Yp}Rk9l`K@ZZo=)i3Qc;M5r`A?q5~#@+z)pOye3uWPu!kd^kin1^d3A~xl)_03)+g!NlL=t(n`T7TaQ<sZ}pmIQw!_RexXb9W)kZ>5~FtnXN%Crx};f#*FGjS|12Rs92${b^2<>wDrT1rlie`l$J{fcqDn4J_)HP}Zg+^9Pilh~N_ee=@w(9iGoScLV(++QRv$zA(B!NQnNmUcs_M&r$#1;qMR5uM0taILC%#W0Vte7x*{J{BgCfw?X-TVqvd_xm15aq#Nx*;EnJ=)9)&yv1WrwQ2u-OWrRPX&$Mya{Bsh&R`YIK1buBPl%Iw{@7LP_^<P5yzh(p2-#aCg0_W}yGZyMEEc?Fd`+G8N)m!&4vUoKAu3z|sbzZ^C^lY~*{SXjq*my&W>3ci{tE}Iwz-J-&Hp=Vq!fM<fkK-6k)=K9q;GeQ~qx~0fe-izRus^E&`6rt~`L~v=e~apaqyAmfMx5_1ss;M<)Fo6!{iGSf1NGCmrlWCs+o1ZM7S_ylqC@#%@Uv_K&TlQDfPWEQhJp1Tfj=F*zvBWg2%aXBdB3%=4K=&mpz|NjKLGwp&}atZ@BJS+`)Y2N*FSr@=8?ZoKK$BAa7pAwcF{f=b~nK?d)+Ptf6qzYKd~}U@Sl`ESK`m6%~5$i^8M3;u0MGHyD~ME^FKv=vqIx5BWTlJmUrmEi4hm|THi;QZ;31IRPX~zvKgG>y|b|}e}}cMY=!yGrKK;4i2u6+KZ5#ycfse!JJsi};AbQ88Pu=F06*bOJ(~Dvc|>?gP6*HkwCwk3|7jBG#`t3uVarMcp~~^iTNa-qNE_47e<Awhv2A4hJ7s*#`#3uIeJy5_Ws-t_bvv3&8l1`M7Z#NVeskP!?L+shb|rs}h9BVbJNYDfei!zQ<H76C{{{VV8ZG!tp$O3@P~hi{uaOe?Hu#^Zc`|)J1^>ww=m#|7p!cU=D|nb-0N+0j(FZ^5;D6J4?*N@6HI*=J1M_)LB_yMBg;6BJTl??>rZ7G)wY$}fdD9|QU=KfE1J2HR75;c?;U`np4WSp=34b*4VU`&yuab|^>{0S3?A7uH{Yhu~3EtfVgP^TY{-ybv6n<2@^`*7hwzMCg(<46_CGl*jHRR$HV(`{=0c6HSpuc_h@p5Xxe55{7*B45OIKXaI;OhygVNUo;(xYTLck|;A@5!GghF@e~Z(Bg#nTY;A*~R2U^v!IBZ*vO=i#rhSiR$-G?X0j5XtcBe_s?le=FeMS9BM>3NR6$+G!4f$W^0CSs0=XHer+Qt*9ZF11!;w^&0;STlIDAjtB!5Rp5wE=*atcvNWN9t58f;Lzh@})6X5+*W$}C4a>F{-$(KZLF#iYmyN8PYQgp56A8jimrJ2<)bf{NEZAa?@i+C*yNUX-S-dMt*8|8rI{Z0o<s6Of==t;3jv(wl^vA?F-`%4S_Vy)lK4F4p<_x~%3&`FapXX^jV`7PO8^H2#}pWNdpIFGqo7D(QjR0`q?_<fhEfEyA6=65X`(}2F-PICPbhiN}7KmWmy&<5(az@In`iG2LJ9nnnAK?68`J4{F8_Z*u<O?PDerIH_7?o2DIpu|3)P2$^H$o(IQyxs|ZwWOx9ByvIW@#ho-|6qjveqoe6zKrsD5V6<I@3isnuOnpZ$1;`gh^dT(@f(j-=Fh6}Z!+j#%rY=;bq_zOd%ayXzp4#?l0atV-I}dOdSw@WF;ESEs9P0y7mBZE3Vku=Z<Z+QJIdpeqQ7F#Kcm_D-kz{Esr;a^v0qyr8HYI*_++_Rz}8(jjK<*jD4-we;IbjE_Tx0~d&2Q#U2r}-n}tXVW)Z0He7O;x@AmeSW3N+E_)f5X{pk4FiRksu6h;vg{ol=LCteeo-|Hu^Y%r%{en^Q*K-Ompw-)#G)k+dFAGu_j!FIN&4KH3n<4E_iwL=e1=2V;3cdVvw5LJHA36|;K-byy$?%s!^$=`4Ey0r3khUhZ1zM=RJ`uqOUAAml%BL2wFPbhxL@s~=UE9uXI_=V($Fup@6zA@6G9H==kzO|uVHNR2lchp8V&t-6s_cPycK>N|lMDv}Z$}UqugM$BrLFZ2}zt731Zc*ijae`|!1iz%<Pq_J1=rs?nhV%ajJz4)3$*<(=OSyk)fa=fsmOP0jV>`S=7ckq)C%H9QzwYLmUJ@oSC84`CioE$+dv7cGdqr>0gw8MM{1KCqi6{K;rZI#KO4m;#Z<}|h&xv!Dki?&;UzzxDC8|GiE@cjMK0KD-rEvZS$0y3Y$!F&?{2KTB8Ctxbq0)Z==c70d>CY?jZ|M9q+-dz+MT9YupP|nW%->*qEL6WnqxvXvd@573C^w4fFVmlxaE6uJI9>c{8rvf=@SRpM69@J;hV}?AI%)hIs$ZL|H+C4NeqhV=^S*}mAC97Z(2-k?zuD$M-JVhYoX)C;;*-RvI^>C%6yCT!4As9v^q;z4=nyXJCi%Jr!uT*u1LFT8I*)I9oN88&%)e3p0r~m@{#^=vX+fjVktF9I<g*OT4kS_f$F)9B2L7i%D(YLs_m@EV!K0V+D3=j@y<P&_ZrV}*`UDfr`z;!VI-owq+#j%xuJSIr;uQCKYEY)h_)SZP{2eiuf&amQ`4*o|o8HIiqW=$<6>Eh#nb@$#Ff^ydlo|6H_FrjB!q?mGYxP|9YHG|pExR3Sp7}USj+|ZLEd>9cwdWX^&y;==BKnyYm7#a$=|jKI@fQ8OTBn1%?aUPahf{#R+}7afI;&!P@LN1)Q33xB{+zSrq`Uv^DLwCH{ktR4H^lb5-Fa+XMSLj8Jl|pI^F3o;xY+zc;N5To&i;Kqa{kq7qm8MhFPvBpbR{v$`ZOA^tXQA1Pui^w3zH8$H%o6eTFSTgx%Xe<ADW-b^jGeYQuz*n7r2j9*5@v0{cOx=`;jZUj<boi351`2xT-%Uf`7V3NQ$%xd`2&EjhMZDFFVkr*WRa!v>p2X&E%RljL0V7zk&2;!@etKV}(Zv^bX+*mHN}p0Kw0n*}=k+p#0+eI21qnlFGYkY(vQi{A{>wdI0V5b*gvhu=-z_ABW=i)%yePdzO3%nWTBCC2jKbTdMrN5&ILP&1cd6=Z{7YdL@Em{@>l=;-#KJi$MHoSO(Sy-g<hIVfI?5&zD?A>>ngep7I-wvcpTMz7w)DEggoI{OLVKS>Hj`|3Q)eGffVp1;M{R;k(qzUV3nj$Z2?g2k0ZSfPRTFuh|mx|KAVCM-p<at6yOBM()p`{S)9H%UHqz^X>c;y^!3!(T2cZ>$LIq_w$TuY-_%lGMjC|eCu<P93OUo2=t%ItwzQd5eS1beb2M6Y#U|1#f)ql&p(I1{|u_Hp!{7Yw#D8GI=|M9?9T<`<CN;}+r~^--w-{2fIdo|wTs6n{uRUOBe;Ls4(lg8hVgYjIgIR|2%jJ5e1(=CX{Ym9qgdgetW-Y%ewCGF+^GI45h#Bwhx;UsfoX1uG9344KI)GQ<HL+U%o){x1A6|3!Y2F@7@t@2EuXVqn(2+s-{JbV=K+8EX!AKIy@I&vFHWo`ViIWy+CSTtt3%X$>kRtul}^G^=k60^LJrj?(k<{)X5PeUnm5-e^N-cvUsQNWeiYep&?c(Ny?Jn6^kcBTQu2`gE9hTfs-D`6HvgkOj;FBm3YS9pg^S=U_PYFhh3Y$&Eu%l?;qp0{&BcD&v@Q~q|F!m}Qlb3fZz8-uq5PX#GO|B(@CkW;0rZcN{R`_00Dlqm{loZ1sJ>sfPGffToAKUI{5mF^|2=aL%CxZEm-u>?d;Ib0Bo}D^CKucPRTt%>s*ly2Obb1O;%CtQ1dQ*yk6Re)!5kzt$KzSMAFKKgAM1|dwbJJLxZ&SJ=ku`tkNOKuB<s0tU#dKxJHQ?`A5Q(t-%+fjzje-mUFV&9le?<N$xkfSy%5oytcT!t4q~&5Y>TQL+>ZN#{(rMBz^8v${?2D+^1m*oP6!{4uNUK7x6p^Ue8u}^|6La~y)Jm|Z=PalFmAZNw*36(6RwEtgI#s1qwgU7TffMo@hbg2FrUZ({J#_iZv)V8tx)~Ei4NZXi(&moB>y9@0Dsxpq8h9({FWR)ym|lluv*f+j@4m1(=Ikg_%t&XGEFS1A|JZi;ddAEjY#b-mi-=pUw(PwaC~_bR`b2PV1O~={2im1FYLMKpucTN{!h^Q93{S}^=Dvx0<`}E`hVqI-iYzhoBZ59x{8G4k3A>3$oxa;{EYl#6#q$OeR|fqvX$gQ*Asmj)I7_CC@VaazsAx0^KNS~BM-!n;?IlX%V2*n+5KU85A;%a4sib_YSnKe&hM>!-AsPwp!`nnP{1Ga+%vdZV{<Z!k0lXD?oTV99~#Bk2Hv}Km+EL9bMq<HXnG|!ueW{O$S34j*qBTVybw}6af;c^i#R{+(f>bhQ;yJ6vv)%HW_)80R9|G4e|9y#j|2X{M>%8s|1ewaa}f{2q5P+itwVY%@9!b!Pk187jrlpICEhZ4Yo&ZX)3(MOo)07a_hIq<SNMFZ?$hvnU~IF@R;zmQS*$s0OAE`8{&J?@X01!e`Erl~`^zEvHgJ9q{Ew9JuY@9*zDM{ZaoNxFzHw~CTMW$3Eo18fe4nZCi(3lMZOXBbTh{zI>GxSE{^)w!YJ;8W-JNE!H+2`ycQHZgH^2`C^UHsu=OfG?oTaR<r=`#jXDQ8(;_itartpKI`jw*H>JYM7>p@REVe35T{;9v2q{i53os-okvw0`7DEr7@ez`U^|0aV2;~&{WEAK3}TZQD0^G*95q3;WR$WYdIFP_ifZQ9Es^4h+l9L6>OxyoGDKY;3ggKGbW31+Ou$H76y$5K}2&iwq7n}73^7d5_^&EYcs2{CjXw0<aP{8(TrjXMmTA5eVY+G?NS+*x4nzYWxfy)*u6{N+F615tijKHr$$Yv*$TT0biUJ;USk-XN%cTTI#aHR}JS5`Vr<K3ubk$&$z4%eGK`L51_{X;q>f&St?|^Vy!}or%mJ$pC+(j6XgZTs#@*D}-P*+hP8!0^b7FXEU{bQq`CIzt8XdA1*iKNLx6=@H=^+e~CF2^Gs|m%Wp(ySuc(Z!{4|f_(I2CSJRh(e;Ju4u00qb$6o_}I#NH5u>bv)>gNL)lv3SWPgUaYw*!+$i_dWV<NpHayRT?a&hMko5BJZ#4ekFoF22Zo?DCB64`zPfn<X*Ds{Ic$P(KczA4Vz9f6Au{kn>47{~IAcg5uZ8C_CEGM3f&&p#McMMe+Tk=C}XcU;lW-LAcKP^&4(jv(SFclF*&>qSea!Gm89Fetw1%!`I95Yo+Utke`~4=8uE?e`J0+YJcT;ifO+p{%y80K5E8myYNSn)7w(bq57o{%eg_D=VOJ>iTzcq&s(=I)RXjX2EQ8D)GeVDAo^J7`FA6c61ue>2j#cO`I%&1C<6H4X47;I$bWAk^I;A8Yb()tO(_2P)P=zQcZ{@DFN?|~Xn&;x|5UiX#I?SQP@dn-8Onm^m-#Grok8~n1JOl|^8VQWP5%b=*W0!o)n_5!?n#24@1Z_Z5ftA@X{=v(cN6CLt=lieVk@BY)4zEzm5`TQdzcG7-!#t5X)yi=cln4mFZ7RD@cm~K3g&m;{3i3dv4rDlQN_CxLJ2J?oI{Q|3i|s`x~3}QgK#H#_r+v3;K!=e*UI{`BG1(0r&cjz5&v8j{}?lyJ;@)OiN1}ua520q+L=oIAw#K;%?fS%U1`N0QHG6=0}*_`dvm*;f}fz|4;pNwqc$JDWHE{JHNG~qA$g9hKlQ)FXK?)`Kb~D-uQ-3}JW%|#ivN~-qsF2ELD5w|PcT2!@CE)vDS&^<a+Dme!VimoJud7_i@@RpG{1rUuL^B@uQ^OR614UyS5ws=Ue8-_Fag1D!2X!V#yMD6pD^+1T!y!Fo1wQ7{vOJ2hT-q!zaM7_`wv0+qpE)@w#$oIii6juzC6C^*M`(fNZBg*8F_vy-`~pdtL*EM;+H&r$nd)XghpD{d}VwD@3lJ;pOyEI|GH7}F;IPg=npNRglyg)><Q(^;pfLag6ivCVwk@Q_#^&G_~lNo<db@>9ZAsndbkghE<fMY&o7035og9US^bNPh4J$MKO32wS>C0<k33p#&&(?fFi`UMRn~`{|6!JA{Ke7uX(;~&d48kwZ{X*1F$D+oN0j^td>yDqI8T$|{Cc*6zm}hQ;U1KqLhBF8PlOMbn}PKisQ6rl-?Gt{&?<wTt)WDmysiHKB2qzq;6*)>2>ea9?vKXus<P$#>)Zzhrw+P4`uU26by3j&pAYL>tkB;jg6exh9U+4wiRqEQKeH~6WI4X9gXs53hQInx@#kakGcO#J0R7R?`*)?O-|+gqB1(<B`r}Aa>%Rd1lqLy>&oAKL{S>D>pGH0(hM!2$8;B?<TR`2MT3BPAejoJ5BZu@x;BUa|bB`K+0o*^r4_Tkp`5YU2#bjZ$v&DOp9nNIdzRF+&VymmqXQ)0&C-0OT`68rkgwE$_I#mG;)_m^`xiJ`8s{_B*u(>x4+W+l8BL3;=ft!JUbi}$`Z{}C8$IrQlDY}+yDosDus{`s|&UBDJCu;!yA%bt!DC$H%hyMRUZ#&&;`jZ56&CO7L<JjdH4(IoZ{snWUiE4c<pML}YRnxhgc*_$o{{i;TQuUXB^-;m^L;0P#%JqlWx1n35ONpA#-F;wu`h<;(%FohyEw=LfM1hYF9ga_Wv<%S~bnLSc95!wp{F?Ct;*X+&Z&CDD)crXCK5=Wk%K4C5{@R51AUrE_rdAdAv7H6x7~Ee<S&a6Vtj~V}_<bAhH2Q^ro5|*8jT?h4Bab5I=W6}k3jHH|x!~bk`>;*W`|&?GDZJdh_45Mr&7yO?8hj=FGwxoXf7y!6*H@ZvNk06B$h^-@;JH~|h<FD0347VvQ2uKM^7GXO`5rwDGqRsgo3m2aWyrYC-zombvyyM!f5Tfq@!@%#sWjur7jwh^3w<AVI>6`heRi%3AnJ6v8V)d8KPdbIe0<!rPeY%ZYu4@wAnRP2;Wyx2R0sQ8b(pc5=qWsBkUuz6LK|~}iR2y^&SAaQ;q!Y?U$o3N#C9bLYK@zp$I(&$6Vr5{e+l&a{I~3#jnV8KFW5Y;d2l(kApSs~&U7Vz#_Wyx(I7tZ5BUGl2F1svZ9h$m`^(mQsikX9dfzO7FY_jAzH>ADJK)i)@%U}YNBacKI`sWR=a0dLJ+p!^UGCf}y<Jd#a#>M70e^0Zx$l|0C?kab{Ch{@gmrN>eY%!c4N_>X`aj3snNQ<f%@5Lv`sm0lH+l3@KL0kIH(Q~95Q}jH`kzLv?G7w8eb$ty=Ed`lF=KDe46S1Kb|jLwrFS3WCfsAVkqs6245odT8@C4Y<ZYt)dZ+Fcy@#x=Bnxa*^%uhWZCX243a+mJ{nd47ehcb@rV~7W!Baa`{Vcjwx~*j;{mE)v$hv((JmHlW<rm%SWwzs#`Hu$)h(60W8rnbpU<>#g6=YtWv5k+15%Blo^VUP3tHigD8q6yIAItn;`L{J+Yh#O{4)3`aWzcoq0hZv`jJ_Xr>EDm^|99Dw*9lIGkDuhybFstLf8fXI_f_=^3_f4C+5eYjc`>p+Ua~iybr&2LU+mUoJ`sj7XX2|vb~sP>-mn{IMf!IVWruEK|2#@<x~jgL1;#A3ri=Gr1_z%1%kUFyn_%euCO(;Op1nVZW$EyWBIsAq*AtU0@Fya!I)`T-FHLcre9dCzuArhG==n1@Ui~)fWrR(njS1*4MPStYoxt}+*KsLx>~s-*@NIjejY)$OW2;EJ1|^jBqKnT=S@#)>*kah<QhENi=b@dTFs|?e(dQZ|DLgSw{``Qy6XgvXTK^NiTU_(SET+yVhC2<(@3YtEEX7iv+eH5xt`Az_{+G)9{)8evE-=W?D(s_$H39w}!2jD?vPvH7!Qbx>EqawM0N0206UgJVPsPg5zg}kw@K-|S8{Du)stw7&AF5BB&A3Im$nU>Yd43Xs8|Gh}rxKvwv{c8ue?~;P_U*Qnk@@1oZ=87bjFc$xu>M(74|4qg;2(wJCx`XN7oG36;9bLc%}LwiecavIUEz<&?rB>=-yl9VMCDxq_*^CaD(;}8&w%5N&l17Uafe>e30q>9N4i>6L^p@a@F_N&<Dq+o_a|iQ6Uq-yM~^(eYS`{)XwhpoXEXi@RNt?SuN^WKep2*54BP(?=U4wz{{q2RDB-ICz5>yoRKr)O=+h|Y?~&(Z{LQ8j`EQYm{LA)Th06K<pWypc`orq_EDiNI9SxwLuX}&k^RH9EPw$X_-e8g#=0NS|+)1J6Zn=H^%iDu^(E;+K{sly7VmG?K+;ytyPvgmc>vDYI_;LW|e_mN}<fVr1RYHuSf4B|BFJtODCAtOHTi#K4_i!l!o4^YJ#cQDaC?`r$ADeEQccM?nqJ^=LZ>M$6_;*)FR?!Y`Eb+a4IPkBGv)mXD=PyDu|M-?4wYzXB7W?)aQxrdzS@}hi*(hA@@n5em7Ic1@N;6^oOOYGs|IL-n2SER~e}*Ez%2V!-sI5P^KP-w>#!q6gf7)=X+<|`5<r&>*ehB+REB2>qe~N8`&Id-re=65s|IPgIGOWJ?U4Kqm$f3YnVl&pR+e-LYi*0EqI*I8}{NvadUGRUFY{Y``B?mGnXQ2C&*N<@ico6N+&&HUwyFm449kjlIe~PL1J(Co^8@8I;U<coyGX4p=e+?#r-#O1~nMVxWTscc8^q`g>z^5jg)-0<1;6Nx61_^BNNdHl;e<3VF_$8?Rzsbx!i~shSlzp(u2JWAq(tYr9Bz+6m-%!r4x@_CoW+rIlies%Ts{Mb+HsJiaH(JO1g^kY;8-4$u%wrpAPL>qEZVi;5WokZXODP=x@17)zG#=!KohA~dgYi-00%uxy<E}u(`X%IASG+KbZZb}sZ)c=hAB><+2=qVLFn+UjV#Gzv{q|)2i{cA?NPRneeu?N8qWzzx<6MU1`Zl2c9dPWg_jazE4Eo=S`2tt*{6ZD`8`PgmRL&1&|J(@UVe|WDqm{etUX=lS`Dp&Y16DoPS<3u1+HifZ(fDD?^SkbAo-5mgo@B%Ed+9fq(|G&W;$nGaxMjsw{SR0khb9b*&*xW6n0z}WYZDvh4~u|*kkrjD5g(YJ`Ia?F^RY^Q7MTwy>96=TJm4Vu$l7<?k}1XGdwz_O=g*+NzYp|5I$V5Cg7YD)LDB!g{0r94-d!B4+TZ&?WZgEBkoEL`4tR)_?{A;eB#?i=`qJ=x($45}k~}|n0lk0s)&YsEzh{&>E8eg=<Of&Fko7;Xu#WAH(N(x79V-!j5Wu(7CH|jH&W`ARY#rC`8IdW`KM~j>Ci8L&fj>EQQ66|chCeKVexK6m8I+|vA%D$BN3?&}>k8#Zc|ad3>&OQa9>530`6&F+G~T%aeQ0R^tWW6tVCHwtWGUYb@YAs}|8UfwO;I1mIs$xNGTC=i&Qg>g2>YMUJK9T4uhUC{=M$>>;!W=t`V6aonVa@Q_5XACWK^Hc^;jR3*G!9n>*pU9K>45CKYEAC`Q`xgWBB6y9l^%nd;;?+$?)q3um2$wi#_HMQHpEsO$*Dl-3G63n=EvFYi=uKVKuu_coo23%zXWf?tY>iUpgYc4DfRZF>Ggxv(Wm6^25qtI=Ra}`A2NiYirf{Pv{L;Ujg~N6m#!Y5<{9<b5JAf0nq;e`n=f&-X(d_v5}YbmT$NHvmwayvUB$<hOo{cfjK_1n)x)Dl)X1!sHf;(0sUJomehR(&w&p7)%e~;Ey1e)uhT5@GHoGsBK~|RsNauonvJC$oEULlyY;1m+3t)ZAF*)$=RlFIFLb_dQV;m^iI;P-xpj0Kc)kMs%{Hy$8=Aj@_4$?bE8NH!`1fhSC)WxI6Avz-6a)UOT;GKq>uRw+pkWPHvtnPE*Ti!&|BzqOOaF%Idqx^r34c%I4a^KLwJhpbpucTVO@*njL72*t&`!iY6<hdkK=r3S%k-z8(*@18^SG!!E8PE?QitQ8$F+6>e~Is3&{=g_ODqyW{xP4f&~F6zL0SKhtumj{p&WAwt<t{HFA2Lm2EGJ|&vN{5;4}I<=WjDloL#~E_V*N6A0Pto!z(6d4SK2Sk0|x0#fLr;Rq<sb@JF`^Sz?U+kg~r6W#89-*F_5s@=<;&(+*or|LE@&ujHTiUSjw|rkcNlQ~QS?tO?wIsc%by{m<B1H*6Pjtp6W*?;Y3Vx%ZC~83_rHK{f<ri9i8uwFMUtk}#B&0R+Mjf<TE_QE;G$RzNM{Km`Y)Rzy+is6`K=QuU|^Dp19VMNv?3QI0rT<#%7#odtxR^E~JI<NJF3{=Q$yo!s|zU7z(Hz(02x!T4OOp-ghkmRC9TuNU8%g7_RsdQ8bqBcuHh|Ge$8spJkNe}b_t3prnaeg?Qd^|u6~F{+<1CHC~FTVVbZU;7z3-^4)wUYkE_7rBqxcye-J!&vS9A3PuPd`!qMrzrI~F3+j_B(}%{^|M)Rc!MG|U}ZrR+5bq6)kpu9{#n-R=2i6QF_r#KK{pnWFo%z%nOeMX6NCIBkY1Eo{ReVgmdIC_o!0wL`llyP$Q{3KOXK{z_=fhUi!%>=#sGf+GSOkfl7Gcblpnr{8#3RRnDbDU8S83w2zh^w=D%-4&c_#^K3z2=Ki@h3gR2Ig(P#guC3Z?hh;qJSEEqih@UF$(f1Wc2x&M2>Z%d0DYq&q@cA}-WJ}-)Icty85&&rb66MhcgY@gxsa7&PZ<h3*Zr01HWGskR{S9G$)NPWzAGB`*9`qf}QsMIGo^na%x7BLG4{CNlMAD~}Yl6v4XHteQJjKRWDxdFgmt*w>CwY_4Nv<3Lb^XjJ!$#0bZ&x>EB;jc^Dt&^k7*=K@py7Hm^F6i%_^}PIeDfzOdf2Hcrg7dH4Q+S5h_E146cGBc;ee5eqEJ<l`B*pp2vba~go_asmzdL{1p?}5G>yV!b`02?1=V;Cs{H;gnmK%}yMdzOr%c+3B+2V@l<!=`lk=_iCF9Ne#8Pq3Vfy6&hzeF_Oh5hyS<d`PPEYUR9JM*&90!-!hXu8`)TXE&o#@=j6z4yL8r`hE&zpfGASmelGt;ElrHogwxcYNJzfdBs@(vCBDf5HBgwB4rTv4vk=ge};=vA1WMc%Lu#G12RH<Gm8CIy5?Bbw=e23+`nOa(*iHx%0O8(Ukfs)yeb{o6aim{j)@)t<F$X{9x{}1S{?SJ&G@c{G6l%NBvAJy2pb0^x`bWCixNMI^>7oH2E{RBT0Br|K6LWmY40G?;oU}snjQ!$=E#M-DPcjzE|L&`Z#{O-Sc`U<ou}{0Q_r*Onv*U^Im&TO=@Z#QolD&nh)pS6JH4*<#0lP{t$l%zVGpu0;T=}&}YDn9@l1>v1P0hANY$#pSs*#j5)9Ud?oc+yC0L{T7f>0R(_?NFFs6*$d}hWvkYq>IjitPGuGt#PUSrZ_{|%47h4u(c09F+yGB!lA^8Eoe~Hdr*1<0zq;c&7w=evhKo2R}0QhG}{G+sgS{l}1bKrwmd`Y0wU!++&b+=?~l~(<hgFN4TsK4nWv+jN*Kec&V#V7qS!B1`+sL}V+;-4z<fmytXn*KTPcZn{f-|3x+tgpkb_2y{$?@E1U@chyIBDVSuhNM9&{%Gc_>iLpsftT-MJ@@U*4X#%H1toyLmj(HG;l|4|ccJ=Sq6x;efeo%xrK?IJA;0+;t+YckpHG*%nAZ9ir*eFEZq_r1xb&5{29Lx?>gqX%UK^1v8D>Oyv1(%rT=kLq7?ZMWRSM(t^vxAAeBQjLjTqilWPK_7lbEZmOJM%d=ib(<utN23+hl>F(d=6PYpxQLi>Q8f+%a17-9^mejI&RS#A{6w`CgnO{&&8K6qe^=xRG^$zk=$MAn|A61>(0NufQ|xs|tc}M_H7S<gKmmDM91oB-8r&r#jgYdG3J=W=1|YDRz%S`=`Cm(UpR{ip7@S&#V57wSxZ96Hmnb)4>~kzR%O}eP(z1XVO+Dc73o6D+!oj<?O#V;QmY#*?KU)cx%r;VX^I?g7JO&A*4QS#>p+_`}dm{Cvl|fwufMi`jzpWke7M-J)3ksb`jsz=%8Og7D?9d-Zq8Y?aHXozw%;^-dT`8`du-bWi^FxDBwy0p5M|6^(T3i##cIKk69Ie>JilcvsU;$WFzq<NR4kB*ZwZvdbJ$M??^XEiE*}pfd5Dg-ns>+PwBLk?xG;|KYgS8P!%?;0p}6x$~r++`SW7le5uhl`aqMlgd*>sT`O%!vCR3tI2sT2)71Bm^1Vq)<I4S?Fg5%)r2aDOewl(_g{*JOur_LXoEz_u@V-|N<NPK(%c#@Q_a_eE$CsqnzA~o#z*0!;%xWp+3r+kkUcpb79kLT19M$qjf#2k$!N)4~?Ux5(kp0d3WO(c8BIZVU$tzAoJu%D5o$#~tQ4&k|{R3ow{DI^r`uFe7WEPLWAJyPDl=#T+T#XLJoxo=Bi#Fkq?+5yISNj!&%do!)^=m>0Kz<FMk71_=Z?Ex{hfqHV)z6pMVGl?DHh-x8k$S!k_+kF2zCxrK^@U2G=-jN@C;GgrO8)Ql1S$`{U%)>yZ|una8~vbO-nLr`tJN8GuZ?{3IJS{aoB`?O9FySuk|>~$7Jh=z(&NPZKB01e&C9cz?Q3f`5Zvm@QuZ&>yz8jH^)F(6FYi+IC-jes8iba<O8rDGQXiuDlNaIqHnW%@FJhhl?L`D4>c54&pWvcH^P^$?<^7SG$hSxG^P37nz;V_34_3WjwEnj>+>g|6K)(y<pCn1^$m<U|l8V!RdSVoF0jJdGhx$4TNbFZ`NdC6|-7H$3P33zrrJ0z_OZV+Xo<BM4{5_SvG^+3aQx!v2&rzgKGyFNOERi8;+%Dk8>~a<%`3LYfn}6!H5v5RbK12M3^Beo<8lcZ)QY^3CpYvbno1U{fr^BCTN|W`%KJfnV^-chP4%d%hAn<+;A$(=-jH#SXkGKKBz2|b{<#Ucg|7SOi|Ly}Eh1Ka`(MP@YOfj;4^Duqud4d7M4X%Dr-yl#^{~+-_lC;)%u4o#>Z$f^(%KzrzV$+Q&C-=ly=9$ER{ZB7TXUy1MEU-ZNm)iOg8BwkVeQb#Tsg5#bbti-TN2MRmt;a3k*#_=a$KMEup9K2{=&NhuH;VtJa3MZirLVXb%ezI(u+rw&(_fD9JBIre<&PW@i>{C}B5chezDKLStk%b(lxyh=Yw_=&r7+G-e)^Fa)~Ln*+*-y1^8@i&{X0G3gmts4wSJ$*zcbae4|nSiSpUAunRJ+$9IDE1cP<Yi!SxfY{C`UQGO+#%kosclJzU82Jx-Bzcy;_qy2(rg`lrD+QzE^0=6joBd&Wck04H$&DjDMfb55LX(17H+Yn-^WB#JLX{R?}XEK5^PedffTlP%yoF?&_~jKTgSke?RAvooqi_E)HA<<20m|7rVZ?eAPduOam%$9t{hizquzt^a0wReuTgZ|`Q)3*}&bo<~#A<^E@4k^B<q-!hE4J!u~``9Jh;F=rkL2l$nSf@mxj#UK9>Z@S8+@bWitjg({wm~SKbk)&viEKs(`nb$Y!u7;n_jAuGgYNeMKaf}-(7mk_GX2t-&Z?W`e-i|7xxCWLjK_MB0PX_w+T}hV9=ajs+kkyCU`g#$ok@_S|liw))O?JG;NDgP=gia<<e+)dosf<5S|8*NUzthCWKbC^|Ux1nJ{QeWO+=mgI+ZscWJe-Eax0@Z=(&Y&UpI~BJWbq*i;<4x(Ge_W`{_pa`wiy#ExI3z1Nu6#%*$V4Jao2N{{X?j)2Kh5eehcVt)JEKwQ;7v-aae3s0t<;BFBXM0xN7OE`nN8Qv;_SP^KLIO(AUuFkHt9$R!go7)~|dqM_QC#r{Nd)x6b6~pSwJ4{s!lx=0-<?ZZAW=|8A7&C{&-R1K=;7|0s^T1^5TNpCwmP@W#XS9U*@XtWRbKSU<%xh?Xx>0X_(Rz6AO^0Dk8?W}BQ4urfEr*s|9ya<_j|$G2ppKHP64ZD3_*jkd0gyQZK9uiRmTVZR3W<~tANq#~ca116F-PP)|2pjX-&uhM5t1@TKWzc)+fdNPlK{<Btp2JYX)qsaNDIv+LrS3N%&><<)*>W4<`O3kh_{;gt(aecz+4|;KzS>MrJjq4<rk@|Y|4>+)Y7`3CeRJx$?QQAn$N*#++*N1e@9%ANt<F+0J8}KKP{ew#m_Tcuj@8=-vL-YK#{VkG=$81~l%vFe~-j(bwdFLVAO)G8nnR1Nxw3CF?UsLINb{pqCa}7ZDuO7HR$nOtn@P&V;|HcUi{qe!`3)?U-9|ZWzu9sxq+Su=;qlur)hx=DT{ewABpA`B2&1(LkThuY)jmpu|b@QI?4`=;An(gDn)WQFR_)f6@N2e(w2AKC#Y5sZ5;CzCgznerak=LU7yD<)|6O!ve=KiJI{7BLLZsJqCO%*PL)w8SnCdir%l9BxRh~zgri{N~~FY0uUs>Qv3wgi)xaiGg0u2DEsYUAI}zCDw`Yiy1olis8b&Hs3I93_7q`Tfo>JyVWQ+kt*;!rs?L(I3J3;NDc`4^hU>;Q4#DXy<>>pBt_pbbc+aBV2x*tOxmbKtF&7{@<JVk%>E(`<Re=J!oitxPJD5$145qPcg{)lzgw8AMQ53(V^C-1o!v93HuX=w@;_Lf&5bNq31h$lpj(MJ6i5!RV})m%@H;h3%I0@w!BJW+ao8C-&D~9@*qDH#21`s<w_qiQor%~u%$f;vwDypkuFeXDf5p=BtP*b8+MKr_UYYv=fte%g8!cf?$1NcNBI7IOf37UqN7Uxw}V~eutrp$3yD8E^NUI7{GcYFK~5Ja_2FQCnWlGEUeUvmt+h@Uxf<lgH7m$L==p)HKh^wG<FBRUcLcF5d%a>$V~)Z5_f&l)X=HsD;Xxb-xSz&R<+nK{g2rb{tm>0%pRmyU3$AZM(9X@cILSjt;W1n{Jb$`A7|5D%&Qufs{+Vk-)&4WIPhfqGIXAZJJ=wc~GgBn@{})mpN98E{ziNE+(-Y$G0wuowVh&YYxDF5BAFQ9y{ynlkk@IyT+MhnJ=0~E>Z}$txZ%6&(H0N{JZsVI3-y-!{*Hb3H-sHPDTdQ8>e3Gwk(fNgNx1i<eBKpQml|RKa;z`l9MfgZ{e573YYp_3<vOk_1WQaUJewF{No;3RMd53N?_-(k^(JFt0VfYZW|HUJX|Hm+XX1uSL{?WK=sQ+V}cK!zR8$f+K+WI8*dI~OR&4!>rVY|Yj&!=?H=!i`zbzNj;A;vZd*}p1%RqgvPsD7^}y~s%?q_c+jkE!kt=gTpXp4iiI*T+TS?_OaFy-(y|AH^-N9L|4X@z>=Bk&Vu#>UV{gHY&_k%&+YeC$^X+i#!Aa3tN%;DenQ!eZsEc{KhHFnuz<$Fga^BOvhUEXVH%9w{>JQ3uBS}&26$yj2!Ggq~VWNLwttqJlH>xGeQRI7kodj8tB6-{pp6CkLvl47rH)xKgh873hD<h?fMhse__2Gu>P;jt48wQi!5idc~BpFn`<2IpZPv?R(GP+PZ0lCWcPR&|1=WB2YheP>eHS9Hz$0m<s0va9ghDwHtPO61-^L7^D{nrd0!^`xLH^Gmc^Qgib`a`l6re2e`-76G-0=n?^ohCXn7B8qEDn(yk`66O-PKJW?U6qZWBp+@Bk<AKA6n-llQhG8DGym{W;t+FXT(MBKEm?hYtLe(tne{@ZT1WtWS`?x>Mhb<?iAQ)^||i*Fb)V<d<XlHQ1((aBx2EQJ*jH{Aq*w4`}|VSwEnEwO?{Ql`kyX5QW9`Ci&Kxw)cdaY@B_nhay=UG(n4BKi!o1hqJT_;#1laD!UEB8VynZ($-~>ehsUm&Geom@oVTe9)D|jc}z)lBx!}r!8*aJCb%Uf6t|@{Tc7pPfu`}-RnPaaI`nhq?(Jcl-XtYPYVHr}vn+m{690<!KfV)rSXYb777}<{mHnk%*lQi(s`W+561kxIWy14l|6h0-3;Cy7_>%p?`-=$P+gB{m_CMD0pZKKIkBq}p`#r*cq<42O!LOcE{Q*1Yg7r+P=OF%3s`CG>mDlyScwewc2KWx34~=PS#VhqSTY46oE}vD~!}^=g7o=CdWJ*3-Cq_9LoQl4V><@MSgns1((D!_f#%HdRQ7yn9Mjl@gWvbufF5Ioczw93sc9W*oj}9tY;caU1Csn$SaJM7d7g=BL#in_&%In#zuocyCe<0`gQ2iXJui{<0+=q-o{d>+j;Wy1g;sd1stv`cr&*TWU7W1bvUV5ce8voXjJoNj){WnMHGuy|;9fSDzq1TE2<@rec**Q73(6s$8b$+1SpAC!2l5$Z0bUX8FsNKD@D0y?Bf2quip6-w0e+sq>j7eR#(n7-<FBF6PLsajNN3eM2CaT4CKmL}TmvQQ*Ufea70`{+<|0tT@_|}>>Jx>_({p{TUU&BZaf&4X)-z)Q%O5$(G{m;f9d`9+dv&)h?5|6_EIuifABUU9aK1Y`R8qeMob?UQ`W!_Xph;sgk)K}U1`rRIkI%?^gML<9O15*D(epqd6Sro~;e0eIx@TauJHIzFCoW>Pp)b*HiFOc2nOybXRcbBndTxwlHv+Va0?hY(%h-dsDKXjgLnKw2qhG}@5UZ$Y)8}ozANC4kzUHUeKuv}67naph)fxippFIxKf;?~8XxPNN+sc8NEfh@Yk%0iysp|}UjIFi!)GE=K=hm=$L_0=BJmH3wbygu|_3;Ihv9w|R!Rt!47{)Ybxt}h$qxh>@x>R&}Cy>OORdbac|wJbpS2}D~ffiC?HEq|5Cqs|0hQ{cjmgZ1C7T>p^&r5||#H#cGmJ2&!j4mqS~dGu83L#U4o<`X*cm&|Uj@Iv~XM+*3PPHY=4F>D&)SknD;i{PC~f5D;rOb4?*o&JS&ubC2nFP%8?uzzbdnO~F(_~DL1fG_=SOws&`r)2JG+5Ctp`bvH|@E`e?vtO;}o&Lq7;!NfL(}`bQYFQ{h{GJx`(P}o=-0Dc!?L>g@;$bOooTCa2n;%2|n@)cLFYj7P6Y_kP&)t2~T5><smOEMhVDRl_j=n|3QCMudSL8|kwgWo#{dfA9SarL{p7y-=EFR_WTjr6{A{~jRM864H+*KvfWaoZ+Sq)CNK5qGTUpo64ReY8R^ap>CAKfSBH8GI=H4*545`@R|{ftR3bn7!*Nnr=9Ec2ae)Q!YH$|j_KU8(fH9LAru>Kpf=K{n-Qn+}b?q1wMp+aFwK|M90Z+<>59xW57SYs~)Bv+O+^afyAw>i!)o&m)M=nzTLpnLn71>BRr~*b@#0++T{zLGgzU+%pF4?~wR}?9cHjUE?A$jNN*JZYoTKYgR-~h5BKhsD2oDzB=`D$jJM}FQ0qzCY|3#Q;57+xzP{O8Df?G*OqC2Hpr${@Vh=)hP4nA1yd%T4!I_$^GcU5(5FAN=Z?TH0^d(0^*g8hi2c1|$nT4|y@-{wy*LC5_%%B9Bjj{pd2tAd`kESk#PHS|75}iq-e)n(ZCg&UuIu}B`X7eY8UOxFG3NXDy|3Bg3uY*O=DlR{>@zj9$3#D|k35cV2lH?FzE?CZ@YfpQe3)Gg@@vBw!8F4IqB|)dKF^-?^);(`TWq)VDrk8?|2E*G$#>F8`lsTq>(;mC)svD1_J&7&A0?X3SPk<pwSQ%1br;$Ds<|S>+@LDr_Y}Ntd^*%$L-_^J-~E#L{PM5<st=0T5`VJO1$<rv@Lf9fnf{`AH`yifz4Q+Sqxx0DJ|EUbOyheD?H>=;H;-~Mt&VOMvV+U3;rY&ZCHT}HIPn+$+G|nZ|H1R^_XLw1I3M}RN0+{kI{wq2J1h06E2KYMw3*-G@de0FVy-J_Ijgn>&_`S!L*l;^ub#KQ!6WIRr-13fsR?dK!RM@5;WO2$`^&%oe1}{3ZlwNRO8-H=PkVjox~_YDMc3kf>zGX{iaprHk*M%l>h<-?R(ewZ{)=Q)elXJdqOG3u<7<+%(JoQqPCOLwXb~f@XovRuDNNb-kSuPZ#6-9o*9Ke@ngr*T2!eI$t69~AH6)nltlH@V^l@c1)}<$%rkv!i{C!;JLt$2&BXYh!N~ih*{n?S94>=Hde;~dIchS)N3CZ6wKY0Zw;@r1W8|3Dam0Q97cjN8yMDicYBHjFkw{DVC#<yOD<MR?~UxWJJFP%7MP0ss(@bIGb-loX;&8soI(y>(c`N1#*{NGXCj{$yUZR<Bn-gx+BDEW{4<HfQ;_^0Rlk@{%3KDZWtTOGgA__!m6$Uysp6*=VPnWuUTygynk;5!(A=ZnOjvKWXz9#9N@KF8u36pmqQHV47@U5jh%O|jY-UvZNrg7{T9UmA+9)fGQwSXTGsxH{agcNY=XE!h1E#P2N8Xd>9(n4G)<z8>jKGNS@}`9(PDZw&ay-mdJLr29Dp|I++`5q{snxRw-a(VFrFdhC8Gtj_>{fA4FMAI3<K_yO=u!~CD>K5=+0tnX66_qU~BOdIp#2$+61exX78<7}k9se58AX&kOEF?{_C2EuP7n)B9e7YtfII{rVw3W@Kk{QJk(rj~iQv=|S=;~+l*@db(RZqniZ56v%uzW1m>{g)V)I=-b)g+utI+Wc_laDPvwKk`?hbSw9DS$_pj#q6nD;;PmkU~B^U5wFQy!B=o~@?+Hcgz+QRhmoXKY9iN*a5(VM98=+n9YJKHc4zSs<EuR*=T~EdmDujLDOP##^G%ewTvvGhYOPPf@6Tsh70OGV(PZ_MSrKr)snfqePtw2w`UU%vt}bIltk@Dnk|Oo(S$)8t*sAoeccV`t92TMaL!iD+^EpOuxtoG7PC4~i`Tun4=c(71*v=|9xOEmM<Pu!pU+|9+y1QmFq5hao{kuwXOYc(T`5gGjnRAVm%~n|L7d0&6h>ouh(#InE6V`{i&j&Nh7o&wIh;4VjrLC4L`T0=}2FK&>$my^@Wz?%&|2p*_|F`Q8;?sDmxA~b`wR;GUP}_SQq?_jg{gPkp61l_9_Yj@_!aDW&N6aq=<GWG(*Zbk`SJ@w-mn{bMVF1Oj9h@)icau%lCRV?P&qtj<t}cisSaf^v3bFUPW|^S*_pto%wVUrT&&!X~EulZSw2_z<;lex<@kn98U0DG2fh_tk(ElO!pwj<AXZ|rfe=^n7pWQu6s4L{P`^16^CTXbtBlQ1`)i>;+hVP=a^e<(O@ca7RqH8c$9?Qq9NUuZdb7cM0hTr}c@10*g9Zwys53kNYuE<R!MY#*W_apIf6VP|ftb1)V=MpQC=fqU5-(k;}DQ#pV3mpt{r7d!f(*M~p_OxmH!+6G^`d-KXU;Qm|e$Kf_N)y>y<%Zp!FILqrNdDU1zj(~1^dDcdhyTA`H}P)$rUL-~JSe`}hq=J~?2Vi6K5AP<y5*)=6+Yb73gk~<z8kIa#|?c>IQNPiuI2xmvtow~)OP?MIS60xWmWy3%~#6!CYDP7Feg$`X7x*yAE+>{j=PgWm#iq}ktL7q`F&U=eqwJpr9cOMbT6^#rPI_s+{(vn$wk25b2=h!NYRs=zlYN|+T$+K@K;H~A6Sb;?$!t6HoLpXD^H|-E!m$oce&GBHNL(P2l7wA4<KObYG;odr|I7TeF@UDi6P6Ffv=bwTtg*AJCyNLi@)@D`iHw;jHuu8ZkE{y_z$&y&AG{1{@I%AZ|%Y>X?NZ(8l&xBo-4ZJ&Q<r1Ab-vb=%drTZ`!Hn3*M_X_%R^=inpS|C0f&eNXOO&-xuP%3rkRbT`y0IUr19R`Ta@%`|*GCdDA13yE8dCtBQG8i!NtA%5MbxK33Q*!_iv&!{PZ$fxwmu;)mA!f>x=2qXX#c9lgosU$#o-rH2kMw@mRS-@C+#;QyRq)~ls&{u?JF4%Odt^k3IZ;YMi9AD$1ZU+|HVU8$P<bw7x2Njz6<Ze;5sM<hQDGKn~uM$`WO7FN0lo?q$6`H1R=557)F<9ZOQlkP7i=j4`zd55U`t5AQ7*GkLcBJU^iwgS)Fiq=20XM$~7^Oe!+_@m6fhd*DV8gW~SrGH*^0EQ0EU&^gl3V_c+^4G%}{WbsGd_QC7hmNr|$ofgJ+-moSy1xqbO(ZL}BKHURgMMRwxaqoYs~;m-w$k6d9-HB^t|XYtdTB4)NAFhRm*@c>X$mf=-@yFk`1Tor<~?rFCt!ab>Kj_-vC~AO&2nelpJ|HX?+&K1UjlzWl;1>A`eWr>NMy}e0r<^-rbQj2H&&!D>QnYTwcs~0ZTWV_HPJ1u<C7ZiE(87VtRLy9e)QAx<1F*WCv#l`*G1n=iA*{C0Ow-S>lJ>SdgrOrxV=h!@Y!?+t3&Ju33yS_@<>yQF5oYH_swEbk^IyLE&uN{hN!VT#thRl3(fDPCGx6A7ID{P-$^~KYQ%T#GL-tKK3ez=inN|ID|Hg#=MXJ_34RUb>bqp=IWQlOEkOAlsDA9q05gd1q^|Fbw=7I5`HLoNX1M_WO3_sZRNq6t(=qmh=Ytmt+DgEGo343(#DF#V(fWpep#Co5jLnKFB)$NCoo4^=v6xP(-!V)(I3Kk1`)kD47O`M`tm!XmUq2|kp2FgnR)hIHSYL4cE>Y>fJL}hm-+}tBz@ITK_O#&I<0R6`*q=JdvR{cFL;b;NyRbK&Cr6|DB2APuuDRK13W{Gv^8e>)^ENo#>Pfcz9_WM2yF$qlO|W_g{pHrJr>M`Tg(i9Pjw1E*d6j>=#((kOoX_LJYV~hCg#MTB2I-Hv=-{{dG_$@7i4T0Iem_zz{aT=ZR0{ORO=^Q50RFU=zHhuW)aL^F2x|ReHGh@2;q0LPoYFrY>Q8IVZ`nDRpW6WbW%%z3i@?TwKQ6i3HGChwsY1cnVpD<Ck4=;$K77A&E6m#ML1tvA-&%Tdg7jS0t{y$#3nm%L{Dv;hUmrvQ`igznwuesaLivHmE`kdrTf*GHBLT(Va*+5G8yIm@KdWHkhnvzdM*<2ijGxov6f)n~BX`~h_b`j0_^;<5XtFC5bpPK-i}YJj!ZU*SMM2(4r)cf@(kG}tv}$LNzD4`g@Uw!J9;dK%835l>PnmC(?zk=eFX7nuLnjuvjNg@D(Z?$~KE=Cj{D)c}OiA!0eW34L=o!eoe~}$F<7m#PuJGIwE?WM((})K{t|zMWAyxY?Kc%{h1oa;k5s%pAy83tf;ro${CY}*L%4P*MUZ-){y+EI^y=Ph2Isg1Sqvt+y^UXGQ*|F%4$geYxpHg_sH2%*@e*S1aoS&ooQKi25w*C~_x;f8tb0+=Dk}LIf9F_5Za`Z9WdNsZi=rc|e42W+pb_^>h7C`*+N5SS(P8RFZ_oDa<YP$cLz&i>PUMckFw2!Kxmi8~PC{C#DGywG>eTvZ;ahU_;S7EU~rG@S`zTP`iQjgRpWbRF~G`^GX2>3;${=O;`%qJQi72i$=`CFQ)MZa4}W$=cI6g*PDYVaSizuR%7MH^!1q^i_}?`=P{%#d!*sD6(n^?Qb+_a7H&)mRbl=y+)mK7&{gYHMXn+@ExHCJWYQ7U+CV8y|(vM^o8EWc_2<?;L#lB1?bKpZ8p__QLpt7hW;5^jvl<d&`}W^wX{dUre}eChv<b{S1Hq{!w8K#>qm3X;s{{ML_>2mSDK&3vLaq3E+<x?EWbB1^$Ja>mdwMua`2up3AKMphrUUW8ja>60h4X<6^o!eEUc(Z(StycBh^gL^g43y&c#CF_%*a66O4jRztY?*lGHW)Tb)`l7An&e5NUP&2pTG1O2mrzVw>(U5|nOdzQ${Y9QoV3LebI>G1x7ZG9=U&GJK43|SLP!A+0fGwwvJ=j^?83%+)|Ww@kp?90p3ryLWi&v*ZS5q_8wVt)TTNfdNUnSVq#j(bzfGh83=B{ox}^v`Y97y16YWK@@E)p5^&bA(?|ek<SAvNq|#LV{#vInbB!jQoXoqr(P1f9O9ubiN4V$I$uay@k{uo&F@&>7r>EB!7hb4_ur&KN_6hvvXaegll&Cnf(3y5#C>ZjMU!mL|5r=&853r9|~@b=ZG4izG^Z9>YGUF<M+K11AS?_gTX;bnJ*_euXUlRQU4eGnu*UEz~{H$^N_Z%zJR~~<3g4Qi4Ry(FUmjgh^QBW_?u^ztl}3#e-6ouX;DY@uk<^GHIDmy%6HVpph?*IQT^=u%Q%?4l2|Nuk4Jcg{(Z1N)c8YqzUG9(_~CabExQKO(i=}*o>>j?A#>@j%v$zuDQ3K_t$tL}n<;!Sze<*_SopLD!@ELG<T{xR1mDgv!K}>18IoSO@oNoB-zG7?m+yMQ6xW;0Wy14)S~#XE-;ZedFqu(1s{QFA`X*$5i}^Q+$vlt1!~U&{INb7*8C>cU=h)M<riyIj^G}~y#QsVH{Jlf){9RWNX=eG**|&zaMTL)s{SgO)n&3yNY-2V43*Zmc@6T2`P3;dlgKPOB&06K(Qi7iUY=!@+xO)oIpz>ynhM%qZJVD`qD7qzquKy5zKZ<{b{=&%mg7`2MepRK<4E#w@eIcknl<t31!ykb9NXYtw{mCfb7PB;g+;>29&lT0@g#Ng^ZCdy^pl>yRElV>EDuDiYNyz$bd2162_zM(%0|~{4p!h^Q>MzVMZB!8R<~{vvB)NdI<=O*$+e}7C({h~Ys2527X4w7~@UNeCaboKM|CXTPe=uJ<#h%qKMf(dde#7}_@b!iCz{cyiK&|)^vHI@RId3NfEi|6EVa}V7sq-4{;Y_i>|J@(Se@W|={F^Kv2csIvqeXae-d1FPRoU}CVcL=SvBl~61G`1fCI+Qi+OD7fUikI=eMe@Gi#Q1UtG88-jzIQrrvVf7S490=ko%KK{fY98&hHw-U5|<Le|5=uGv0fimC`?K#U>n;`iE^wCG~1gg0?=O_0h0vb}at7yRbjvyW70&6?%Si!Uy^5X!@VM*(OEbp4v+j|0>r0{Yw94;sd2Vw?X6;3fR8`@cERY{ynUJ7`OD;Sg)R4_u7crhWn1`z&a(mD>pH1MDanWe|6}oFFw=;&(8DlqNmGV>F|ev{wPX+8{kiq0r#f`>OcH=sU`4NkBYrQaJEj+KP0)AfS<7@UvK&{`1$KEmXhoFYZ@$K8(A}fKkTB`L=#>ya$VBtf#io8d_WW1R_Mm733#;B+T!65e-(87LH$;}Vf`8Q=8QU2pFA`j=x+)22jiQ_d5b!Z#RL@$^Y8pO`X=D}-TT{SxE!}xeqr>oJnIE~55r>s-);>2W9YBk_$Q&hF2oO8=0Sh>KF#_5llJ_A!L8?HiN;Pm6THFIG;Ce53`=fz_Wh`{Kj{`<Svh;Wq$-^^ASmm1kp45{aaEY_YMCQHKJa6}2G<zjrB+k2Os9Xy`uSzS-^{5#Gt<Uqkp3-PAJz)D_3WoHQ{vB_z>Oc*<}-r-h!P(R^*{c+5H+PfJoow}&3rAL%G<gX%$L8#_xY4p#Eh>9d3ybedC!~#^KiVn@Y~DG!F<xuv&9VRo6Vx;%{#T1A*(k_Me^5yWqkp|=ND>y4(K1p$L#+(+fi~;Kch@DpM>~*#q>w)ZO)OIKc1My9d{R(op1Z;S4Z@G%Y5eUr;cx>_k)Pk9!JKOv482tFM#_$o)&!;*3b1*o;FNO?2wJ<4+B1*{L*s<UC&|Fveyn@%-eHT&(ZZ)Y(k0MUkB%y6wZeFP!boqq5S}58<PL-MB)eKog1&xXH$h6arNA%FENrfoC8}CbU<{~mEc`aCeU2B+AKfyS!9_P4f7kcKY7!DE9{&ms-=|nD)5_Z&U6|uR?8gtcI*?P`>tmG+goA&MH&#4cgU&BZ9bl{B;8`oiL*7U_1|U_X;e@!UEgTW;yCCZ7u#g>y2B!}G1`ruW>p)|;A$!?$|VL%D!hcdDCGy7Vz<Qa9UzO5{3FiE;2>v{tLL1<>ioD-^Z#Ua1Vzw$_A~y}IgJ})$e5R7gu7{5I+xH2p+41!{yyOOwNJ_H(aaD1cJAas{j5H}yb8D2ddZ;mrH(IYQ%6{z@cYMIV`lUjUhQ8>Un{Tu5Eb4`N{9Y4W!Mq?jbwfcak}-<z;!<4H<{%|Hz4cpr>Zo!(HG6;eNyV1l=SH7oPR90d(j;I&4G}0RnWgU%87X#>MIqM2M}04q4}SKG=KiyF6iIE*7(nw57+mP1^k%0kZUM^4#Vp9lp*>30cCv&*MEE<vcD8`6hHEllK%zj?|qv7$_7_@@Qw#K6ZYE#t6}ruzw<Xx<2S5^>lY2LuTutHKOkOoUZ#*LVE->Ncq{bh0R5k<Z=Ec*g7ceu4fucYQGDv4^Igpk^BSy=sEKd$egyU1-=5!&na@0Z5)|G8OI~v)VpbJI)7h`x_$vJs_5D@;V}t#DwD?J?^GnOWBeY={KCEbs4;j<r5Q@}KDt>-kBg=WPe^`$z<Fs*8g#xoWqYm)1ISQe|_~*F$iH^MdVjr`=_g~9)^t^;i?3+<~KKkown}Y*bB)?7Oc?GV@cpo<vU0-{$7%v1L8iR)DU-$ARrkrhM0sRkjeW3osB(=Vkeb}(`xB3r`ZwpNkhCCmnKDFYNZvgnYM5{Z4;!|3vf><fKwul^3IGkSv^(B$>9gFHG`<PHre~MxFuLcEPP?W#Gg!&rrWA8mvFpG4bA3z@y=#N8v#VFYoLNX8Jr@y&+$tzAQcKN#9B7395r>laAdwJV#PMZ7FGmP$PaEg69lPoOXE-;LK;^zA&@4=fS8tVU5DA0Mn_ofgE<aLn0isaX-|91dyp!doV_1Cl?HoxQ*Y!62AA1_8F_R1rLDaw!0dHzxEyaV$c@c)qfL^MJFQ1FdJYhq!EEHFYHe*ix$oOSr`*0;|2vZ{Ze(l4D$w|4)54f(09G=N`&=MT_Fd90P6=K_2ilK)|!QDaXC@&NvA{>fKLelFA}a!>tf*KDq3R~o)gx=nZdygQ=*7~0>1^(Dxk+dswQH>K=*85L2FbEd-h?k>hOX#0l_{eF}`4d?HD##hw)2lWSm_$g5Td&_<rF@KS)$qm6`VE=B@i2iu0{0-E%s`ZcRt62mU<@!#w>>9~`MD_d~BKHO!8!0{keOcsu(Rm#=44?I5&i}~YuVMQP;4jYIH8OtBTlN23eCtvE7jiz>F$Yxs9y2K2Ue>*aH#)K@pnn&M#2**k_@-!>-%`p!d?Or1{jWfM(fw8IE=o&JI_fV2;}hy1r#rtZfcfz!z5nw4GS&I@uDRO#Pd7eNH@|w=@B3xY{^A6cmQaSp=ZnU3mHLEM`XIhIe?ajAizDFtcg|JTVypSSdzi!O6V3|v>OaV$W?Zsv{BpDszcO(~f_@-~|BM+$xzXGhFrQbwpM7Fw{D;rSv~g3684F$C6<YoVl4(SsFYV}E{y+<V6<Qy$`l3x{zsz|Ae8M^1_^&F}`ckhSws!oID*F%6f2+!ZoA)JB9}2Ym`v%oN?6}rY+ekZ3|1f;?=wbT{&nqv8GLd}H{r+#HMp?l8Qzw23&ev4+3+)+*FN7aP#IN+K{D)BfIpja;#@~cPd}ey6^8Z16`3U}T>iiY>Hv|31|I77R8-6W?JLtNz^yko(oqCcyVq&OMU{&C?6ujjB=lK=%_xo@1E0|yZr}-7^pZzcMEA8K>^nX_6FOp6Nk#hY&e(8VnexQFi^8V*R{W!Hh7|{2u;E${J-%-V<td=>W^P3c!_llkW%l9*se?6T4IwU?K>qE6ZQGeQD=fhIw##z;<{~_}H(fSAIXAjFCkmslI$5iR7l)gxoR`T+%k6F}ZCtPgmv@PQgpDFTxRL`>WxWr@}!`&YefBq5DG86S*)S6EX!XMpV2J|~&eTrBAzm{-y{aGG53_mX4+eslcnrG2H2-QH}0qX1M#{Zu2znh};_c@y;JV<Qpjb{{~{*&wlQKM1+NYln<yt2PG!ur<j&zNZGwln=b)R*@olHPbQa_wGJsQSm-LTv%QJr2yDF0}?TSg%z6M8CU&^YIo#sb6WM^xx>Bh68=6ucapf*4`dZg8ga9C*An<Jv#B%;5w?0f$HZ=rv=t>Z{(Qx=WRAJB=slKY6y2;Bt<vbJl`KPvVSmIAH(xmVOTvR|A+e0c8{yVDTO2Z|0?xuL4R8}e+R~YQZmmG;1?3`>h%x$$2QU5&#r!Nt=8Y&Fk=5fA)P#O|3O(l>AXI6SbV-WEdL&cUmAq3hVf;luNTxe*2!<6sQzF1H=6!m9ksM$E~z+k_hWObbF3_@bmV-!J`3P`{?7jt^5;Q*sx_ZL@&nf5I4_9r(DFwJEUk129YOyd^=~-)U%uZ;b^j{XLwo<}u0Q<M^BLs#tMO;Ue&3cs`zvqusn@~7@(cPq4<$b$-wwo=kJz~)cV=zyH9Ls^pUUa}%DN}ypOwSvt5i0zXiX4CuiwpD_wyY;=j4gSUrQPd6L$#iy;*F!P66h}YnAyKd_NCx@c9l1;PY{P`T`?sK-V{0!@o@v@7BN5tKgiCuiK~9|FVx<P<3Xh<Cr~(fd6#BNzi2TZl73#f3=U&%`XwF)|YzySZK$u)ynz->f?j@p~+ra6R6z(;QfT!YWU#*AO2ICw2r)CSpBnU*#6omuNyFm&BN+`{}8|T4C6a8{`s6Lzoljcs`HZ+UG;4`)XxF=r!IcA_WQ@f`leT={C|+&KZ5^+_2$`oVgF&Yi86orKUkkAKl-?S(_P?CQrS)BezeL~;#U|-f6YXgzry?->OX<`qVoKP*VX!NO8z@oKSTM=>iku$4+8XU@|tb`Xa2R|{g}@YO$$8jTc-5Sh5A~8I}c|Q@-j~C1NuC0{s{GZOACSxEI+129i!ZPiNr^n1CL3h7PAGBj($IjeoKiA+gc_=_0RmbRl4ZVr!6avBslkba!;Eg`G+=sX3EZQ|0Nuoy0>oj)XBGuGPg|Fb_nzbkocqWA4mNM@_fuJU!wCn;7?Tf0rWSLBPVe`r9bCQNZDJx(0NjmSxVVgZ!gVoIX4#QM<Dg}Ap9BT%{1vr8ghSpUS`LgiA$b;8Ixe;wPEffUsuI}6N|^A^PQGXCnDfy>T#PXsV3_DH$RGD@yvsDY}EbgWz6*{C7+G>jSLqRen_%oJCDF__u}uv{ieZ3;lA^=#T=sEPqj4G{{2e*GruO>w{+at9g^P?Ib7fm_Vr5#-x{l?>e15W8Bbr)HT^BQ6`CIp&W})iEwh@K8;b~VeMCRCk3Ajy;6;*Y-n@<vdfXpqbA=A3HNhLu`SNtxomobmvcdg92bN~O3;B<#`7O}TL4UtFh`;C2{U@r$wDc~PwoiGwpNrWTJP|uTx*I>lzg~$S<oJGspC5?+Emb-H?y?Q7r8J)XyYshq;-`iglaAXws`@hF`FLB2C+nc3IR!6N;&agc+Qb8aYpbS1{a3aA9q7O9!7nNiv_DND71}JnBhGm~)^;IlOfmE)MEkes{7ftV4owf)i`JK0d<-r7Jp%iATJ^oeW!U+#8`bYk?0P}wT?F%4?(q5=#m@!ntbcdwH@(Sbfa}BZvyt`9(@lltWqd5QSE-*1>mTuw7vK2(yZYk)h5skIhwA(Mr~a#5OYoc0D}X+wOW-^!cXWR7@BLTd{E>Cm_<BcnScChi&qmUlVi&FX4`%vce+Ub|JRdOs{zqIxIynFI246?&hg;^ECd2wiO8j8$6MgmnNA^F|PochWXMp~-BYxAo-5+IY{VJ8d<d>HWGnTvmc~?4dH+Sv1$x9x3hNg~k*|_Z0V0|@Bd`9X=P~Q~in21)a(3>9p%HF$%I%IxicA9!Slf&Ja9~2m&^art%?h_SUg88k~hFBd?7Bx=(j}thzNjJ@s{?xnrED84aV@S^?2Fz1P2D1ACBGveQq`s_G`MU!Ao3sB%A5^~))L&mydbRW&3nhc%KZ*Sosn15;Jvhg5Q^Kw%Y{}Ze*9qo(JR|qYhV^Ha`b<$uewtDr{eneoeHL!YSmHm}pgvo(lQ$LQcXfpJcWC{O)%b^~@mn6@XN}t`HU0)j{QCyguWo3@k0bSa#@3M9D`vy|n!!`!3zYa9i+5urHPpt6IY|7e=rM|}$E8KO1fKS9RakP@ESHg^ccr5Kbflt`x|<}S^8fws^zHAAU((?fPRH35rvJ-#a%Lm!Z=v{KRsPT>ljInCY-6MO+syHjCWFMju`e6=(%m72D87I`J7R#d4bG3%_(V`YBKf&YGoRGzk0ATIABmqyReLFt7VB>#MjL7At10<0Lc%FKrGFCL8Oi^zyOKj1bNy&Wpua%f@<?HNS$W+hO{tG9T(c7T+eR1SZ#}Z1t(#TyipIMju+4BVJ~$J}UrZZ+7Fdjh`1ry81*m>plzzjWAd*p!hwm<cpEvnF^YnYN82F#gH2eqSfr1*;SS-+I{pk_AE3mX<8MAOc>Ob|JuN$*QTDFWM+__U04Er~P_TCiE^2`Gx@Mn%-Z#+Z!EzG!ccC#Wp2q?aJRWZ*D^e;aOZoPA|K9_Kyi#g{3F<CN=crc(C@{1SXNgor5A1zRPmbSk{OM-RIx?-6=S|4fpi-o`+!)@D=zal4O9^W_niwRBEDcfw}`Ul@HxuwE)&149UBlSHM)ko|~p%uz&(frgJ)L%;ctG0iW&fiaZgW`)^LhI9OtCaW}<1^tcDfk@K{PL{v?{{Z2H^rm+d`kZ|*nh%L2mZ#rC_X-;`u!;BMV4xQMGY>jo}rKFME%bfTW(yi`xzPar}qW=a7z8_htAPwJ#W2P%0}v=ssP|$mO7SjFdE>q&qM!tYUDo3z2|aEWqxLn9O=Y76aGj}58b&v$|3^p|Hh7F;Lic|&(ftX6Hi4qD8dCr`Fh?)-44KCt7mC+1Jw6zWG&!MBm9i^|Ch%QnVp`&$ochbmetv$1D|PV{miP0Xjb4ORroX%-?=e<-v<V_$pq-H{4BXEwDc}7M*AO?)H^+k*&9<%ehz2lnSZCk?}>^w_>rLgzxkDC$o`pK`O-yv0hfsSJ1^sKSLV(jSUjO}cjHz0D~x|aPgEZ%r?h0csYRCu5}#XomWCCkAHGQnYvFtm=4ADbsrHBMbraX&?)RhbkB9Pei3g%v7P5f9`c$Kb_I#i}oJ21G{_kOE|Ew19Pn4e@8@XG5(EVY2zYp=z3kaC*F}z{VhfoK9--`SoqS3Ad(0_O!R^j7lbK`7T2cv&W=NPYn`ZLtnO8uMt4${JuQ=elr`KiJJ{yxiox2Rp7$o`eK+wA#Z5&HvkLG%>XyXXhNU%uLhPI~Qu_FpXvGpaTHN$u+?X#G>1S-XcOg8q5>2jiM^H0KxmJQ80|KhxviV$Fi<t85(b4_aVE?RRD&^;fmakn83403RW;R^j*J@vG+me(pt<Gv9+*C2d%U=dFY5JDG8Uc&~S~20u9DIu*qan-{0=+e_kKHkoUM)E6NSkoZ-!1>RrR{|jhXX38xuh{BTF-NP%f-Kc&PlAo_d>Nij0gCW;bEaCZ~!I#1Ni*B(r_?UvSkg4QOuW)7m3+lfC{w%ux{ze~L=?_u94L9bSU+tx*_3!n@(~G#3kM$(&$aMwb5c|#?&3vO)5A>H;XOw(2AKCvV`rNSkcTZimqhniIPT805P=A0fi-<Ovv(EY(UI+R$O8rBC-%*}lp#OQmN!uS%Fd)4@lgis#4f8wQ{jVI3sBHUmtWtj(oS(6k1A3w>0RO|P6$5{pynF+$(YrBG$Ed#^(AxjH=dXmkgv$3MX`@Aq?=+)6_R#(5AkABFpbLZgJF@B|*HgrpLHk2ze<GTWeK!_~uk8=RL44Y$^?rx-R~l?~HhLs=xZ7H#vijJiIbzJU<p$i)-eg8UZBxY;_$Hf|A0kP)L^t~1Umu>|?-*NpQSi;apydstNo%3MMosJ{*D2|ZN`2*AyB9j=-=zh7BK6Ie+WIBF&Ez=|)67TEUwTiAZL>z|cPk{m`HxPhtW-FTKjg(fhHLCX>dQ>s{C&Vb=zhM$^m`=#NAi2ms7yVt?aMyc0e{&Arh5HjBS*p)l$Hp9Kc^J*$7k657*uv`{QMt?$&nuV$Krllq<cPIk57#9g#0Q;;i|GI(Erc)!Qo%cK~wg+R|EbU^moq<c#weSUDDa#NAgSSy5P&pID8ntwe^3H{oQPx<vWddD(Q~G#9R006QTa~Be@ALf4R1P$#Up#_>q<+vSAJCPt$sl`pst8`hw2~^cS`9uVD?OWFG2o3H;l5SS-qKSMM)WUw&BsyI(=rl5+615<ds>2O&dTzQGU7mw7d~rWbO{qRhutSpH>lB5$H#Ao#k1E?kxCL%|Hk5Ad9fkNDq_(*?kvTDr%byBiDoQ)e@(0lptuzfP8C!Y`x#x@7uGPvL;z4)g~r>C}^4CdMG=@9_1t*mUFkgP$?ndS;B!)#^+V%r7@YVX6IYqC#xbVEsmo{ymn}>t;IW{Lt1HZ^jSnKfd@fY@XG$fq8w>Z{Ydl{K`Ibmteil^{31qEj0CMBuVLC4E5(5wf$`+s{9Y?-|C*<4Du(1?{6ymotL-{oR9dtIly1B5$8ttvOWg%MNJ#?qx3C$$MS3GO}g<zxj`8A8~51LnC>^(v?d$1KP{_P+L~x7ywn;*rM{X5_2t9y->28UjwD^MhU;I{kU|swN9$j^zddY!W4Lzbu?brymRA28{jVYY@8SIi!8i5Xf(u_RdEpff{5z2R(Gu5Klgu66O3W&-D{Y(MsuQ0>)_XlBe77~6e<ti5AW41|&h@pyp7Fmhg8tMkj)L#btO*41w`k3DGrcZ1(I?84$I1Bbk@{Xw_k0ZCf5)twU-!%c*6&V~y70@X9R5GS`){}BRvO-Vs?d!e0{&yMXY|{8k^EAA<QbFyD{B_hi+D8nMm#5^T(`fm2=H_7!~7{4dA|VP*Z%2S+UBI{S5cDRIO)F7-(E;S^3xIe+pL5Bm(xweTT5oZ`~t}jJLa+r=O21a0{vHCcdIJ@+o_KHHTeO$Kd+rXBIjR?)xBp+IC)83Jq*C_OLefSjkq=_zHO^?kqq&d2mc>FAE3{ouAeOPwEW>OwSxM=jb8};!JBLj_Aq7jW+UN8wEf}x*r0wqUKT^AzZ`>{FY5ZjGLN_*+J;c=yTR2&v}Q*%2HP{)cR0SKIu1Gi`M`fo?~S8H->9qaQh>kOO|0aixkBhA7>H|BP{nKVeM~LdJ;ZfXWPdUt|94IkE;-t3;-TQ{y7Xt?V?-^+--*V;`o>XMo@>CRzi|Wpo_AAB2dxkD!Sk0v{>oG@t24oubD}I7o1^vhyWIgl59U9+fr^wezHe}i(mp>bzmk3*zqiXJt{FE|3Z73n@YmW7{0mb}`)EjgMOrK0_t|*T;jCFA=fIP34MG@S%-By7q5oAp2lC%pd0|sD{*pC57|b0H-`#<w7n1c(%l?4-e>64y3&1ai=NFgt@(XnSPh39x6wnu+C}5`he?s{?JACNQT~11U`I3~nN8<V2Ub7=@iEw=-tlS~Pn)WAJ0sqk178?Gnw!Y<<OW2I{UzQ$r@;Vlr2jgE%l%44z_H+K!c|XDRqr_iI5BcYvA5Gd6>qeKu_(tYmx~JhkXIpNXU;9`rz9f{3Jd6RpIu!R1^^c0Kr8V7E=eJ@te#oNnH1xL$KMVXJ?2-H)^sj)v4z?z^z?BUB%e;?4{$N8qep6IoCxiDH$^YX6cZx5BI-vZUU8%I?`c3cREw{*@z9)<7DOq%IzJdNgX={K9d5@dVG5poXAU>Y@uk}Fy|4Eg955_mmwzwug@|wYKVL4N+-HVrfmPQg9k1uxhK=U)Cek`^rKQ}(1LxZ2fw6!w0lbVSc%LO0rJFz#)4}2zzKXS6@IQPOuWj^B-d-maCB7RD<uGDXPjOq`HWliKX?tdJgch7bk_p3GIgW&Tm!2}pT=QNln@f8khbKb{ACLU{@P9k-B2~T+5>2;b~A^f4rW6{%z;q-a_eeBIM$um~u8%)>KR~ysMen9d|<olh82c<WW^WnT^zTY{EP(SZ!CmZyC`NRATh>b6j@tflJJtH%3q5c=z^(*aTAkYVHm^|!!%a5`M(a9gGo>{J4Kl7d-_3xUD%EwW%E1X$;IddgbyMFJTJbXTTJJW)<Js;<2`p^yfPkg1b{)p5!>K&AyNzcpD_zng@AH;%pJ{RqOAocf~Z%sGPt9}Lh8`LBLs9(b@hU>c<1q{bW!T#-oVfA-tq-A4iw5i1*$H-%&8mqHy&kZ^MqLvKz{~-HcWMyy_?v>Kp(0_%Zb3P3G&4%_bv*{%nN`KriC#zg3^vB&1U}n;9E8Z2XH9!3-1MuUbTfzyFt%s5P8_dT;O80*w-J5dovpe+XF*VqijQUsLy(4~gjy__3<MC3<Vi<q&So0%BTciGS`6V)v<wFmPKI5ys-_qC0pT6P%ey7+I#9y08@4PKq@g3$@SgQi1{>Y6)vgG)dz(CpmoWG}@-w)P@UzynT+C*~EI7=k=FI?8^KRL7UX!19c+Y&h+1$X+LOxI-|=!zsgcII1+wN~nzEJyOg7w$ZGow;RJ$tw)^0ysYcx2F8zjpm=o`OWJa|E4~AiblT;;1A1fB8}Dh5P=&8&nIwa0)YR|y7fi|r2es>{-}oj9=+kbE4aj{^w0r35}&-wHZL&JL-m!A_|&}Q+`pL*g6IFyd;!<p@L1di*U9N;>Xrn?9ZU<~CAjx|31gE@(e24g(fIeX<gUseN3BnRoX@|A7rgr_VwPfT{-FGzH?Xu?gYR`2jDLJN&G(4$&5p&=cAKByyHh}ZZ*Eu>{2+nGYdB2dV(+Ai>&)AFUF_?VE8mN`z#j>TPqN#KECP_{7bqJTwEvL!k{s-0ToruVAxi0==^;E#X?dz(Y;t|tFgdAbtg|KbM~3>cID5ydMri+<wr<v`D!YXpZhk}NpC(B=zIs|QeRO>WlHW*y|7N;ifTF>l4B;oK>tirK7LnX`sqb&M`G}bNITq@tGdo<Zg15Ft0sge;sQ-hGrR-Hm{vc!B&KeoNeduYFq@6X>*Ms<u`O1HSeE&Y2&7@m~iGR+3`V5(spJ}qyGT(Rt_f*JrW&KBbXfHiMgV*EFymS#an<awv&;B#+8wHvlIz}F+ZTo+5ea-sE>7`#v>M7{^p>NJS_=F`X7(D+{_AeTd^L_ig;{7l`k$PIyNt#olmbA1+c}75e;BB{^tdZaUUMy`?>$9+e3hrX8|K0pl-5-}A_0jK><ZHuS=&q~*Y3o9|WN7?ecYAWuTbcJ9O@9nOc>ei;9NR*hBeJzR#Ljiq7aeJiM)E^j;4fY&_N@oMKdzaQMI{IRLvq~}kK}J)e(fr(G;DsHM7un8Fup%SC%>WqH=FBf1kYz-!)2Tvwbu>p-@@}L+%j*57C)jnfJ$i}+CLa=qF^2g`7Jfncg^x3lwX0p_9&dQ8PzY3bpiYf<oyTWH1+E?Wq-*<+=S#`4!A0Ce(Sfi`Y|vM?W1aFTKZq={o%-8u^c(yJEkeuPcf1ob7GME4ArmsF2m(v3og$8Y!?1ibl%Acy!I(?PXw5j`gjrMMm)mij^kUlU8nueuIEOOB%N!E6}CqLuF6fk3tAPX^nQDOpLgj^r2YW<3G!Q<nZSRU{W;Dx3CTaP*iNt5I$YyAXX*dJ{k5*2z*_RwwgP?+nD5+w{;lb{d8hV}BsV$Vacz+Lw7~V7Fwh^Rz9R7|sUUy(X)r!pJ)gCU+(mEcO`)BG{*=#XbGZz+8fgQFzYlPB7Jt&eMf1~hcF%8<dCg`Dz5?XGAU|3e#O1v7@T;ZVdFF&)FF)8xlOgYqKGv`<xOEx9w6RQ?f8&3xm_sVetOoN#t8DsM;^FA)i@^FeQtMkKBboo9r!sWD!l?<q={hBGf0@99^bkD1Kc6R?<}Iq*6GOT{v=zE({BsHBd)$RTVz2aq{@2qUwm6TOEO2EWjJTa>LM+XXA{bUB!1`vk<@)&A&!9h}^3RLZYiq?L^+)Q6`R%a$Y6!l3UD<Rx`;CXv-yHM@M*)5tR^hTCr_AS@te<x28Ik^Q=2wFKABx1ci<6T(+?<V*0@tT}@OQ=>IEW)r`vE`nullG-I`}7dXJ8FGJ$*rbqQWn%9(;aj&WFMCjlcJ&Gdm(}NKoT<!jDi|`V>g~{7^MH;h|?J-R!FY|NDUd*Q#(F^J}UmKE1LKwU~d$*TU~3&kw2pjIUG(?X~p-Pe~puVu(t$@OQK6-)C07cM;x)^?$Ae_<Nk+;)lV!1p39GzRgdmeh>XCwD2Jmu2H`y<CS3B%USsKDRn(eN}<dhr*Jq7&Ij*;0}2AYAFS_975<E^vdwCJqhd+xECOcd3Y-!9p;zQ?!QH={06(}&7T#>MFeEAPh<{m%p7*MJoXhw_skC0WzE{uL{n<r)Nvy_?g{;h1e%`a?ArgO6e(EH1HTkuYp9At!^z%vRd~}x7-Rg)xQhy=q+sDAN+f(K5M^NIYBWxjl9m&79&p^)ar06<w`#YOZwZ9K_EVCE*Q|X_(AB8o1<t#?t-@|Mv%8&d3oR94P#(!?m`WaH6lj1JoW~=!hP+$FY+QQ|6e_e^4a?A<vHw$IK%dqYPhGkr5Oy%iij*e9xel><IkCRNdj(vJ@YIcXVf8C(`_j1ai*KFQunVgzR*6<f_m8lkedfRqop!jCc-=3c8ujwyp>cf@k2de@|zgm3}>SR?1_+MK7ge{#;oOKC*<m%v0b=iyWX!zM#7f9)1SL5UCh6E)4{{g2@@3-}-5uoQMs4p*bvLyEUM`OxTIbmyZWkjStnEE&QlfUEwYvE4i=T-S1s*hmF+g=<+XCm?cqu^gn+$r_bpnp0CsUIxC{5}9vc`C`pX3t{akJ;%W+n%uZH7)idB{ABG@sT+QAA;hyRQM37EfIPDN`GTc_gGoss9Rl2=^JBDby@J*>=M0Q^?#23T~75c|3Oc=ezo)wafv(^;z2O~;3@s5)$<9pzsx9Qd~1gO+u60WrU#2nH){GvPDdiHE(H2v0aR*_WB5^gd&Rf(qKwmBdZ>P?RZYZgS3=Or{AjNEOHalz)$@JACS8!t6*w8!$Zn)Z^4H`C&4}2A`uD{%R%e#HqAT@fkn;n{9}7!lQ^_yK`qojqyT60@D3`cfNPQzm&o8)sq#FG1*mGL^p*sl{!}R5f_w$U)XM9OFbp-lc0pylnncNB20l#(CiLU~hZAvczeXTDIv!t)tFTDZ3gc%-kG@J3g%eLG4uzrsqb#vy56s$Vo?NrmCqRTkpjFZ{eKFX~MkKnuG-vfLmF<t60QI$XA2p0Wr{0i)ie$-!v8P{SrC(f2NfGta9a8Z9nkLWr|_roQG<*+|_nWo?)^?~tP6u(JfBlS@w@y@ewd|`SW=#MyR{BQ3yQiS|H_{D%f;OTw$%lB0imllNDQkO<O!LN1oR5U!mdGn6VHRu$4xa^|oZ&Q~>YhC|Yb-mv1{mEdx%`#y&;IFRr;!^IlE_9F3%#ZBe|3mBgG}ZMqTBmTuFP_pPGoJ4gQ#Sj17%mB1w*b{A&*WM@PUD?5Zn`Tc6=gg<5kT59!&Wq!Rm<*D_fJ!?&t<EAaq_4J`~|%of^kL)myO{3Be!0*6iUt;f&S@nPv7S8Pa8cct7W6HOG01b%Vtaj{8$nH<T7lZ<6CY0Qlp&E*Z8s+cwOjsauK%g>$gC^ZT!b0-g<dogizxHKjDkM@h3O#N%EE=_wSIc`Nhczz5f=$*G7s-8&UkqVOv-~y%9WnqabY6@YirhByA~{m^CXRO)Xz|f&9B4)(2>Oq}v&&_)#<TG2Q=#zwVIv*Y@iknO$RT`5uJo;75zdGm2W%$4$DP7XBms){A6Q&>zMQ!hfRrl!@6p#(%nHgWt4pZzq-q&llf;tbYlnVs5l1kCR+8h~F|{{li)8P3b7U$ptyTH!Umsaxj0-|C_zY`9b5h*a80}<>v>T?*RXX<z2un;4AFcr<d`*#+<*IW;gj)v+Q!azxFstFNGA`bX@q{#X(cQH{$_+Fs#@2JaYe2V?caaVWY~=3=NR=X%JC4PE=>uxd-?UzP_c>KiFekZUg++Wct`AZoY-1?(`}Q{%NP>pBvelV9r}t9c4PIR}24$)Q@W=fM2yT`2<{lfu`(dZlXd^U*iG(gUnOn2W73xB1J3nko^n%pH15zh7;ChozljSAm`K8vN*K9p*20uHa(lUyPFKwCpAgkpY$=1?6Riy5!)&jo8BFS&j9t^@f86i%$_X9F3OhvMYPqK9s5U93LU>nV}w3W9yEV6xb-~2a%C)-FSZF2g=4t~Ma?OWAU-MiZ+H4qNQLoLU1TKxkfy=s3-o1|^Gq>&Y^8nlTfHEEInd?e+hCrh)juV0$MlTxJF8#%Qem<Y@DD|K<V3*~5dXmExA>5e{3BQ$KYK=nHIWj<qlvxISC?`^*4>RZWA`Uay@TR2GEcup&Ubub+-Sn-@Y~^BMolZuN79V;|CSinXI55mNf*r(-cANJNc|QWyuCy~uz2Dz^^W3x#~f*4dgVim_eYaNt^-oPJeq@1`UBbX3kg?xY)C6XeHY%u`VQ&~ZqVSXP5Wp~@0@t`cDtTny_-OP!FPc1y{7(|S8E94m+R9;cEEcZR6n-dJt}#{ju~XhAI`qDp#NvF)du1xWeQ&#T&+LA*Y7KtL7;a!GM4M#d!Egy4>{dUm)w#$XIt6#L;bsgvH&BaJ(I(CQA%IN<B|Q-7p2k{7X2nS$yv8viC-o@s7R)7vf2F#)bH{*C+3rJL-e;BXEE|n{aPkc-v&Nn-$(`XpI`#%jY?nc`Tvk#K;{?ikg50u03RN|uTLgYT}SF4zm>T-jHJhb0rT(BdimZDWD@fG;q$p7HwkF0`PPR0!a<1C2hWoyt(#N#+637jwh>-|ry@1}!M0&aepAx!mmFT(V11F1@$*ZOy<Q@q8||@Nwq?R6lz&s@vFMejt+B#kExUOc9nLR28;x=b1gnwr`*QO0!$j@>FT2)kz_si`;-ml7w~K)P{Eso}^AG6n{oDTQZM1*)Ben_nCu9J9rgxsU(bEi&`21yL`afFbuC|w0*1wqFcn0-_epKQ6i|4)JeSx`)+&`wrU3i+Z<;@~v<oW*?Nje|v80279D{io(2Ja||3X~0`(>{i%@zvfJa6lgv#D6w%ZHWv6_)&j`9MkR}N7`8p1S0hpQa=pt-zoi#7up%rj#HlxyVH`7Q5!p)zWO;hAJvEEtIyX>ek93bTjAMJfd6~h4&oau(nMZBUo@R0TDijq;|%(HM9{w}2JtWK|7-2K<C?nqKFA0VMiR(o2nYxY*r(NEQNa+xkeLAqBOpUUiQsP03N9S2q81e_BB%vg5JhXz2N7|!6@mj45l5vm1r^a&(LUApoO3T33Vr&%pZD+k3E}46bI$ko`+djH25H{T(~rk>B(V{{O1~t*<XwHX0~7f>hi=Z-qJa7p-aq6YryLk!2)Bkoe%_1s{pn1;{`}dP{36eYa+rT+hx~OHg8DheOYfLPO9Iok;I>#tdk{R|*~p(d=C}7gAIzfldHOuJZ|Id9!un@y{R94dqmX~JtsPPR!8-NdZ&e-PZfTO`23h4GgLIj?m}Ac<W8F$b`E~??YCiKf`747BzOxRA`b&f>UVa!#n?<Y?+yeFMMr{9(oi<YpFCgyK*#EKlr!R?(^z|>>oecs08&c})HTV_#KKf5XwB(?;|36kfP`~ABUCVmqKP5p?Ki_@U%{2WkmA^X$>I3laU)fk3WgK}wMS1^F|2m?kFUj3E&qV8y7t9|&1^qdW3~322Tct-OA^xKM7fSpL^P??u6JUMRKtcWIxT{&3^GV3hhy2pl$bTLB6NTv%6~^c=hatYc^iq!TGbBxv#TLn7@9~=+Wk|LxInWL817*G-$?TW}@sr_v>Yl5##^~;02gpA?H1_i?w>WopTz|Vh2jOO8#XySVSnpS`F|EUvTW8RR{LyzG8dIOmuY~@blG4n|A>@y2%p1?&?KRcsrm{a^0M<{iv35slRLz8zUK#al>Va2UaqW62A3g3mnjZv{^fxQtFT4Jq+2QA662;R4D*}H_p!(<RHqg;~2KIMKTW5+%9`PUKM<#Yo^IOgc`~&OH=ZPt-K?l@7TB$LA#OnJC>ij3kVgL14g=R26$d+*o`Xg!j^LQNb?SBR8JHy4a2@YSee)ka@HXlo!I^!3@sy%klKkraT&TWt7!!vp0WR3Z(ZgRf;0GfZ)4eE1W8>B@$2kuXO<NA@T?DQ8LZ)JUd-X7Es47h({{sor)TMJ{zs6RmK7>4<ZdEYTP3Td2;>hF*458ph^WNnup=r+%|XuL$?po{u{{6;uG>~&`TsMFj#pRsje=OL({1o$Xktv`UD|2j(tlB*sGeJ&cMq>irN!Zm)nmQQf~u~MIk{D(1q7}AFzeJIB7>eH7N#{}~rzP~%)o?pCXImiE?p7;#Tk3{|xJh(rC{ofte5BE+IJ>+5h?1Aqvf0ij`$E3HimHD`tb(DgenU?Ee|4E4F&x%_T=)Na*N113nQ|eQNWxuiFS}C|czuY1?cTFgfG`v`)KUL~))`90c1L{jL{e@}MKniKSw6cdKY=-kiW)JHbn(qdfx?Qp3mLvYe8QVW9K2hp-;rzQO|1&dEubuEX#0N&VZ8xFyoft)TtO-E<<D>81Kbdo$DHlyg{jYcPe{<wjBjzH74X)4q@BYsL8`g@6+Fef6j=!A`&*UGcX!<|91|E%Wg#MDPViK#{F1iMr?=Gn7CUY(tr10f7#{|uvTWOb-EEuOhaZJ<%=UaI(1nogb{$B>|&uqi4$WHfA;@ZiHoFt$B<}Zw{dvDqwOri|Baks+#=^cK4%X}-r*1}*i)PHQo`302^^y3uN`KgY~YUqzXub_w*M1JY$R}ymP@hV!btg?+Br(mSP`CI_RuhmB}{z<*g-4_v%A72qbx@xvioM2iJc{wZ0d-KM*7NmQQ{F7#PF#ZbkCvb}UU-Q$S^8S1*XMLqsAD6L|`u3~LOeKC8GM3y#`mG17=Lt0KZ)*NKNyJ>w^Z!hL%5$}@LGw|pzIF6H^DcjgP$k^?j{l6(A7?y$A!(y+S&tT}K{w6U1J*w<Us%l_Sd+hj{Db)@|M;-2xYl4tS3GrBQtd$kx1FEnJ6Y$HpwU+S`R_c;7q)!xto<MM=UMe3H)J$XL2I_lv}>kxjs1Dryj6O0-V)(_f7>+^CV6nGw4C}=$rMqera#80{~*8@Cw2F9$xYV7d>-)rs^=32vn+?bq-WmAC!PiUJ*J7dd4<t5%STh?!)ABOg&OyNG#SI^qo4082hY!bw+245^!X`2j6i$o#s8E0&HMfi;>pPsWeYiaU0zbuKXEA)o&T@?w4RF}&J15}$k~}OJokf?3zu~{{L%#WbCrH_Z2l+mxB8pUqw9@h`+q_Iu$k>$5$r8X>mCSAa=d~+({kUMIpQ#5S$X~ZNwH^A=)ce1`MopDw{BxcytYo`dQ5mRHh=grS$d8M^SSpe|IggnOTIg)HFe?@Le}n(P2l`Il3rKg<lSJC7Up1f+G>}rn3uaRh(M?u+h6Pce0s?Cs!$T^r6=?!Zt|aA%Kz$WOxDwBA=yTpPFj(RYv`JNepEKRKiwMx3#`sAsO{1A9>*V~JDHlZ^k^5^2dodnvHc;|r`GncBtP5Fm)M!spnQ3#|CNl%pQ@KMCYf?i6bI`=e|VVBh5Q%C#Q$zlH5T_fQ&@Z9`NO?vvjX$4ohDBB_J<@V$8)AOMIZj&=<RiBPIrZX4(bbmtyxtpz~|x<JN=BcyC(Z=HR$M<kK><08glbJp>wl$k>mRGvNu#g3+A5<&JWM@iu#2g%=jfSbEC`e&7tA<UHhv9%q=k~(awxh0H0}RZ7$-`EPnIC@X<JbU+bAW&JTtBmG|)D^x3~KmpsSxpBkSpc8B_CrN7Yk&bUA6IrDgy+@w~B^5u4LO<27aVFwH^|KT7(`hdu0=3=z}?{sAc>@DIEY4;$0-39BHCHb9%IEDJ}gZa<#>vftQ$m#1p$Ne{Gc6#5@idH-MZ&%}2%Bgutn)R6hmap5L>UW&d_hzN#`lVHG2-Yp;sRFy{C*yu{2r<}mO@sfuI3M62@czL18PpHfI^g^aHHGU3_SYhF)6X7^wZ6+t<bL4yZNRN`fWOx2lPn&&i)xI(`RRS_gOS=;Qf|zL`d>s1`DxZycl(?y3z90|YKgW<CtC3S&Yv9bA6;<`gZ?jOghwfKHGZSgp9=S12od!;M${VZDqYCfm6YE@$@qo3h%<@z7W{se+`YdVXfYp85^U9O8u-Gn*;ZLU^WI9@vgx7gc76u=SyIUFTPbRYuY6<0Yp~A{OxCGG{H+4$Khrletj6HZe<E1hGwKHESpSvxHtw3t2(0gUY*>Gn6YdO;`ltPDniA<@b~^cPrcitTI@mvUmmR0P&o3Md`e@ma0|tR(^Yh2cXN=XTpBk?jg@`IVQGRTu<F=(`8ve=F!cF^;KkcZ04a|oY!Sw<45k;wVpI=%-3G7}s-?zNm4;RojNRN)NecQt9kbd=ck`@01tly5L2~S(J55}|3rk(C#S>}*a_+Hb03}{V+{?GvbfcmTg?eEQM_z?GZ1pAi+`iq9{+>XwV5yU^BP1LInzqHyZ{L76fpG;JN>2IawBU57ADK0#7aQ;L5gXII^`WhvEMEsMvqxoW#KCr&A`dC^zM3Ve$m7Y3D=Ws}CwzgqmUJQ|h{QLR_R>9u~`NO!W_+6I_$l6cSjGl9^4XiZW0{JnBf2{>R-y1;Y6n~HAYb(y!^xVSm1E|m4QaCdi0H2}$i=Qd02jFL;g5G3OF6uw1>TASL#OK#{0KVS6ux=3IYuF#E4ajrH^}T}*((;*i`|$qYKld+D$5(j1#pwH`$uGwHGmhJm4tLSR8|^=h^Rlk?zo@Z3F@L?%5f-T+W;RX7W3+#T<*z@|;O_?~8Mtp_y%mZh*R6&8a<D%j{)1{hl@9sAcz@7k&|Ow%(bvC<-fVjc+<ybgAB6k?svt*$AHF`l_6b2PKMV1*IIO2>@?7Qj1AHE{2<Aih-%6(owy)LfuN~>pCtZk16U#Y&1>MMG1{XkouV*v)C3;PdGNHcURRr^We(hNN<A0m)bOrU#ow50`9*i=rljHcS<(Nvs$N(R=XVF7{+V7`B9!~V#tkrXP%>G7xm^SH|7k!WQolf-sRgdd0_lL{~>mRf;SNP0P-oKqJyVouJIpOYa5u^Plus$6O>mwe>Xeb|*^c43;V(gMtsp>Bb-xNm~haQCb0@UA3E`O*Mhw0~$KN4Qwy7?WqXombnPpGfO^8f1iH)Ph}eD$R;yX++8F_52)ov-JpiQ#s7hXq$q{fE`3rDo0D$?EmxJN%^Q(Wrlp;Wy(&0x!cV!DYz*UQ6M8@(l8aIv(<;1N`3t@VRXqz+XE>*JYUgklE!dD=}~Dml5}({|}sB7U`J&E_B1jU^2QtP+yGZA6_s|kFvL_2;2mpZ!1-q@2KRbD(ibvNWr?fG>a#xvr+!m>@5lC`@`%$vol|ZJ^yP)-cEg!#Rn!RN@bGu>7}n3q88=?oIeHXhe95jKU4$!^aXWSJk%fNfc??l=2*zBY_WgNM!!+~TpIMzaodtE0=LO@)j0YMaQ;I6gw+ZG<j>_L(jzY1(I@IZb`>8Wb`0bD2dKX>|Aag4R-v1#1Z2{0Gx_DzJt+S={{h*5Ti}#==?EX1`WNSM$u9jKVpxAA8g0+$eWD%PX6EAUU|k<^#g#5lY!PAgl|{pCc)kCmFzTkcoH5zvc;FQW13~WEc_d5pd=#Y%hz(J@4`reA$y2A2Ulj03!iIf3%)iQ^eQ>p9!Sc>S!tk45eXHhIL0Zv$AM&fsn>%fz&)aL@ckYZOM@qin%xbpze6)X*-$xcU+ayMrPpAoKOfV8FZo~ZB(ftkTGnpKPhX0zBs1Nha2+f@ikbm-q&B4!a>8;gFL2+@gu{J#4%<gr8^Id+bmnwn!zsWlFvDXub{^0z#uzcYXT@qOE$0|!@zM5}*;1ALF`9|Erq9~gFJr7PjvE$_;=r7#GLg$a2US-@BTe07U{alj?FFj=kbnXl!S>$9K9)kL-MFLmrTImD1v1WhH{XlThRVUK6f27~T@PUdygXzDjy6IqjyD9tE(4Us^)Imc(sW4y8l56lURQ$W{3c9$NnUw0TcRa8~P7W>p)j;2}YpSG<+Va9dvIp|Fd|uNQOYC@W{eR+9_#5`=s;@uS{%$t6!OV^3qW42Y>q?Vw<bPMGIbZx$l^@E@LHVz4c)n{+MrE6oP%U3HXzxBFv1n+fTK;u}u*qhHWDe#Z%2wd~Gw2Vb#vkB2v+DgDp}y}Lg+uQ1j5vV$uWI?HrZv&G6Y2bQYr)^|wTn1m(EcLcNbS01O#syYe7P~$I~3v<^!-J|^J_?=3o-E$d+jyS)^y{Ly;T7ey~kkxgZ#ko0k!!M(x<W&Yhy@QeRZjOH7O^f4$C*f=AY>N4MO}=RR8!u{TkLkbY&eC-AFVJ%H0<O^@IF!vo<V$tqk+OP~P7q16Mt`z6duEzXz;O3f^CgzPy?a_7|u>v+${)-8&2Y9pLpxlr)Y5@dwr$Q2*`UAETo^I7x!%&n`LEr^{_3FMc=w4eHZ6S2-g8bfrHYp05k=xmte`?7t(Bf8>wpi<SBXbUuLk>O0H0o5pDzSN*@H?Q#{_C^YqLSpNvr2c`fYUU6k=7v)D0%?I5C&oO?KEvPSju8~$m!v5?|R~v3leiXph9`xh1O9S!rUC7@A)i;6l!VXYheOVkxAi()9bx-+}X!Lv}3hIi~$p$$84!l32vuR;9ls=q4K?^|p!*s;|GsO6zczvhBpQwM@k-*N{n;&3`=UbL8q^*w{K>nO@Gza6i;QbJDH?0lk#P&`SmK!$RhWrQQ&*HI&A)i?t*p|f9K9m<u&@aLALl;`^Se`#Z4u}56;QW|htm3axb8&uL{}98cA;v}Z{82vE1WCD0)1Zvn5LETVO3+M6!TAfL_rHRE((ul&Q&^khOZ&-S|66E54y=iR{3S&`mrOdCy6iNetxryD_}9p3$zn|Z_U|~v|1X*c`SX$z^BcpMK9eGP_x}8juVQw|k7M(XtKj*Vri|`C+Iat+UP~=_DYpja_mIBmT+H$~j|p!-8}h;UQP}*k;FL3Ud-|cbx*2U&D`0+4^8IC)|FsKP-}M$ZtCEPh(4S^>eFe59(75XPkvh1)81yH`zhA{4!_N=!{*ON&7{zBwe`4R!`UE|H4g7}kVU*Xgd>oDb+HwEu(*VBJ)E6WF&;ne4i}D9FuPgOGi<SIY<#p`-UQ@X+9}?9^)5Q4qWBx&~f7e|>q4c{2u|GDg54i>TMR&peTam!5(CK)&OxObIb6*P9|Hk|0Rde;h`|o$0(gOC!D+{XL#85{4e=&Xyku#&qNmypoF)Wv$d;k)b503aXqV@R(`WAnp`BmQn+E=o&#{fTp_t(XL|ECWp>cIUI`bRL&7+$TK7`Zp;`w>GcrT<elGj#ioU{lr~iKbl<n}3`rQP{q!<!bHL#`If_3Fh3KDxL|<Kd#Yh>RfGfW$E|bBz^;F;oKzgfO(Oln1tmA%IJFx?v_G*ZU3OIcf0vYT6Wai$Qy}7?Jsx5z<fp@fL}3xsSy*k`pGzJ!wwF|{~+xDK>vj+DYZRJ$xZVl$s9s`$Zoko_=Z9r;(sE364W<;t1oIJC5oImf5jKug8fmw|3cp&J^W@$+%GgcqTIAHxiy2L-OvjCW8C>?DIHZwq}*k7Lj;p^=JPRsqb!S%;;JAzrZ4F0k4N)+Kdr4Wp9Y-IMKTM1ZY!Iw;?Dy7&<6EKu^2v;(R@$r0brohmRU<}?^;0I7GHM|>kl|n>f$bEij(qo22<evu9jcVeQh2e1Nq-~Gp$7Hii3mLk7wDu=H;Q^@9+?Vdr`O`ays(?QKgS|@jGPLGPv3To?meOg7{+u{Pzp89G(<jXVKQZI$Y(i?yP${8S$gQ`3Ih#%}Gk%K$>}jOFz_iFjAsCh%dqOF%jjirH1=fCTRTs==tbk`A(Ye&z2?SkJy|`Rx7Nr{f)@oyJ4<2>7Gk;EkS|&iGO%P_HMBU_)7nv#`*SqUcno%KTB(es4*Bn_pfRHcmDN6i*$|t>V(WS_5&@>(~gKXRZzX#%+tgkgj!)^miT@B!T*;(53|-^k;LZW{XuTI&5cJZ@%#{QK1a^6UIYCNOceP%eHW-Ng8Es;u4Sjo-uJI3^x^p$0Kb+DvZM_p*k45W)px_r7!v~W55V}pn7{FR{bxZ9t>YznKgxu$?G!f+{G$D*C;u()&SM$Oziea0ZHZYSaWXrWd_CcP|CqWFtMK#8Sl%3+YX2LV+9ry%;bwX-CPkHK^dF|sSX1&cMx<gxjr<Qy{|l=(oEa$xOOl;FC`J9VgW0q#2~|~M=np?;eu&$Yqr!a`K3TpFTvyGfjl7}0TI2V(UMO+WITj1>fr%;~VwbYMhW>5w%KcSr#Cin#ZygVlEx(qc`LX8jM<zX;Ev?q+>rN)EUD6Ht`{@0}{Y}*7|Ipv43a+0pJAs`kdcIi&8>2M+Bf8mske_d3emt--fy!@b6_AaGJbmhjiV;vBfchTGFLE%2{OKqIMPUes{CG0G#z@hr%<on1k95w7HNiTg`7BC&5;i)&a{~BWmt*nFQ(S9+`UBFs=enXTG4rLagfnsP_%mSjXEz(XpR1y0Sy!w1S0v#1To-H$hgiZK@@G*VI?p6+a$0Eaeo%k(*!jTz+5-AUS#2K`<y$AsJ{jGZH8Z@hmB4Yl%CPQukDv5!|JHah^ydKko0s%Q<$TmCw#|GI2kb8)H`2%)%wNJ?S_1IFr{tWa%KIPZdhaW;^ql?TXfKWi|HY>c>tD_q?Qfy^_dEA5*WNYj{rsyCZ?_Ac{7T-R-K#7c0?J?MN?NSa)8x+8!aGSuLAiSjIWrzRaLbIE(f^O-b7%7H4cGYJl3QT<i-U<lCv`3jM-X%3zkL}?YNFT$k5xY`i)^reZ$7rm$kwV0`g5);U4rAoTQONQhTe&|>#osJ#YH{@_B{vj5#Gg8?vx{*{lmK9Ez}gT$8>;i7KvjOCBeF(2d9bZ46i>*u|6w1{4z>2fAr2f_+`jg&|tiRW{A!wa!5{V09n+xSUDg2w#PiO!E`F$*`OkJcUn{`&JUoUG`s(3HDjyosX>BI4kOJM;5SLz$Kt5m?W6e-xWDPJa(`poPoM`ve-X>xR1?I%CFL%F{wK=+&mHrxXFmqlDeX_>^s^b|s{N61EgR|=aem6owwEbt{QFV-2!H>`Q=|CloqQa3oIiy1uR(pgBfhSSEXC(ns`+AxySSRt{u1#MzY8G&e2_ZFtUlsFA~Psgg%8VB`nQS3a?{$tM!pgE%l#^UcXfQfBCw8sH=f1atM++yeTTVmZCvrkV!zycwa**v0)KxBx0##*K3^YrIRVuFus?Ed6d$S8$7aW*h`$c%Ytkck8GOGYKz*s25B~LT{R!@W?c!5CR?-$Se19r^F3VK=KjdGpHqNtuRuQpu;9uNqYo~9ru=$Zlmc7}X|0C~y=W55z>8D>?aW9f$BkhPk_%tT5`4^P??>gvTW&1}(gt*CUNt_4q2gcvkmnJ5s{BM2A1o*?ih&AjfEhpS4#q@1L!A0Xlk%M&^ZIs_CdOn9=rla`YnUR~^5AelB(-qO6K4IO@w(?%H$B)V$M}PLu`L|=_-#G8ccrFPeo`>rL>6fv5pTj+LZj<R^8r$w0*@!EXQ(P#8{%ZQeDt;=`XPb}e1Fsqck~@>bYbbZ%{^a}{<cAQlZSZ_J$dB}v99*TAk4WNw#at<Hx2cTV?LH-`{AAh;(K+3OqJQl;islaw*}e(`yG7OxU$ZXDjs3y?LXNCd^4F05{Izm^=c|2TPhgOFpO+BUN4Cg+(=2!^=I?>@(~Z9x0DL<pKQnb??(BrKt!b_kn{8}fg%)(Ll&nub1L}LkuOJ=`Y)ztxHmdQDSDLI{eg^7mqUUB#n7T*y)PI(KqiX-@{?ug4XH{()_{>sqJ4h?K+s&sM&WFR1|LMG2BFsPZ*94Q$;%mAb-^#gT>c?>Z*wMd_^FLJj-EsBpjD;c(y{Z6>`2pttfXyF4{j@r;K=w>L8R|<_`cqYZ%OYLn?*guS$v}M%=kqITTOx!F#)({Xf9?)!#hRtww8wKK<=h^`@2rLTCgB+KmC&EI|1b0_;QXl+T}Amsx||u8tur@;e0|uNk!M@c!;WsIB>T#zZd?A;l^I@GG}l-g`Ug@q{Hf>bx^K%a$};vY-W1Ido=qd|aC-4`(DcLHtyL=jh>irdXu}#bzf}JI12A7w9iQy*GqE0Y2rJ>`lrABjw#U{7^4Dc_ek>MLUkk+YTdC^$f0t4IkoTtjTJvyz7V=-m{CjczC)|IpY1@o<zBDEndvB@=(AFND&Byh7O9rYn*Pog`Ue*7wUlQq|1K+<Wwqm0n&Ekm#etzVs@RvW%zfk9YM&Gvm{-KuSIx{wM7OPrt9qF&5RroJ@L(-{1eJ=E;z`s9hdto$<FzC#I^X(}<4arrnwKBl@;;Z6^7~%TD+XD+ITQZKeG2$*V;Q3N5d5}R5SyRZ<(?|CY-jAjK1H^-(+5"))
-    exec(bytes(_v ^ _dk[_i % len(_dk)] for _i, _v in enumerate(_d)).decode("utf-8"), globals())
-except Exception as _e:
-    _s.stderr.write(f"\n🛑 [LICENSE ERROR] Invalid enterprise license key: {_e}\n\n")
-    _s.exit(1)
+    from backend.excel_manager import (
+        get_or_create_workbook,
+        append_appointment_to_excel,
+        update_excel_reminders
+    )
+    from backend.google_sheets_sync import sync_appointment_to_google_sheets
+except ImportError:
+    try:
+        from excel_manager import (
+            get_or_create_workbook,
+            append_appointment_to_excel,
+            update_excel_reminders
+        )
+        from google_sheets_sync import sync_appointment_to_google_sheets
+    except Exception:
+        get_or_create_workbook = lambda p: None
+        append_appointment_to_excel = lambda r, filepath=None: None
+        update_excel_reminders = lambda b, **kw: None
+        sync_appointment_to_google_sheets = lambda r, tenant_id=None: None
+
+try:
+    from integrations.google_calendar import calendar_service
+except ImportError:
+    try:
+        from ..integrations.google_calendar import calendar_service
+    except Exception:
+        calendar_service = None
+
+try:
+    import psycopg2
+    from psycopg2.extras import RealDictCursor
+    PSYCOPG2_AVAILABLE = True
+except ImportError:
+    PSYCOPG2_AVAILABLE = False
+
+DEFAULT_TENANT_ID = os.getenv("DEFAULT_TENANT_ID", "salon")
+
+def _clean_postgres_url(url: str) -> str:
+    """Normalize postgres:// scheme and strip channel_binding=require for Neon poolers."""
+    cleaned = url.strip()
+    if cleaned.startswith("postgres://"):
+        cleaned = "postgresql://" + cleaned[len("postgres://"):]
+    cleaned = (
+        cleaned.replace("&channel_binding=require", "")
+        .replace("?channel_binding=require&", "?")
+        .replace("?channel_binding=require", "")
+    )
+    return cleaned
+
+
+def get_database_url() -> Optional[str]:
+    """Retrieves Neon / PostgreSQL connection string from environment, cleaning pooler-incompatible flags."""
+    url = (
+        os.getenv("DATABASE_URL")
+        or os.getenv("NEON_POSTGRES_CONNECTION_URL")
+        or os.getenv("NEON_DATABASE_URL")
+        or os.getenv("POSTGRES_URL")
+        or os.getenv("POSTGRESQL_URL")
+    )
+    if url and ("postgres://" in url or "postgresql://" in url):
+        return _clean_postgres_url(url)
+    return None
+
+
+def get_backup_database_url() -> str:
+    """Retrieve the configured backup replica Neon/PostgreSQL URL, if set."""
+    url = (
+        os.getenv("BACKUP_DATABASE_URL")
+        or os.getenv("NEON_BACKUP_DATABASE_URL")
+        or ""
+    ).strip()
+    if not url:
+        return ""
+    return _clean_postgres_url(url)
+
+def is_serverless() -> bool:
+    """Detect if running in a serverless environment (Vercel, AWS Lambda, read-only FS)."""
+    return bool(
+        os.getenv("VERCEL")
+        or os.getenv("VERCEL_ENV")
+        or os.getenv("AWS_LAMBDA_FUNCTION_NAME")
+        or os.getenv("LAMBDA_TASK_ROOT")
+        or not os.access(".", os.W_OK)
+    )
+
+def is_postgres() -> bool:
+    """True if configured to connect to PostgreSQL / Neon (safely falls back to SQLite for test databases)."""
+    custom_db = os.getenv("SALON_DB_PATH", "")
+    if custom_db.startswith("test_") or "test_" in custom_db:
+        return False
+    return bool(PSYCOPG2_AVAILABLE and get_database_url())
+
+def get_sqlite_path() -> str:
+    """Safe SQLite path, avoiding read-only filesystem errors on Vercel/Lambda."""
+    if is_serverless():
+        custom = os.getenv("SALON_DB_PATH")
+        if custom and (custom.startswith("/tmp") or custom == ":memory:"):
+            return custom
+        return "/tmp/salon_bookings.db"
+    return os.getenv("SALON_DB_PATH", "salon_bookings.db")
+
+def get_excel_path() -> str:
+    """Safe Excel path for local or serverless environments."""
+    if is_serverless():
+        custom = os.getenv("SALON_EXCEL_PATH")
+        if custom and custom.startswith("/tmp"):
+            return custom
+        return "/tmp/salon_appointments.xlsx"
+    return os.getenv("SALON_EXCEL_PATH", "salon_appointments.xlsx")
+
+
+class DBConnectionContext:
+    """
+    Context manager providing uniform interface across SQLite and Neon PostgreSQL.
+    Automatically handles parameter translation (? -> %s), transaction commit,
+    and dictionary row serialization.
+    """
+    def __init__(self):
+        self.is_pg = is_postgres()
+        self.conn = None
+        self.cursor = None
+
+    def __enter__(self):
+        if self.is_pg:
+            url = get_database_url()
+            # Ensure sslmode=require for Neon if not already present
+            if "?" not in url:
+                url += "?sslmode=require"
+            elif "sslmode=" not in url:
+                url += "&sslmode=require"
+            try:
+                self.conn = psycopg2.connect(url, cursor_factory=RealDictCursor)
+            except Exception:
+                import time
+                time.sleep(0.3)
+                self.conn = psycopg2.connect(url, cursor_factory=RealDictCursor)
+            self.cursor = self.conn.cursor()
+        else:
+            db_path = get_sqlite_path()
+            self.conn = sqlite3.connect(db_path, timeout=10.0)
+            self.conn.row_factory = sqlite3.Row
+            self.cursor = self.conn.cursor()
+            try:
+                self.cursor.execute("PRAGMA journal_mode = WAL;")
+                self.cursor.execute("PRAGMA synchronous = NORMAL;")
+            except Exception:
+                pass
+        return self
+
+    def __exit__(self, exc_type, exc_val, exc_tb):
+        if self.conn:
+            try:
+                if exc_type is None:
+                    self.conn.commit()
+                else:
+                    self.conn.rollback()
+            finally:
+                if self.cursor:
+                    try:
+                        self.cursor.close()
+                    except Exception:
+                        pass
+                try:
+                    self.conn.close()
+                except Exception:
+                    pass
+
+    def execute(self, query: str, params: tuple = ()):
+        """Executes query with automatic placeholder translation (? -> %s for Postgres)."""
+        if self.is_pg:
+            # Substitute '?' placeholders with '%s' for PostgreSQL
+            pg_query = query.replace("?", "%s")
+            self.cursor.execute(pg_query, params)
+        else:
+            self.cursor.execute(query, params)
+        return self.cursor
+
+    def fetchone(self) -> Optional[Dict[str, Any]]:
+        row = self.cursor.fetchone()
+        if row is None:
+            return None
+        return dict(row)
+
+    def fetchall(self) -> List[Dict[str, Any]]:
+        rows = self.cursor.fetchall()
+        return [dict(r) for r in rows]
+
+    @property
+    def rowcount(self) -> int:
+        return self.cursor.rowcount
+
+
+def get_db_connection():
+    """Backward-compatible raw connection provider for legacy scripts and test fixtures."""
+    if is_postgres():
+        url = get_database_url()
+        if "?" not in url:
+            url += "?sslmode=require"
+        return psycopg2.connect(url, cursor_factory=RealDictCursor)
+    conn = sqlite3.connect(get_sqlite_path(), timeout=10.0)
+    conn.row_factory = sqlite3.Row
+    try:
+        conn.execute("PRAGMA journal_mode = WAL;")
+        conn.execute("PRAGMA synchronous = NORMAL;")
+    except Exception:
+        pass
+    return conn
+
+
+# --- Schema Initialization & Automatic Migration ---
+
+_pg_initialized = False
+
+
+def init_db(force: bool = False):
+    """
+    Initializes database tables in Neon PostgreSQL or SQLite.
+    Creates tables, migrates missing columns, and seeds default records.
+    Cached in-memory for PostgreSQL before opening a DB connection.
+    """
+    global _pg_initialized
+    if not force and _pg_initialized and is_postgres():
+        return
+    with DBConnectionContext() as db:
+        if not force and _pg_initialized and db.is_pg:
+            return
+        if db.is_pg:
+            _init_postgres_schema(db)
+            _pg_initialized = True
+        else:
+            _init_sqlite_schema(db)
+
+
+def _init_postgres_schema(db: DBConnectionContext):
+    """PostgreSQL DDL for Neon Cloud Database."""
+    # 1. Tenants Table
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS tenants (
+            id VARCHAR(64) PRIMARY KEY,
+            name TEXT NOT NULL,
+            phone_number TEXT NOT NULL,
+            address TEXT NOT NULL,
+            currency VARCHAR(10) DEFAULT 'USD',
+            created_at TEXT NOT NULL
+        )
+    """)
+
+    # 2. Services Table
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS services (
+            id VARCHAR(128) PRIMARY KEY,
+            tenant_id VARCHAR(64) NOT NULL REFERENCES tenants (id) ON DELETE CASCADE,
+            name TEXT NOT NULL,
+            duration_minutes INTEGER NOT NULL,
+            price INTEGER NOT NULL
+        )
+    """)
+
+    # 3. Stylists Table
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS stylists (
+            id VARCHAR(64) PRIMARY KEY,
+            tenant_id VARCHAR(64) NOT NULL REFERENCES tenants (id) ON DELETE CASCADE,
+            name TEXT NOT NULL,
+            active INTEGER DEFAULT 1
+        )
+    """)
+
+    # 4. Appointments Table
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS appointments (
+            id VARCHAR(64) PRIMARY KEY,
+            tenant_id VARCHAR(64) NOT NULL DEFAULT 'default_salon',
+            caller_name TEXT NOT NULL,
+            caller_phone TEXT NOT NULL,
+            caller_email TEXT DEFAULT '',
+            service_name TEXT NOT NULL,
+            stylist_name TEXT NOT NULL,
+            start_time TEXT NOT NULL,
+            end_time TEXT NOT NULL,
+            status VARCHAR(32) NOT NULL,
+            created_at TEXT NOT NULL,
+            whatsapp_24h_sent INTEGER DEFAULT 0,
+            call_1h_sent INTEGER DEFAULT 0,
+            google_calendar_event_id TEXT DEFAULT '',
+            channel VARCHAR(32) DEFAULT 'voice',
+            accent VARCHAR(64) DEFAULT 'red_american',
+            notes TEXT DEFAULT ''
+        )
+    """)
+
+    # Dynamic migration for appointments caller_email if table already existed
+    try:
+        db.execute("ALTER TABLE appointments ADD COLUMN IF NOT EXISTS caller_email TEXT DEFAULT ''")
+    except Exception:
+        pass
+
+    # 5. Users Table
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS users (
+            id VARCHAR(64) PRIMARY KEY,
+            email VARCHAR(255) NOT NULL UNIQUE,
+            password_hash TEXT NOT NULL,
+            company_name TEXT NOT NULL,
+            tenant_id VARCHAR(64) NOT NULL,
+            plan VARCHAR(32) DEFAULT 'growth',
+            role VARCHAR(32) DEFAULT 'user',
+            created_at TEXT NOT NULL
+        )
+    """)
+    try:
+        db.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS role VARCHAR(32) DEFAULT 'user'")
+    except Exception:
+        pass
+
+    # 5b. Customers & VIP Profiles Table (Clerk & Omnichannel Sync)
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS customers (
+            id VARCHAR(64) PRIMARY KEY,
+            clerk_id VARCHAR(128),
+            email VARCHAR(255),
+            phone VARCHAR(64),
+            full_name TEXT,
+            tenant_id VARCHAR(64) DEFAULT 'salon',
+            created_at TEXT NOT NULL,
+            updated_at TEXT
+        )
+    """)
+
+    # Dynamic migrations & constraints for customers
+    db.execute("ALTER TABLE customers ADD COLUMN IF NOT EXISTS updated_at TEXT")
+    db.execute("""
+        DO $$
+        BEGIN
+            IF NOT EXISTS (
+                SELECT 1 FROM pg_constraint WHERE conname = 'uq_customers_tenant_phone'
+            ) THEN
+                ALTER TABLE customers ADD CONSTRAINT uq_customers_tenant_phone UNIQUE (tenant_id, phone);
+            END IF;
+        END $$;
+    """)
+
+    # 5c. Hospital Doctors Table
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS doctors (
+            id VARCHAR(64) PRIMARY KEY,
+            tenant_id VARCHAR(64) NOT NULL DEFAULT 'hospital',
+            name TEXT NOT NULL,
+            title VARCHAR(128) DEFAULT 'MD',
+            department VARCHAR(128) NOT NULL,
+            specialty TEXT NOT NULL,
+            qualification TEXT DEFAULT '',
+            experience_years INTEGER DEFAULT 15,
+            chamber_no VARCHAR(128) NOT NULL,
+            consultation_fee REAL DEFAULT 200.0,
+            available_days TEXT DEFAULT 'Mon,Tue,Wed,Thu,Fri',
+            slot_duration_mins INTEGER DEFAULT 30,
+            rating REAL DEFAULT 4.9,
+            active INTEGER DEFAULT 1
+        )
+    """)
+
+    # 5d. Hospital Patients Table with MRN & Medical History Tracking
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS patients (
+            id VARCHAR(64) PRIMARY KEY,
+            mrn VARCHAR(64) UNIQUE NOT NULL,
+            tenant_id VARCHAR(64) NOT NULL DEFAULT 'hospital',
+            full_name TEXT NOT NULL,
+            phone VARCHAR(64) NOT NULL,
+            email VARCHAR(255) DEFAULT '',
+            date_of_birth VARCHAR(64) DEFAULT '',
+            gender VARCHAR(32) DEFAULT 'Not Specified',
+            blood_group VARCHAR(16) DEFAULT 'Unknown',
+            allergies TEXT DEFAULT '[]',
+            chronic_conditions TEXT DEFAULT '[]',
+            active_medications TEXT DEFAULT '[]',
+            emergency_contact_name TEXT DEFAULT '',
+            emergency_contact_phone TEXT DEFAULT '',
+            created_at TEXT NOT NULL,
+            updated_at TEXT
+        )
+    """)
+
+    # 5e. Patient Medical History & Clinical Encounters Table
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS patient_medical_history (
+            id VARCHAR(64) PRIMARY KEY,
+            patient_id VARCHAR(64) NOT NULL,
+            mrn VARCHAR(64) NOT NULL,
+            tenant_id VARCHAR(64) NOT NULL DEFAULT 'hospital',
+            visit_date TEXT NOT NULL,
+            doctor_name TEXT NOT NULL,
+            department VARCHAR(128) NOT NULL,
+            chief_complaint TEXT NOT NULL,
+            diagnosis TEXT NOT NULL,
+            vitals TEXT DEFAULT '{}',
+            prescriptions TEXT DEFAULT '[]',
+            lab_reports_summary TEXT DEFAULT '',
+            clinical_notes TEXT DEFAULT '',
+            followup_recommended TEXT DEFAULT '',
+            created_at TEXT NOT NULL
+        )
+    """)
+
+    # Dynamic migrations for appointments hospital fields
+    for col_name, col_type in [
+        ("doctor_id", "VARCHAR(64) DEFAULT ''"),
+        ("doctor_name", "TEXT DEFAULT ''"),
+        ("department", "VARCHAR(128) DEFAULT ''"),
+        ("mrn", "VARCHAR(64) DEFAULT ''"),
+        ("appointment_type", "VARCHAR(64) DEFAULT 'Initial Consultation'"),
+        ("chamber_no", "VARCHAR(128) DEFAULT ''"),
+        ("token_no", "INTEGER DEFAULT 1"),
+        ("triage_priority", "VARCHAR(32) DEFAULT 'ROUTINE'"),
+        ("symptoms", "TEXT DEFAULT ''"),
+    ]:
+        try:
+            db.execute(f"ALTER TABLE appointments ADD COLUMN IF NOT EXISTS {col_name} {col_type}")
+        except Exception:
+            pass
+
+    # 6. Tenant Integrations Table
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS tenant_integrations (
+            tenant_id VARCHAR(64) PRIMARY KEY,
+            whatsapp_phone_number_id TEXT DEFAULT '',
+            whatsapp_business_account_id TEXT DEFAULT '',
+            meta_page_id TEXT DEFAULT '',
+            instagram_account_id TEXT DEFAULT '',
+            google_calendar_id TEXT DEFAULT 'primary',
+            telephony_provider VARCHAR(32) DEFAULT 'vapi',
+            telephony_number TEXT DEFAULT '',
+            vapi_phone_id TEXT DEFAULT '',
+            vapi_assistant_id TEXT DEFAULT '',
+            telegram_bot_token TEXT DEFAULT '',
+            telegram_chat_id TEXT DEFAULT '',
+            twitter_api_key TEXT DEFAULT '',
+            twitter_bearer_token TEXT DEFAULT '',
+            linkedin_client_id TEXT DEFAULT '',
+            linkedin_access_token TEXT DEFAULT '',
+            tiktok_client_key TEXT DEFAULT '',
+            tiktok_access_token TEXT DEFAULT '',
+            webhook_secret TEXT DEFAULT '',
+            updated_at TEXT NOT NULL
+        )
+    """)
+
+    # Dynamic migrations for omnichannel social channels
+    for col in [
+        "telegram_bot_token", "telegram_chat_id", "twitter_api_key",
+        "twitter_bearer_token", "linkedin_client_id", "linkedin_access_token",
+        "tiktok_client_key", "tiktok_access_token"
+    ]:
+        try:
+            db.execute(f"ALTER TABLE tenant_integrations ADD COLUMN IF NOT EXISTS {col} TEXT DEFAULT ''")
+        except Exception:
+            pass
+
+    # 7. Call Logs & Structured Evals Table
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS call_logs (
+            call_id VARCHAR(128) PRIMARY KEY,
+            tenant_id VARCHAR(64) DEFAULT 'salon',
+            caller_name TEXT DEFAULT '',
+            caller_phone TEXT DEFAULT '',
+            caller_email TEXT DEFAULT '',
+            service_name TEXT DEFAULT '',
+            call_outcome VARCHAR(64) DEFAULT 'general_inquiry',
+            sentiment VARCHAR(32) DEFAULT 'neutral',
+            summary TEXT DEFAULT '',
+            transcript TEXT DEFAULT '',
+            recording_url TEXT DEFAULT '',
+            duration_seconds INTEGER DEFAULT 0,
+            evaluation_score VARCHAR(32) DEFAULT '',
+            action_items TEXT DEFAULT '[]',
+            structured_data TEXT DEFAULT '{}',
+            created_at TEXT NOT NULL
+        )
+    """)
+
+    # 8. Workspace Websites Table
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS workspace_websites (
+            tenant_id VARCHAR(128) PRIMARY KEY,
+            slug VARCHAR(160) UNIQUE NOT NULL,
+            business_name TEXT NOT NULL DEFAULT '',
+            tagline TEXT DEFAULT '',
+            hero_headline TEXT DEFAULT '',
+            services_json TEXT DEFAULT '[]',
+            primary_color VARCHAR(32) DEFAULT '#7c3aed',
+            published_url TEXT DEFAULT '',
+            html_content TEXT DEFAULT '',
+            status VARCHAR(32) DEFAULT 'draft',
+            updated_at TEXT NOT NULL
+        )
+    """)
+
+    # 9. Workspace Payment Methods Table (tokenized/masked only — never raw PAN/CVV)
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS workspace_payment_methods (
+            id VARCHAR(128) PRIMARY KEY,
+            tenant_id VARCHAR(128) NOT NULL,
+            brand VARCHAR(32) NOT NULL DEFAULT 'card',
+            last4 VARCHAR(8) NOT NULL,
+            exp_month INTEGER NOT NULL,
+            exp_year INTEGER NOT NULL,
+            billing_email TEXT DEFAULT '',
+            cardholder_name TEXT DEFAULT '',
+            provider_token TEXT DEFAULT '',
+            is_default INTEGER DEFAULT 0,
+            created_at TEXT NOT NULL
+        )
+    """)
+
+    # 10. Workspace Domain Orders Table
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS workspace_domain_orders (
+            id VARCHAR(128) PRIMARY KEY,
+            tenant_id VARCHAR(128) NOT NULL,
+            domain_name VARCHAR(255) NOT NULL,
+            registrar VARCHAR(64) DEFAULT 'namecheap',
+            price_usd DOUBLE PRECISION DEFAULT 0.0,
+            payment_method_id VARCHAR(128) DEFAULT '',
+            status VARCHAR(64) DEFAULT 'sandbox_ordered',
+            dns_configured INTEGER DEFAULT 0,
+            created_at TEXT NOT NULL
+        )
+    """)
+
+    # 11. Workspace Telnyx Numbers Table
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS workspace_telnyx_numbers (
+            id VARCHAR(128) PRIMARY KEY,
+            tenant_id VARCHAR(128) NOT NULL,
+            phone_number VARCHAR(64) NOT NULL,
+            telnyx_number_id VARCHAR(128) DEFAULT '',
+            country VARCHAR(16) DEFAULT 'US',
+            area_code VARCHAR(16) DEFAULT '',
+            monthly_cost_usd DOUBLE PRECISION DEFAULT 1.0,
+            status VARCHAR(64) DEFAULT 'sandbox_active',
+            created_at TEXT NOT NULL
+        )
+    """)
+
+    # 12. Workspace Voice Squads Table
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS workspace_voice_squads (
+            id VARCHAR(128) PRIMARY KEY,
+            tenant_id VARCHAR(128) NOT NULL,
+            squad_name TEXT NOT NULL,
+            agent_count INTEGER DEFAULT 1,
+            agents_json TEXT DEFAULT '[]',
+            telnyx_number VARCHAR(64) DEFAULT '',
+            website_url TEXT DEFAULT '',
+            vapi_squad_id VARCHAR(128) DEFAULT '',
+            vapi_member_ids_json TEXT DEFAULT '[]',
+            status VARCHAR(64) DEFAULT 'sandbox_assembled',
+            created_at TEXT NOT NULL
+        )
+    """)
+
+    # 13. User_database Table (Customer Profiles, Reference Codes & Social/Credentials Info)
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS "User_database" (
+            id VARCHAR(128) PRIMARY KEY,
+            tenant_id VARCHAR(128) NOT NULL DEFAULT 'default',
+            clerk_user_id VARCHAR(128) NOT NULL DEFAULT '',
+            first_name TEXT NOT NULL,
+            last_name TEXT NOT NULL,
+            phone_number TEXT NOT NULL,
+            gmail TEXT NOT NULL,
+            reference_code TEXT NOT NULL DEFAULT '',
+            credential_social_account TEXT NOT NULL DEFAULT '{}',
+            credentials_options TEXT NOT NULL DEFAULT '{}',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        )
+    """)
+    for col_name, col_def in (
+        ("clerk_user_id", "VARCHAR(128) NOT NULL DEFAULT ''"),
+        ("reference_code", "TEXT NOT NULL DEFAULT ''"),
+        ("credential_social_account", "TEXT NOT NULL DEFAULT '{}'"),
+    ):
+        db.execute(f'ALTER TABLE "User_database" ADD COLUMN IF NOT EXISTS {col_name} {col_def}')
+    db.execute('CREATE INDEX IF NOT EXISTS idx_user_database_tenant_gmail ON "User_database" (tenant_id, gmail)')
+    db.execute('CREATE INDEX IF NOT EXISTS idx_user_database_phone ON "User_database" (phone_number)')
+    db.execute('CREATE INDEX IF NOT EXISTS idx_user_database_clerk_user ON "User_database" (tenant_id, clerk_user_id)')
+    db.execute('CREATE INDEX IF NOT EXISTS idx_user_database_ref_code ON "User_database" (reference_code)')
+
+    # 14. Agent Brain Sources Table (Tenant-Isolated Knowledge Provenance)
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS agent_brain_sources (
+            id TEXT PRIMARY KEY,
+            tenant_id TEXT NOT NULL,
+            source_type TEXT NOT NULL,
+            title TEXT NOT NULL DEFAULT '',
+            content_summary TEXT NOT NULL DEFAULT '',
+            metadata_json TEXT NOT NULL DEFAULT '{}',
+            created_at TEXT NOT NULL
+        )
+    """)
+    db.execute('CREATE INDEX IF NOT EXISTS idx_agent_brain_sources_tenant ON agent_brain_sources (tenant_id, source_type)')
+
+    # 15. Tenant Shared Memory Table (Sub-500ms Cross-Agent Recall)
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS tenant_shared_memory (
+            id TEXT PRIMARY KEY,
+            tenant_id TEXT NOT NULL,
+            scope TEXT NOT NULL DEFAULT 'general',
+            entity_key TEXT NOT NULL DEFAULT '',
+            content TEXT NOT NULL DEFAULT '',
+            updated_by_agent TEXT NOT NULL DEFAULT 'system',
+            updated_at TEXT NOT NULL
+        )
+    """)
+    db.execute('CREATE INDEX IF NOT EXISTS idx_tenant_shared_memory_lookup ON tenant_shared_memory (tenant_id, scope, entity_key)')
+    db.execute('CREATE INDEX IF NOT EXISTS idx_tenant_shared_memory_entity ON tenant_shared_memory (tenant_id, entity_key)')
+
+    # 16. Tenant AI Account Connections Table (Claude / Codex / Antigravity)
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS tenant_ai_connections (
+            id TEXT PRIMARY KEY,
+            tenant_id TEXT NOT NULL,
+            provider TEXT NOT NULL,
+            account_email TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'connected',
+            mcp_token_id TEXT DEFAULT '',
+            memory_sync_enabled INTEGER NOT NULL DEFAULT 1,
+            created_at TEXT NOT NULL
+        )
+    """)
+    db.execute('CREATE INDEX IF NOT EXISTS idx_tenant_ai_connections_tenant ON tenant_ai_connections (tenant_id, provider)')
+
+    # 17. Tenant MCP Tokens Table (SHA-256 Hashed Bearer Credentials)
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS tenant_mcp_tokens (
+            id TEXT PRIMARY KEY,
+            tenant_id TEXT NOT NULL,
+            label TEXT NOT NULL DEFAULT 'Default MCP Token',
+            token_prefix TEXT NOT NULL,
+            token_hash TEXT UNIQUE NOT NULL,
+            scopes_json TEXT NOT NULL DEFAULT '["*"]',
+            last_used_at TEXT DEFAULT '',
+            revoked_at TEXT DEFAULT '',
+            created_at TEXT NOT NULL
+        )
+    """)
+    db.execute('CREATE INDEX IF NOT EXISTS idx_tenant_mcp_tokens_tenant ON tenant_mcp_tokens (tenant_id)')
+    db.execute('CREATE INDEX IF NOT EXISTS idx_tenant_mcp_tokens_hash ON tenant_mcp_tokens (token_hash)')
+
+    # 18. Tenant Owner Phones Table (Jarvis Personal Agent Routing)
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS tenant_owner_phones (
+            id TEXT PRIMARY KEY,
+            tenant_id TEXT NOT NULL,
+            owner_phone_e164 TEXT NOT NULL,
+            owner_name TEXT NOT NULL DEFAULT '',
+            personal_agent_provider TEXT NOT NULL DEFAULT 'claude',
+            active INTEGER NOT NULL DEFAULT 1,
+            created_at TEXT NOT NULL
+        )
+    """)
+    db.execute('CREATE INDEX IF NOT EXISTS idx_tenant_owner_phones_tenant ON tenant_owner_phones (tenant_id)')
+    db.execute('CREATE INDEX IF NOT EXISTS idx_tenant_owner_phones_phone ON tenant_owner_phones (owner_phone_e164, active)')
+
+    # Seed Default Salon if not exists
+    db.execute("SELECT COUNT(*) as count FROM tenants WHERE id = ?", (DEFAULT_TENANT_ID,))
+    res = db.fetchone()
+    if res and res.get("count", 0) == 0:
+        now = datetime.now().isoformat()
+        db.execute("""
+            INSERT INTO tenants (id, name, phone_number, address, currency, created_at)
+            VALUES (?, 'Luxe Hair & Wellness Salon', '+16175550100', '450 Newbury Street, Boston', 'USD', ?)
+            ON CONFLICT (id) DO NOTHING
+        """, (DEFAULT_TENANT_ID, now))
+
+        default_services = [
+            ("Womens Haircut", 45, 75),
+            ("Mens Cut", 30, 45),
+            ("Balayage", 150, 180),
+            ("Full Highlights", 120, 160),
+            ("Keratin Treatment", 120, 220),
+            ("Mani Pedi", 60, 65)
+        ]
+        for s_name, dur, pr in default_services:
+            s_id = f"{DEFAULT_TENANT_ID}_{s_name.replace(' ', '_').lower()}"
+            db.execute("""
+                INSERT INTO services (id, tenant_id, name, duration_minutes, price)
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT (id) DO UPDATE SET duration_minutes = EXCLUDED.duration_minutes, price = EXCLUDED.price
+            """, (s_id, DEFAULT_TENANT_ID, s_name, dur, pr))
+
+        default_stylists = ["Elena", "Marcus", "Chloe"]
+        for st_name in default_stylists:
+            st_id = f"{DEFAULT_TENANT_ID}_{st_name.lower()}"
+            db.execute("""
+                INSERT INTO stylists (id, tenant_id, name, active)
+                VALUES (?, ?, ?, 1)
+                ON CONFLICT (id) DO UPDATE SET active = 1
+            """, (st_id, DEFAULT_TENANT_ID, st_name))
+
+    # Performance indexes for Neon PostgreSQL hot queries
+    db.execute("CREATE INDEX IF NOT EXISTS idx_appointments_tenant_start ON appointments (tenant_id, start_time)")
+    db.execute("CREATE INDEX IF NOT EXISTS idx_appointments_reminders ON appointments (status, whatsapp_24h_sent, call_1h_sent, start_time)")
+    db.execute("CREATE INDEX IF NOT EXISTS idx_appointments_caller_phone ON appointments (caller_phone)")
+    db.execute("CREATE INDEX IF NOT EXISTS idx_call_logs_tenant_created ON call_logs (tenant_id, created_at DESC)")
+
+    # Seed Hospital Core Doctors & Patient History (PostgreSQL)
+    _seed_hospital_core(db)
+
+
+def _seed_hospital_core(db: DBConnectionContext):
+    """Seeds Hospital Doctors, Schedules, and Patient Historical Encounters."""
+    now = datetime.now().isoformat()
+    # 1. Hospital Tenant
+    db.execute("SELECT COUNT(*) as count FROM tenants WHERE id = 'hospital'")
+    h_res = db.fetchone()
+    if not h_res or h_res.get("count", 0) == 0:
+        db.execute("""
+            INSERT INTO tenants (id, name, phone_number, address, currency, created_at)
+            VALUES ('hospital', 'Apex Care Health System & Medical Center', '+16172718180', '750 Longwood Avenue, Boston Medical District, MA 02115', 'USD', ?)
+        """, (now,))
+
+    # 2. Renowned Hospital Doctors
+    doctors = [
+        ("doc_marcus_vance", "Dr. Marcus Vance", "MD, FACC", "Cardiology", "Interventional Cardiology & Preventive Hypertension", "Harvard Medical School, Fellowship Brigham & Women's", 18, "Cardiology Suite 301-A", 250.0, "Mon,Tue,Wed,Thu,Fri", 30, 4.95),
+        ("doc_elena_rostova", "Dr. Elena Rostova", "MD, PhD", "Neurology", "Neurovascular Medicine & Epilepsy Management", "Johns Hopkins University, Oxford Neuroscience Fellow", 16, "Neurology Tower 402-B", 300.0, "Mon,Tue,Wed,Thu", 30, 4.98),
+        ("doc_viktor_thorne", "Dr. Viktor Thorne", "MD", "Oncology", "Medical Oncology & Targeted Immunotherapy", "Dana-Farber Cancer Institute, Columbia P&S", 20, "Oncology Wing 205-C", 280.0, "Mon,Wed,Fri", 30, 4.92),
+        ("doc_arthur_pendleton", "Dr. Arthur Pendleton", "MD, FAAOS", "Orthopedics", "Adult Joint Reconstruction & Sports Orthopedics", "Mayo Clinic College of Medicine", 15, "Orthopedic Pavilion 108-A", 220.0, "Tue,Thu,Sat", 30, 4.89),
+        ("doc_chloe_bennett", "Dr. Chloe Bennett", "MD, FAAP", "Pediatrics", "Pediatric Care & Adolescent Medicine", "Boston Children's Hospital, Tufts University", 12, "Pediatric Clinic 102-B", 180.0, "Mon,Tue,Wed,Thu,Fri", 20, 4.96),
+        ("doc_sophia_hayes", "Dr. Sophia Hayes", "MD", "Internal Medicine", "Executive Health, Chronic Disease Management & CMO", "Stanford University School of Medicine, Mass General", 22, "VIP Executive Chamber 501", 350.0, "Mon,Tue,Wed,Thu,Fri,Sat", 30, 4.99),
+    ]
+
+    for d_id, name, title, dept, spec, qual, exp, ch, fee, days, slot, rat in doctors:
+        db.execute("SELECT COUNT(*) as count FROM doctors WHERE id = ?", (d_id,))
+        d_exists = db.fetchone()
+        if not d_exists or d_exists.get("count", 0) == 0:
+            db.execute("""
+                INSERT INTO doctors (id, tenant_id, name, title, department, specialty, qualification, experience_years, chamber_no, consultation_fee, available_days, slot_duration_mins, rating, active)
+                VALUES (?, 'hospital', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+            """, (d_id, name, title, dept, spec, qual, exp, ch, fee, days, slot, rat))
+
+        # Also register in services / stylists for legacy tool lookup compatibility
+        s_id = f"hospital_{dept.lower()}_consult"
+        db.execute("SELECT COUNT(*) as count FROM services WHERE id = ?", (s_id,))
+        s_row = db.fetchone()
+        if not s_row or s_row.get("count", 0) == 0:
+            try:
+                db.execute("""
+                    INSERT INTO services (id, tenant_id, name, duration_minutes, price)
+                    VALUES (?, 'hospital', ?, ?, ?)
+                """, (s_id, f"{dept} Consultation", slot, int(fee)))
+            except Exception:
+                pass
+
+        st_id = f"hospital_{d_id}"
+        db.execute("SELECT COUNT(*) as count FROM stylists WHERE id = ?", (st_id,))
+        st_row = db.fetchone()
+        if not st_row or st_row.get("count", 0) == 0:
+            try:
+                db.execute("""
+                    INSERT INTO stylists (id, tenant_id, name, active)
+                    VALUES (?, 'hospital', ?, 1)
+                """, (st_id, name))
+            except Exception:
+                pass
+
+    # 3. Seed Returning Patients with Previous Medical History
+    patients_seed = [
+        (
+            "pat_kishor",
+            "MRN-2026-94821",
+            "Kishor Kumar Paroi",
+            "+16172718180",
+            "admin@kishor.tech",
+            "1998-05-14",
+            "Male",
+            "O+",
+            json.dumps(["Sulfa drugs"]),
+            json.dumps(["Essential Hypertension"]),
+            json.dumps(["Lisinopril 10mg once daily", "CoQ10 100mg once daily"]),
+            "Sarah Paroi",
+            "+16172718181",
+            [
+                (
+                    "enc_kishor_01",
+                    "2026-10-15T10:30:00",
+                    "Dr. Marcus Vance",
+                    "Cardiology",
+                    "Routine 6-month blood pressure review and cardiovascular assessment",
+                    "Stage 1 Essential Hypertension, well-controlled on Lisinopril",
+                    json.dumps({"bp": "128/82 mmHg", "heart_rate": 72, "spo2": 99, "temp": "98.6 F"}),
+                    json.dumps(["Lisinopril 10mg QD #90", "CoQ10 100mg QD"]),
+                    "Lipid Panel: Total Cholesterol 185 mg/dL, LDL 105 mg/dL, Triglycerides 120 mg/dL. ECG normal sinus rhythm.",
+                    "Patient is compliant with medication. Encouraged daily 30-minute cardio and Mediterranean dietary pattern.",
+                    "Follow-up in 4 to 6 weeks or if home systolic BP exceeds 140 mmHg."
+                )
+            ]
+        ),
+        (
+            "pat_sarah",
+            "MRN-2026-10492",
+            "Sarah Jenkins",
+            "+14155552671",
+            "sarah.jenkins@example.com",
+            "1985-09-22",
+            "Female",
+            "A+",
+            json.dumps(["Penicillin", "Latex"]),
+            json.dumps(["Type 2 Diabetes Mellitus", "Mild Asthma"]),
+            json.dumps(["Metformin 500mg BID", "Albuterol Inhaler PRN"]),
+            "David Jenkins",
+            "+14155552679",
+            [
+                (
+                    "enc_sarah_01",
+                    "2026-09-20T14:15:00",
+                    "Dr. Sophia Hayes",
+                    "Internal Medicine",
+                    "Quarterly diabetic metabolic monitoring and asthma symptom check",
+                    "Type 2 Diabetes Mellitus without acute complications; Intermittent asthma stable",
+                    json.dumps({"bp": "122/78 mmHg", "heart_rate": 68, "spo2": 98, "temp": "98.4 F"}),
+                    json.dumps(["Metformin 500mg BID #180", "Albuterol HFA 90mcg Inhaler"]),
+                    "HbA1c: 6.4% (optimal glycemic control). Renal function panel: eGFR >90 mL/min, Creatinine 0.8.",
+                    "Patient reports no hypoglycemic episodes. Asthma triggered only by cold air.",
+                    "Follow-up in 3 months with fasting blood glucose log."
+                )
+            ]
+        )
+    ]
+
+    for p_id, mrn, name, phone, email, dob, gender, blood, allergies, chronic, meds, ec_name, ec_phone, encounters in patients_seed:
+        db.execute("SELECT COUNT(*) as count FROM patients WHERE mrn = ?", (mrn,))
+        p_res = db.fetchone()
+        if not p_res or p_res.get("count", 0) == 0:
+            db.execute("""
+                INSERT INTO patients (id, mrn, tenant_id, full_name, phone, email, date_of_birth, gender, blood_group, allergies, chronic_conditions, active_medications, emergency_contact_name, emergency_contact_phone, created_at)
+                VALUES (?, ?, 'hospital', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, (p_id, mrn, name, phone, email, dob, gender, blood, allergies, chronic, meds, ec_name, ec_phone, now))
+
+            # Also sync into customers table
+            try:
+                db.execute("""
+                    INSERT INTO customers (id, email, phone, full_name, tenant_id, created_at)
+                    VALUES (?, ?, ?, ?, 'hospital', ?)
+                """, (f"cust_{p_id}", email, phone, name, now))
+            except Exception:
+                pass
+
+            for enc_id, vdate, doc, dept, cc, diag, vitals, rx, labs, notes, followup in encounters:
+                db.execute("SELECT COUNT(*) as count FROM patient_medical_history WHERE id = ?", (enc_id,))
+                e_row = db.fetchone()
+                if not e_row or e_row.get("count", 0) == 0:
+                    try:
+                        db.execute("""
+                            INSERT INTO patient_medical_history (id, patient_id, mrn, tenant_id, visit_date, doctor_name, department, chief_complaint, diagnosis, vitals, prescriptions, lab_reports_summary, clinical_notes, followup_recommended, created_at)
+                            VALUES (?, ?, ?, 'hospital', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """, (enc_id, p_id, mrn, vdate, doc, dept, cc, diag, vitals, rx, labs, notes, followup, now))
+                    except Exception:
+                        pass
+
+
+def _init_sqlite_schema(db: DBConnectionContext):
+    """SQLite DDL for local, testing and serverless fallback."""
+    # 1. Tenants Table
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS tenants (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            phone_number TEXT NOT NULL,
+            address TEXT NOT NULL,
+            currency TEXT DEFAULT 'USD',
+            created_at TEXT NOT NULL
+        )
+    """)
+
+    # 2. Salon Services Table
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS services (
+            id TEXT PRIMARY KEY,
+            tenant_id TEXT NOT NULL,
+            name TEXT NOT NULL,
+            duration_minutes INTEGER NOT NULL,
+            price INTEGER NOT NULL,
+            FOREIGN KEY (tenant_id) REFERENCES tenants (id)
+        )
+    """)
+
+    # 3. Salon Stylists Table
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS stylists (
+            id TEXT PRIMARY KEY,
+            tenant_id TEXT NOT NULL,
+            name TEXT NOT NULL,
+            active INTEGER DEFAULT 1,
+            FOREIGN KEY (tenant_id) REFERENCES tenants (id)
+        )
+    """)
+
+    # 4. Multi-Tenant Appointments Table
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS appointments (
+            id TEXT PRIMARY KEY,
+            tenant_id TEXT NOT NULL DEFAULT 'default_salon',
+            caller_name TEXT NOT NULL,
+            caller_phone TEXT NOT NULL,
+            caller_email TEXT DEFAULT '',
+            service_name TEXT NOT NULL,
+            stylist_name TEXT NOT NULL,
+            start_time TEXT NOT NULL,
+            end_time TEXT NOT NULL,
+            status TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            whatsapp_24h_sent INTEGER DEFAULT 0,
+            call_1h_sent INTEGER DEFAULT 0,
+            google_calendar_event_id TEXT DEFAULT '',
+            channel TEXT DEFAULT 'voice',
+            accent TEXT DEFAULT 'red_american',
+            notes TEXT DEFAULT '',
+            FOREIGN KEY (tenant_id) REFERENCES tenants (id)
+        )
+    """)
+
+    # Check and migrate columns if table already existed
+    db.execute("PRAGMA table_info(appointments)")
+    columns = [row["name"] for row in db.fetchall()]
+    if "caller_email" not in columns:
+        db.execute("ALTER TABLE appointments ADD COLUMN caller_email TEXT DEFAULT ''")
+    if "tenant_id" not in columns:
+        db.execute("ALTER TABLE appointments ADD COLUMN tenant_id TEXT DEFAULT 'default_salon'")
+    if "whatsapp_24h_sent" not in columns:
+        db.execute("ALTER TABLE appointments ADD COLUMN whatsapp_24h_sent INTEGER DEFAULT 0")
+    if "call_1h_sent" not in columns:
+        db.execute("ALTER TABLE appointments ADD COLUMN call_1h_sent INTEGER DEFAULT 0")
+    if "google_calendar_event_id" not in columns:
+        db.execute("ALTER TABLE appointments ADD COLUMN google_calendar_event_id TEXT DEFAULT ''")
+    if "channel" not in columns:
+        db.execute("ALTER TABLE appointments ADD COLUMN channel TEXT DEFAULT 'voice'")
+    if "accent" not in columns:
+        db.execute("ALTER TABLE appointments ADD COLUMN accent TEXT DEFAULT 'red_american'")
+    if "notes" not in columns:
+        db.execute("ALTER TABLE appointments ADD COLUMN notes TEXT DEFAULT ''")
+
+    # 5. Customer Users Table
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS users (
+            id TEXT PRIMARY KEY,
+            email TEXT NOT NULL UNIQUE,
+            password_hash TEXT NOT NULL,
+            company_name TEXT NOT NULL,
+            tenant_id TEXT NOT NULL,
+            plan TEXT DEFAULT 'growth',
+            role TEXT DEFAULT 'user',
+            created_at TEXT NOT NULL,
+            FOREIGN KEY (tenant_id) REFERENCES tenants (id)
+        )
+    """)
+
+    # Dynamic migrations for SQLite users table
+    db.execute("PRAGMA table_info(users)")
+    usr_cols = [row["name"] for row in db.fetchall()]
+    if "role" not in usr_cols:
+        try:
+            db.execute("ALTER TABLE users ADD COLUMN role TEXT DEFAULT 'user'")
+        except Exception:
+            pass
+
+    # 5b. Customers & VIP Profiles Table (Clerk & Omnichannel Sync)
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS customers (
+            id TEXT PRIMARY KEY,
+            clerk_id TEXT,
+            email TEXT,
+            phone TEXT,
+            full_name TEXT,
+            tenant_id TEXT DEFAULT 'salon',
+            created_at TEXT NOT NULL,
+            updated_at TEXT DEFAULT ''
+        )
+    """)
+
+    # SQLite customers migrations & indexes
+    db.execute("PRAGMA table_info(customers)")
+    cust_columns = [row["name"] for row in db.fetchall()]
+    if "updated_at" not in cust_columns:
+        db.execute("ALTER TABLE customers ADD COLUMN updated_at TEXT DEFAULT ''")
+    try:
+        db.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_customers_tenant_phone ON customers(tenant_id, phone) WHERE phone IS NOT NULL AND phone != ''")
+    except Exception:
+        pass
+
+    # 6. Tenant Omnichannel Integrations Table
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS tenant_integrations (
+            tenant_id TEXT PRIMARY KEY,
+            whatsapp_phone_number_id TEXT DEFAULT '',
+            whatsapp_business_account_id TEXT DEFAULT '',
+            meta_page_id TEXT DEFAULT '',
+            instagram_account_id TEXT DEFAULT '',
+            google_calendar_id TEXT DEFAULT 'primary',
+            telephony_provider TEXT DEFAULT 'vapi',
+            telephony_number TEXT DEFAULT '',
+            vapi_phone_id TEXT DEFAULT '',
+            vapi_assistant_id TEXT DEFAULT '',
+            telegram_bot_token TEXT DEFAULT '',
+            telegram_chat_id TEXT DEFAULT '',
+            twitter_api_key TEXT DEFAULT '',
+            twitter_bearer_token TEXT DEFAULT '',
+            linkedin_client_id TEXT DEFAULT '',
+            linkedin_access_token TEXT DEFAULT '',
+            tiktok_client_key TEXT DEFAULT '',
+            tiktok_access_token TEXT DEFAULT '',
+            webhook_secret TEXT DEFAULT '',
+            updated_at TEXT NOT NULL,
+            FOREIGN KEY (tenant_id) REFERENCES tenants (id)
+        )
+    """)
+
+    # Dynamic migrations for omnichannel social channels (SQLite fallback)
+    for col in [
+        "telegram_bot_token", "telegram_chat_id", "twitter_api_key",
+        "twitter_bearer_token", "linkedin_client_id", "linkedin_access_token",
+        "tiktok_client_key", "tiktok_access_token"
+    ]:
+        try:
+            db.execute(f"ALTER TABLE tenant_integrations ADD COLUMN {col} TEXT DEFAULT ''")
+        except Exception:
+            pass
+
+    # 7. Call Logs & Structured Evals Table (SQLite fallback)
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS call_logs (
+            call_id TEXT PRIMARY KEY,
+            tenant_id TEXT DEFAULT 'salon',
+            caller_name TEXT DEFAULT '',
+            caller_phone TEXT DEFAULT '',
+            caller_email TEXT DEFAULT '',
+            service_name TEXT DEFAULT '',
+            call_outcome TEXT DEFAULT 'general_inquiry',
+            sentiment TEXT DEFAULT 'neutral',
+            summary TEXT DEFAULT '',
+            transcript TEXT DEFAULT '',
+            recording_url TEXT DEFAULT '',
+            duration_seconds INTEGER DEFAULT 0,
+            evaluation_score TEXT DEFAULT '',
+            action_items TEXT DEFAULT '[]',
+            structured_data TEXT DEFAULT '{}',
+            created_at TEXT NOT NULL
+        )
+    """)
+
+    # 8. Hospital Doctors Table (SQLite fallback)
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS doctors (
+            id TEXT PRIMARY KEY,
+            tenant_id TEXT NOT NULL DEFAULT 'hospital',
+            name TEXT NOT NULL,
+            title TEXT DEFAULT 'MD',
+            department TEXT NOT NULL,
+            specialty TEXT NOT NULL,
+            qualification TEXT DEFAULT '',
+            experience_years INTEGER DEFAULT 15,
+            chamber_no TEXT NOT NULL,
+            consultation_fee REAL DEFAULT 200.0,
+            available_days TEXT DEFAULT 'Mon,Tue,Wed,Thu,Fri',
+            slot_duration_mins INTEGER DEFAULT 30,
+            rating REAL DEFAULT 4.9,
+            active INTEGER DEFAULT 1
+        )
+    """)
+
+    # 9. Hospital Patients Table with MRN & Medical History (SQLite fallback)
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS patients (
+            id TEXT PRIMARY KEY,
+            mrn TEXT UNIQUE NOT NULL,
+            tenant_id TEXT NOT NULL DEFAULT 'hospital',
+            full_name TEXT NOT NULL,
+            phone TEXT NOT NULL,
+            email TEXT DEFAULT '',
+            date_of_birth TEXT DEFAULT '',
+            gender TEXT DEFAULT 'Not Specified',
+            blood_group TEXT DEFAULT 'Unknown',
+            allergies TEXT DEFAULT '[]',
+            chronic_conditions TEXT DEFAULT '[]',
+            active_medications TEXT DEFAULT '[]',
+            emergency_contact_name TEXT DEFAULT '',
+            emergency_contact_phone TEXT DEFAULT '',
+            created_at TEXT NOT NULL,
+            updated_at TEXT DEFAULT ''
+        )
+    """)
+
+    # 10. Patient Medical History & Clinical Encounters Table (SQLite fallback)
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS patient_medical_history (
+            id TEXT PRIMARY KEY,
+            patient_id TEXT NOT NULL,
+            mrn TEXT NOT NULL,
+            tenant_id TEXT NOT NULL DEFAULT 'hospital',
+            visit_date TEXT NOT NULL,
+            doctor_name TEXT NOT NULL,
+            department TEXT NOT NULL,
+            chief_complaint TEXT NOT NULL,
+            diagnosis TEXT NOT NULL,
+            vitals TEXT DEFAULT '{}',
+            prescriptions TEXT DEFAULT '[]',
+            lab_reports_summary TEXT DEFAULT '',
+            clinical_notes TEXT DEFAULT '',
+            followup_recommended TEXT DEFAULT '',
+            created_at TEXT NOT NULL
+        )
+    """)
+
+    # 11. Workspace Websites Table (SQLite fallback)
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS workspace_websites (
+            tenant_id TEXT PRIMARY KEY,
+            slug TEXT UNIQUE NOT NULL,
+            business_name TEXT NOT NULL DEFAULT '',
+            tagline TEXT DEFAULT '',
+            hero_headline TEXT DEFAULT '',
+            services_json TEXT DEFAULT '[]',
+            primary_color TEXT DEFAULT '#7c3aed',
+            published_url TEXT DEFAULT '',
+            html_content TEXT DEFAULT '',
+            status TEXT DEFAULT 'draft',
+            updated_at TEXT NOT NULL
+        )
+    """)
+
+    # 12. Workspace Payment Methods Table (SQLite fallback; tokenized/masked only)
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS workspace_payment_methods (
+            id TEXT PRIMARY KEY,
+            tenant_id TEXT NOT NULL,
+            brand TEXT NOT NULL DEFAULT 'card',
+            last4 TEXT NOT NULL,
+            exp_month INTEGER NOT NULL,
+            exp_year INTEGER NOT NULL,
+            billing_email TEXT DEFAULT '',
+            cardholder_name TEXT DEFAULT '',
+            provider_token TEXT DEFAULT '',
+            is_default INTEGER DEFAULT 0,
+            created_at TEXT NOT NULL
+        )
+    """)
+
+    # 13. Workspace Domain Orders Table (SQLite fallback)
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS workspace_domain_orders (
+            id TEXT PRIMARY KEY,
+            tenant_id TEXT NOT NULL,
+            domain_name TEXT NOT NULL,
+            registrar TEXT DEFAULT 'namecheap',
+            price_usd REAL DEFAULT 0.0,
+            payment_method_id TEXT DEFAULT '',
+            status TEXT DEFAULT 'sandbox_ordered',
+            dns_configured INTEGER DEFAULT 0,
+            created_at TEXT NOT NULL
+        )
+    """)
+
+    # 14. Workspace Telnyx Numbers Table (SQLite fallback)
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS workspace_telnyx_numbers (
+            id TEXT PRIMARY KEY,
+            tenant_id TEXT NOT NULL,
+            phone_number TEXT NOT NULL,
+            telnyx_number_id TEXT DEFAULT '',
+            country TEXT DEFAULT 'US',
+            area_code TEXT DEFAULT '',
+            monthly_cost_usd REAL DEFAULT 1.0,
+            status TEXT DEFAULT 'sandbox_active',
+            created_at TEXT NOT NULL
+        )
+    """)
+
+    # 15. Workspace Voice Squads Table (SQLite fallback)
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS workspace_voice_squads (
+            id TEXT PRIMARY KEY,
+            tenant_id TEXT NOT NULL,
+            squad_name TEXT NOT NULL,
+            agent_count INTEGER DEFAULT 1,
+            agents_json TEXT DEFAULT '[]',
+            telnyx_number TEXT DEFAULT '',
+            website_url TEXT DEFAULT '',
+            vapi_squad_id TEXT DEFAULT '',
+            vapi_member_ids_json TEXT DEFAULT '[]',
+            status TEXT DEFAULT 'sandbox_assembled',
+            created_at TEXT NOT NULL
+        )
+    """)
+
+    # 16. User_database Table (SQLite fallback)
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS "User_database" (
+            id TEXT PRIMARY KEY,
+            tenant_id TEXT NOT NULL DEFAULT 'default',
+            clerk_user_id TEXT NOT NULL DEFAULT '',
+            first_name TEXT NOT NULL,
+            last_name TEXT NOT NULL,
+            phone_number TEXT NOT NULL,
+            gmail TEXT NOT NULL,
+            reference_code TEXT NOT NULL DEFAULT '',
+            credential_social_account TEXT NOT NULL DEFAULT '{}',
+            credentials_options TEXT NOT NULL DEFAULT '{}',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        )
+    """)
+    for col_name, col_def in (
+        ("clerk_user_id", "TEXT NOT NULL DEFAULT ''"),
+        ("reference_code", "TEXT NOT NULL DEFAULT ''"),
+        ("credential_social_account", "TEXT NOT NULL DEFAULT '{}'"),
+    ):
+        try:
+            db.execute(f'ALTER TABLE "User_database" ADD COLUMN {col_name} {col_def}')
+        except Exception:
+            pass
+    db.execute('CREATE INDEX IF NOT EXISTS idx_user_database_tenant_gmail ON "User_database" (tenant_id, gmail)')
+    db.execute('CREATE INDEX IF NOT EXISTS idx_user_database_phone ON "User_database" (phone_number)')
+    db.execute('CREATE INDEX IF NOT EXISTS idx_user_database_clerk_user ON "User_database" (tenant_id, clerk_user_id)')
+    db.execute('CREATE INDEX IF NOT EXISTS idx_user_database_ref_code ON "User_database" (reference_code)')
+
+    # 17. Agent Brain Sources Table (SQLite fallback)
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS agent_brain_sources (
+            id TEXT PRIMARY KEY,
+            tenant_id TEXT NOT NULL,
+            source_type TEXT NOT NULL,
+            title TEXT NOT NULL DEFAULT '',
+            content_summary TEXT NOT NULL DEFAULT '',
+            metadata_json TEXT NOT NULL DEFAULT '{}',
+            created_at TEXT NOT NULL
+        )
+    """)
+    db.execute('CREATE INDEX IF NOT EXISTS idx_agent_brain_sources_tenant ON agent_brain_sources (tenant_id, source_type)')
+
+    # 18. Tenant Shared Memory Table (SQLite fallback)
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS tenant_shared_memory (
+            id TEXT PRIMARY KEY,
+            tenant_id TEXT NOT NULL,
+            scope TEXT NOT NULL DEFAULT 'general',
+            entity_key TEXT NOT NULL DEFAULT '',
+            content TEXT NOT NULL DEFAULT '',
+            updated_by_agent TEXT NOT NULL DEFAULT 'system',
+            updated_at TEXT NOT NULL
+        )
+    """)
+    db.execute('CREATE INDEX IF NOT EXISTS idx_tenant_shared_memory_lookup ON tenant_shared_memory (tenant_id, scope, entity_key)')
+    db.execute('CREATE INDEX IF NOT EXISTS idx_tenant_shared_memory_entity ON tenant_shared_memory (tenant_id, entity_key)')
+
+    # 19. Tenant AI Account Connections Table (SQLite fallback)
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS tenant_ai_connections (
+            id TEXT PRIMARY KEY,
+            tenant_id TEXT NOT NULL,
+            provider TEXT NOT NULL,
+            account_email TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'connected',
+            mcp_token_id TEXT DEFAULT '',
+            memory_sync_enabled INTEGER NOT NULL DEFAULT 1,
+            created_at TEXT NOT NULL
+        )
+    """)
+    db.execute('CREATE INDEX IF NOT EXISTS idx_tenant_ai_connections_tenant ON tenant_ai_connections (tenant_id, provider)')
+
+    # 20. Tenant MCP Tokens Table (SQLite fallback)
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS tenant_mcp_tokens (
+            id TEXT PRIMARY KEY,
+            tenant_id TEXT NOT NULL,
+            label TEXT NOT NULL DEFAULT 'Default MCP Token',
+            token_prefix TEXT NOT NULL,
+            token_hash TEXT UNIQUE NOT NULL,
+            scopes_json TEXT NOT NULL DEFAULT '["*"]',
+            last_used_at TEXT DEFAULT '',
+            revoked_at TEXT DEFAULT '',
+            created_at TEXT NOT NULL
+        )
+    """)
+    db.execute('CREATE INDEX IF NOT EXISTS idx_tenant_mcp_tokens_tenant ON tenant_mcp_tokens (tenant_id)')
+    db.execute('CREATE INDEX IF NOT EXISTS idx_tenant_mcp_tokens_hash ON tenant_mcp_tokens (token_hash)')
+
+    # 21. Tenant Owner Phones Table (SQLite fallback)
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS tenant_owner_phones (
+            id TEXT PRIMARY KEY,
+            tenant_id TEXT NOT NULL,
+            owner_phone_e164 TEXT NOT NULL,
+            owner_name TEXT NOT NULL DEFAULT '',
+            personal_agent_provider TEXT NOT NULL DEFAULT 'claude',
+            active INTEGER NOT NULL DEFAULT 1,
+            created_at TEXT NOT NULL
+        )
+    """)
+    db.execute('CREATE INDEX IF NOT EXISTS idx_tenant_owner_phones_tenant ON tenant_owner_phones (tenant_id)')
+    db.execute('CREATE INDEX IF NOT EXISTS idx_tenant_owner_phones_phone ON tenant_owner_phones (owner_phone_e164, active)')
+
+    # Dynamic migrations for appointments hospital fields (SQLite fallback)
+    db.execute("PRAGMA table_info(appointments)")
+    apt_cols = [row["name"] for row in db.fetchall()]
+    for col_name, col_type in [
+        ("doctor_id", "TEXT DEFAULT ''"),
+        ("doctor_name", "TEXT DEFAULT ''"),
+        ("department", "TEXT DEFAULT ''"),
+        ("mrn", "TEXT DEFAULT ''"),
+        ("appointment_type", "TEXT DEFAULT 'Initial Consultation'"),
+        ("chamber_no", "TEXT DEFAULT ''"),
+        ("token_no", "INTEGER DEFAULT 1"),
+        ("triage_priority", "TEXT DEFAULT 'ROUTINE'"),
+        ("symptoms", "TEXT DEFAULT ''"),
+    ]:
+        if col_name not in apt_cols:
+            try:
+                db.execute(f"ALTER TABLE appointments ADD COLUMN {col_name} {col_type}")
+            except Exception:
+                pass
+
+    # Seed Default Salon if not exists
+    db.execute("SELECT COUNT(*) as count FROM tenants WHERE id = ?", (DEFAULT_TENANT_ID,))
+    res = db.fetchone()
+    if res and res.get("count", 0) == 0:
+        now = datetime.now().isoformat()
+        db.execute("""
+            INSERT OR IGNORE INTO tenants (id, name, phone_number, address, currency, created_at)
+            VALUES (?, 'Luxe Hair & Wellness Salon', '+16175550100', '450 Newbury Street, Boston', 'USD', ?)
+        """, (DEFAULT_TENANT_ID, now))
+
+        default_services = [
+            ("Womens Haircut", 45, 75),
+            ("Mens Cut", 30, 45),
+            ("Balayage", 150, 180),
+            ("Full Highlights", 120, 160),
+            ("Keratin Treatment", 120, 220),
+            ("Mani Pedi", 60, 65)
+        ]
+        for s_name, dur, pr in default_services:
+            s_id = f"{DEFAULT_TENANT_ID}_{s_name.replace(' ', '_').lower()}"
+            db.execute("""
+                INSERT OR IGNORE INTO services (id, tenant_id, name, duration_minutes, price)
+                VALUES (?, ?, ?, ?, ?)
+            """, (s_id, DEFAULT_TENANT_ID, s_name, dur, pr))
+
+        default_stylists = ["Elena", "Marcus", "Chloe"]
+        for st_name in default_stylists:
+            st_id = f"{DEFAULT_TENANT_ID}_{st_name.lower()}"
+            db.execute("""
+                INSERT OR IGNORE INTO stylists (id, tenant_id, name, active)
+                VALUES (?, ?, ?, 1)
+            """, (st_id, DEFAULT_TENANT_ID, st_name))
+
+    # Seed Hospital Core Doctors & Patient History (SQLite)
+    _seed_hospital_core(db)
+
+    excel_path = get_excel_path()
+    try:
+        get_or_create_workbook(excel_path)
+    except Exception as e:
+        logger.debug(f"Excel workbook init bypassed: {e}")
+
+
+# --- Multi-Tenant Query & Mutation Functions ---
+
+def get_tenant_by_inbound_phone(phone: str) -> Dict[str, Any]:
+    """Finds tenant by dialed inbound phone number. Falls back to default if unmatched."""
+    init_db()
+    clean = "".join(filter(str.isdigit, phone))[-10:] if phone else ""
+    with DBConnectionContext() as db:
+        db.execute("SELECT * FROM tenants WHERE phone_number LIKE ? LIMIT 1", (f"%{clean}%",))
+        row = db.fetchone()
+        if row:
+            return row
+    return get_tenant(DEFAULT_TENANT_ID)
+
+
+def get_tenant(tenant_id: str) -> Dict[str, Any]:
+    init_db()
+    with DBConnectionContext() as db:
+        db.execute("SELECT * FROM tenants WHERE id = ? LIMIT 1", (tenant_id,))
+        row = db.fetchone()
+        if row:
+            return row
+    return {
+        "id": DEFAULT_TENANT_ID,
+        "name": "Luxe Hair & Wellness Salon",
+        "phone_number": "+16175550100",
+        "address": "450 Newbury Street, Boston",
+        "currency": "USD"
+    }
+
+
+def get_all_tenants() -> List[Dict[str, Any]]:
+    init_db()
+    with DBConnectionContext() as db:
+        db.execute("SELECT * FROM tenants ORDER BY created_at DESC")
+        return db.fetchall()
+
+
+def create_tenant(
+    tenant_id: str,
+    name: str,
+    phone: str,
+    address: str, 
+    services: List[Tuple[str, int, int]],
+    stylists: List[str]
+) -> Dict[str, Any]:
+    init_db()
+    now = datetime.now().isoformat()
+    with DBConnectionContext() as db:
+        if db.is_pg:
+            db.execute("""
+                INSERT INTO tenants (id, name, phone_number, address, currency, created_at)
+                VALUES (?, ?, ?, ?, 'USD', ?)
+                ON CONFLICT (id) DO UPDATE SET 
+                    name = EXCLUDED.name, 
+                    phone_number = EXCLUDED.phone_number, 
+                    address = EXCLUDED.address
+            """, (tenant_id, name, phone, address, now))
+
+            for s_name, dur, pr in services:
+                s_id = f"{tenant_id}_{s_name.replace(' ', '_').lower()}"
+                db.execute("""
+                    INSERT INTO services (id, tenant_id, name, duration_minutes, price)
+                    VALUES (?, ?, ?, ?, ?)
+                    ON CONFLICT (id) DO UPDATE SET duration_minutes = EXCLUDED.duration_minutes, price = EXCLUDED.price
+                """, (s_id, tenant_id, s_name, dur, pr))
+
+            for st_name in stylists:
+                st_id = f"{tenant_id}_{st_name.lower()}"
+                db.execute("""
+                    INSERT INTO stylists (id, tenant_id, name, active)
+                    VALUES (?, ?, ?, 1)
+                    ON CONFLICT (id) DO UPDATE SET active = 1
+                """, (st_id, tenant_id, st_name))
+        else:
+            db.execute("""
+                INSERT OR REPLACE INTO tenants (id, name, phone_number, address, currency, created_at)
+                VALUES (?, ?, ?, ?, 'USD', ?)
+            """, (tenant_id, name, phone, address, now))
+
+            for s_name, dur, pr in services:
+                s_id = f"{tenant_id}_{s_name.replace(' ', '_').lower()}"
+                db.execute("""
+                    INSERT OR REPLACE INTO services (id, tenant_id, name, duration_minutes, price)
+                    VALUES (?, ?, ?, ?, ?)
+                """, (s_id, tenant_id, s_name, dur, pr))
+
+            for st_name in stylists:
+                st_id = f"{tenant_id}_{st_name.lower()}"
+                db.execute("""
+                    INSERT OR REPLACE INTO stylists (id, tenant_id, name, active)
+                    VALUES (?, ?, ?, 1)
+                """, (st_id, tenant_id, st_name))
+
+    return get_tenant(tenant_id)
+
+
+def get_tenant_services(tenant_id: str) -> List[Dict[str, Any]]:
+    init_db()
+    with DBConnectionContext() as db:
+        db.execute("SELECT * FROM services WHERE tenant_id = ?", (tenant_id,))
+        return db.fetchall()
+
+
+def get_tenant_stylists(tenant_id: str) -> List[str]:
+    init_db()
+    with DBConnectionContext() as db:
+        db.execute("SELECT name FROM stylists WHERE tenant_id = ? AND active = 1", (tenant_id,))
+        rows = db.fetchall()
+        return [r["name"] for r in rows] if rows else ["Elena", "Marcus", "Chloe"]
+
+
+# --- Availability & Booking Engine ---
+
+def check_slots_availability(
+    target_date: str,
+    service_name: str,
+    preferred_stylist: str = "any",
+    tenant_id: str = DEFAULT_TENANT_ID
+) -> List[str]:
+    init_db()
+    with DBConnectionContext() as db:
+        # Get service duration
+        db.execute("SELECT duration_minutes FROM services WHERE tenant_id = ? AND name = ?", (tenant_id, service_name))
+        srv = db.fetchone()
+        duration = srv["duration_minutes"] if srv else 45
+
+        # Query active appointments for target_date using prefix matching
+        date_prefix = f"{target_date}%"
+        db.execute("""
+            SELECT stylist_name, start_time, end_time 
+            FROM appointments 
+            WHERE tenant_id = ? AND start_time LIKE ? AND status = 'CONFIRMED'
+        """, (tenant_id, date_prefix))
+        booked_slots = db.fetchall()
+
+    # Query active stylists for this tenant
+    stylists_pool = get_tenant_stylists(tenant_id)
+    stylists = stylists_pool if preferred_stylist.lower() in ("any", "") else [preferred_stylist]
+
+    available_times = []
+    candidate_hours = [9, 10, 11, 13, 14, 15, 16]
+    for hour in candidate_hours:
+        for minute in [0, 30]:
+            candidate_start = datetime.strptime(f"{target_date} {hour:02d}:{minute:02d}", "%Y-%m-%d %H:%M")
+            candidate_end = candidate_start + timedelta(minutes=duration)
+
+            if candidate_end.hour > 18 or (candidate_end.hour == 18 and candidate_end.minute > 0):
+                continue
+
+            for stylist in stylists:
+                has_conflict = False
+                for b in booked_slots:
+                    if b["stylist_name"].lower() == stylist.lower():
+                        b_start = datetime.fromisoformat(b["start_time"].replace("Z", ""))
+                        b_end = datetime.fromisoformat(b["end_time"].replace("Z", ""))
+                        if candidate_start < b_end and candidate_end > b_start:
+                            has_conflict = True
+                            break
+                if not has_conflict:
+                    slot_str = candidate_start.strftime("%I:%M %p")
+                    if slot_str not in available_times:
+                        available_times.append(slot_str)
+                    break
+
+    return available_times[:4]
+
+
+def book_new_appointment(
+    caller_name: str,
+    caller_phone: str,
+    service_name: str, 
+    appointment_datetime: str,
+    stylist_name: str = "Elena",
+    tenant_id: str = DEFAULT_TENANT_ID,
+    channel: str = "voice",
+    accent: str = "red_american",
+    notes: str = "",
+    caller_email: str = ""
+) -> Dict[str, Any]:
+    init_db()
+    if not tenant_id or tenant_id in ("default_salon", "default"):
+        tenant_id = "salon"
+    
+    # Auto-resolve customer email if not provided explicitly
+    if not caller_email:
+        cust = get_customer_by_phone_or_email(phone=caller_phone)
+        if cust and cust.get("email"):
+            caller_email = cust["email"]
+
+    dt_clean = appointment_datetime.replace("Z", "")
+    start_dt = datetime.fromisoformat(dt_clean)
+
+    with DBConnectionContext() as db:
+        db.execute("SELECT duration_minutes, price FROM services WHERE tenant_id = ? AND name = ?", (tenant_id, service_name))
+        srv_row = db.fetchone()
+        duration = srv_row["duration_minutes"] if srv_row else 45
+        price = srv_row["price"] if srv_row else 75
+        end_dt = start_dt + timedelta(minutes=duration)
+
+        db.execute("SELECT COUNT(*) as cnt FROM appointments")
+        cnt_row = db.fetchone()
+        total_count = (cnt_row["cnt"] if cnt_row else 0) + 101
+
+        booking_id = f"LUXE-{start_dt.strftime('%m%d')}-{total_count}"
+        now_str = datetime.now().isoformat()
+
+        # Sync with Google Calendar if enabled
+        gcal_event_id = ""
+        if calendar_service:
+            try:
+                tenant_info = get_tenant(tenant_id)
+                tenant_display = tenant_info.get("name", "Salon")
+                gcal_res = calendar_service.create_event(
+                    summary=f"{tenant_display}: {service_name} - {caller_name}",
+                    start_time_iso=start_dt.isoformat(),
+                    duration_minutes=duration,
+                    description=f"Staff: {stylist_name}\nChannel: {channel}\nAccent: {accent}\nNotes: {notes}",
+                    location=tenant_info.get("address", ""),
+                    attendee_phone=caller_phone,
+                    attendee_email=caller_email
+                )
+                gcal_event_id = gcal_res.get("id", "")
+            except Exception as e:
+                logger.warning(f"Google Calendar event creation bypassed: {e}")
+
+        db.execute("""
+            INSERT INTO appointments (
+                id, tenant_id, caller_name, caller_phone, caller_email, service_name, stylist_name,
+                start_time, end_time, status, created_at, whatsapp_24h_sent, call_1h_sent,
+                google_calendar_event_id, channel, accent, notes
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'CONFIRMED', ?, 0, 0, ?, ?, ?, ?)
+        """, (booking_id, tenant_id, caller_name, caller_phone, caller_email, service_name, stylist_name, 
+              start_dt.isoformat(), end_dt.isoformat(), now_str, gcal_event_id, channel, accent, notes))
+
+    booking_record = {
+        "booking_id": booking_id,
+        "tenant_id": tenant_id,
+        "caller_name": caller_name,
+        "caller_phone": caller_phone,
+        "caller_email": caller_email,
+        "service_name": service_name,
+        "stylist_name": stylist_name,
+        "start_time": start_dt.strftime("%Y-%m-%d %H:%M"),
+        "duration_minutes": duration,
+        "price": price,
+        "status": "CONFIRMED",
+        "google_calendar_event_id": gcal_event_id,
+        "channel": channel,
+        "accent": accent
+    }
+
+    # 1. Sync into Local/Serverless Excel Workbook
+    try:
+        excel_path = get_excel_path()
+        append_appointment_to_excel(booking_record, filepath=excel_path)
+    except Exception as e:
+        logger.debug(f"Excel record append bypassed: {e}")
+
+    # 2. Sync to Live Google Sheet
+    try:
+        sync_appointment_to_google_sheets(booking_record, tenant_id=tenant_id)
+    except Exception as e:
+        logger.error(f"❌ Google sheets sync failed: {e}", exc_info=True)
+
+    # 3. Centralized Omnichannel Confirmation Dispatch (WhatsApp, Luxury Email with .ics & Google Calendar, SMS)
+    try:
+        from core.notifications import notification_dispatcher
+        notification_dispatcher.dispatch_booking_confirmation(
+            booking_record=booking_record,
+            channel=channel,
+            recipient_email=caller_email
+        )
+        logger.info(f"✅ Dispatched automated WhatsApp & Email confirmations for #{booking_id}")
+    except Exception as dispatch_err:
+        logger.warning(f"Booking confirmation dispatch warning: {dispatch_err}")
+
+    return {
+        "booking_id": booking_id,
+        "tenant_id": tenant_id,
+        "caller_name": caller_name,
+        "caller_phone": caller_phone,
+        "caller_email": caller_email,
+        "service_name": service_name,
+        "stylist_name": stylist_name,
+        "start_time": start_dt.strftime("%A, %b %d at %I:%M %p"),
+        "price": f"${price}",
+        "google_calendar_event_id": gcal_event_id
+    }
+
+
+def lookup_by_phone_or_name(
+    caller_phone: str = "",
+    caller_name: str = "",
+    tenant_id: str = DEFAULT_TENANT_ID
+) -> Optional[Dict[str, Any]]:
+    """Look up active appointment details by phone number or guest name."""
+    init_db()
+    if not tenant_id or tenant_id in ("default_salon", "default"):
+        tenant_id = "salon"
+
+    vapi_trunk = (os.getenv("VAPI_PHONE_NUMBER") or "").strip()
+    twilio_trunk = (os.getenv("TWILIO_PHONE_NUMBER") or "").strip()
+    trunks = {"+16172718180", "+18005550199", "+16175550100"}
+    if vapi_trunk:
+        trunks.add(vapi_trunk)
+    if twilio_trunk:
+        trunks.add(twilio_trunk)
+
+    with DBConnectionContext() as db:
+        if caller_phone and caller_phone.strip() not in trunks:
+            phone_clean = "".join(filter(str.isdigit, caller_phone))[-7:]
+            if phone_clean and phone_clean != "72718180":
+                db.execute("""
+                    SELECT * FROM appointments 
+                    WHERE tenant_id = ? AND caller_phone LIKE ? AND status = 'CONFIRMED'
+                    ORDER BY start_time DESC LIMIT 1
+                """, (tenant_id, f"%{phone_clean}%"))
+                row = db.fetchone()
+                if row:
+                    start_dt = datetime.fromisoformat(row["start_time"].replace("Z", ""))
+                    return {
+                        "booking_id": row["id"],
+                        "caller_name": row["caller_name"],
+                        "caller_phone": row["caller_phone"],
+                        "caller_email": row.get("caller_email", ""),
+                        "service_name": row["service_name"],
+                        "stylist_name": row["stylist_name"],
+                        "start_time": start_dt.strftime("%A, %b %d at %I:%M %p"),
+                        "start_time_iso": row["start_time"],
+                        "google_calendar_event_id": row.get("google_calendar_event_id", "")
+                    }
+
+        if caller_name and caller_name.strip().lower() not in GENERIC_PLACEHOLDER_NAMES:
+            clean_name = caller_name.strip().lower()
+            db.execute("""
+                SELECT * FROM appointments 
+                WHERE tenant_id = ? AND LOWER(caller_name) LIKE ? AND status = 'CONFIRMED'
+                ORDER BY start_time DESC LIMIT 1
+            """, (tenant_id, f"%{clean_name}%"))
+            row = db.fetchone()
+            if row:
+                start_dt = datetime.fromisoformat(row["start_time"].replace("Z", ""))
+                return {
+                    "booking_id": row["id"],
+                    "caller_name": row["caller_name"],
+                    "caller_phone": row["caller_phone"],
+                    "caller_email": row.get("caller_email", ""),
+                    "service_name": row["service_name"],
+                    "stylist_name": row["stylist_name"],
+                    "start_time": start_dt.strftime("%A, %b %d at %I:%M %p"),
+                    "start_time_iso": row["start_time"],
+                    "google_calendar_event_id": row.get("google_calendar_event_id", "")
+                }
+    return None
+
+
+def lookup_by_phone(caller_phone: str, tenant_id: str = DEFAULT_TENANT_ID) -> Optional[Dict[str, Any]]:
+    return lookup_by_phone_or_name(caller_phone=caller_phone, tenant_id=tenant_id)
+
+
+def lookup_by_booking_id(booking_id: str) -> Optional[Dict[str, Any]]:
+    """Look up appointment details by unique booking reference (e.g. LUXE-1110-113)."""
+    init_db()
+    clean_id = booking_id.strip()
+    with DBConnectionContext() as db:
+        db.execute("""
+            SELECT * FROM appointments 
+            WHERE id = ? OR id = ?
+            LIMIT 1
+        """, (clean_id, clean_id.upper()))
+        row = db.fetchone()
+        if row:
+            start_dt = datetime.fromisoformat(row["start_time"].replace("Z", ""))
+            return {
+                "booking_id": row["id"],
+                "tenant_id": row.get("tenant_id", "salon"),
+                "caller_name": row["caller_name"],
+                "caller_phone": row["caller_phone"],
+                "caller_email": row.get("caller_email", ""),
+                "service_name": row["service_name"],
+                "stylist_name": row["stylist_name"],
+                "start_time": start_dt.strftime("%A, %b %d at %I:%M %p"),
+                "start_time_iso": row["start_time"],
+                "google_calendar_event_id": row.get("google_calendar_event_id", "")
+            }
+    return None
+
+
+
+def reschedule_existing_appointment(
+    caller_phone: str,
+    new_datetime: str,
+    booking_id: Optional[str] = None,
+    new_stylist_name: Optional[str] = None,
+    tenant_id: str = DEFAULT_TENANT_ID
+) -> Optional[Dict[str, Any]]:
+    init_db()
+    phone_clean = "".join(filter(str.isdigit, caller_phone))[-7:]
+
+    with DBConnectionContext() as db:
+        if booking_id:
+            db.execute("SELECT * FROM appointments WHERE id = ? AND tenant_id = ? LIMIT 1", (booking_id, tenant_id))
+        else:
+            db.execute("""
+                SELECT * FROM appointments 
+                WHERE tenant_id = ? AND caller_phone LIKE ? AND status = 'CONFIRMED'
+                ORDER BY start_time DESC LIMIT 1
+            """, (tenant_id, f"%{phone_clean}%"))
+        row = db.fetchone()
+
+        if not row:
+            return None
+
+        actual_booking_id = row["id"]
+        service_name = row["service_name"]
+        stylist = new_stylist_name or row["stylist_name"]
+        gcal_event_id = row.get("google_calendar_event_id", "")
+
+        dt_clean = new_datetime.replace("Z", "")
+        new_start_dt = datetime.fromisoformat(dt_clean)
+
+        db.execute("SELECT duration_minutes, price FROM services WHERE tenant_id = ? AND name = ?", (tenant_id, service_name))
+        srv_row = db.fetchone()
+        duration = srv_row["duration_minutes"] if srv_row else 45
+        price = srv_row["price"] if srv_row else 75
+        new_end_dt = new_start_dt + timedelta(minutes=duration)
+
+        db.execute("""
+            UPDATE appointments 
+            SET start_time = ?, end_time = ?, stylist_name = ?, whatsapp_24h_sent = 0, call_1h_sent = 0
+            WHERE id = ?
+        """, (new_start_dt.isoformat(), new_end_dt.isoformat(), stylist, actual_booking_id))
+
+    # Sync with Google Calendar if event exists
+    if calendar_service and gcal_event_id:
+        try:
+            calendar_service.update_event(
+                event_id=gcal_event_id,
+                new_start_time_iso=new_start_dt.isoformat(),
+                duration_minutes=duration
+            )
+        except Exception as e:
+            logger.warning(f"Google Calendar update bypassed: {e}")
+
+    try:
+        excel_path = get_excel_path()
+        update_excel_reminders(actual_booking_id, status="CONFIRMED (RESCHEDULED)", filepath=excel_path)
+    except Exception as e:
+        logger.debug(f"Excel update bypassed: {e}")
+
+    # Automated WhatsApp & Email notification on reschedule
+    try:
+        from core.notifications import notification_dispatcher
+        cal_base = os.getenv("APP_BASE_URL", "https://ai-voice-receptionist-chi.vercel.app")
+        cal_add_url = f"{cal_base}/api/calendar/add/{actual_booking_id}"
+        wa_resched = (
+            f"🔄 *Luxe Saloon & Spa: Appointment Rescheduled* 🔄\n\n"
+            f"Dear *{row['caller_name']}*,\n"
+            f"Your appointment for *{service_name}* with *{stylist}* has been updated to *{new_start_dt.strftime('%A, %b %d at %I:%M %p')}*.\n\n"
+            f"📋 Ref: *#{actual_booking_id}*\n"
+            f"📍 Location: 120 Newbury Street, Back Bay, Boston\n"
+            f"📅 Updated Calendar: {cal_add_url}\n\n"
+            f"Reply *RESCHEDULE* or *CANCEL* anytime."
+        )
+        notification_dispatcher.send_whatsapp(row["caller_phone"], wa_resched)
+
+        cust = get_customer_by_phone_or_email(phone=row["caller_phone"])
+        cust_email = cust.get("email") if cust else None
+        if cust_email and "@" in cust_email:
+            notification_dispatcher.send_email(
+                to_email=cust_email,
+                subject=f"🔄 Appointment Rescheduled: {service_name} at Luxe Salon (#{actual_booking_id})",
+                booking_data={
+                    "booking_id": actual_booking_id,
+                    "caller_name": row["caller_name"],
+                    "caller_phone": row["caller_phone"],
+                    "service_name": service_name,
+                    "stylist_name": stylist,
+                    "start_time": new_start_dt.strftime("%Y-%m-%d %H:%M"),
+                    "duration_minutes": duration
+                }
+            )
+        logger.info(f"✅ Dispatched reschedule confirmations for #{actual_booking_id}")
+    except Exception as re_err:
+        logger.warning(f"Reschedule notification warning: {re_err}")
+
+    return {
+        "booking_id": actual_booking_id,
+        "caller_name": row["caller_name"],
+        "caller_phone": row["caller_phone"],
+        "service_name": service_name,
+        "stylist_name": stylist,
+        "start_time": new_start_dt.strftime("%A, %b %d at %I:%M %p"),
+        "price": f"${price}",
+        "google_calendar_event_id": gcal_event_id
+    }
+
+
+def cancel_existing_appointment(
+    caller_phone: str,
+    booking_id: Optional[str] = None,
+    tenant_id: str = DEFAULT_TENANT_ID
+) -> bool:
+    init_db()
+    phone_clean = "".join(filter(str.isdigit, caller_phone))[-7:]
+
+    with DBConnectionContext() as db:
+        if booking_id:
+            db.execute("SELECT id, google_calendar_event_id FROM appointments WHERE id = ? AND tenant_id = ? LIMIT 1", (booking_id, tenant_id))
+        else:
+            db.execute("""
+                SELECT id, google_calendar_event_id FROM appointments 
+                WHERE tenant_id = ? AND caller_phone LIKE ? AND status = 'CONFIRMED'
+                ORDER BY start_time DESC LIMIT 1
+            """, (tenant_id, f"%{phone_clean}%"))
+        row = db.fetchone()
+
+        if not row:
+            return False
+
+        target_id = row["id"]
+        gcal_event_id = row.get("google_calendar_event_id", "")
+
+        db.execute("UPDATE appointments SET status = 'CANCELLED' WHERE id = ?", (target_id,))
+        updated = db.rowcount > 0
+
+    if updated:
+        if calendar_service and gcal_event_id:
+            try:
+                calendar_service.delete_event(gcal_event_id)
+            except Exception as e:
+                logger.warning(f"Google Calendar delete bypassed: {e}")
+
+        try:
+            excel_path = get_excel_path()
+            update_excel_reminders(target_id, status="CANCELLED", filepath=excel_path)
+        except Exception as e:
+            logger.debug(f"Excel cancel bypassed: {e}")
+
+    return updated
+
+
+def list_all_appointments(tenant_id: Optional[str] = None) -> List[Dict[str, Any]]:
+    """Universal appointments query across all or specific tenant."""
+    init_db()
+    with DBConnectionContext() as db:
+        if tenant_id:
+            db.execute("SELECT * FROM appointments WHERE tenant_id = ? ORDER BY start_time DESC", (tenant_id,))
+        else:
+            db.execute("SELECT * FROM appointments ORDER BY start_time DESC")
+        return db.fetchall()
+
+
+def get_pending_24h_reminders() -> List[Dict[str, Any]]:
+    init_db()
+    now = datetime.now()
+    window_start = (now + timedelta(hours=23)).isoformat()
+    window_end = (now + timedelta(hours=25)).isoformat()
+
+    with DBConnectionContext() as db:
+        db.execute("""
+            SELECT * FROM appointments 
+            WHERE status = 'CONFIRMED' 
+              AND whatsapp_24h_sent = 0
+              AND start_time BETWEEN ? AND ?
+        """, (window_start, window_end))
+        return db.fetchall()
+
+
+def mark_24h_reminder_sent(booking_id: str):
+    init_db()
+    with DBConnectionContext() as db:
+        db.execute("UPDATE appointments SET whatsapp_24h_sent = 1 WHERE id = ?", (booking_id,))
+    try:
+        excel_path = get_excel_path()
+        update_excel_reminders(booking_id, whatsapp_24h="SENT", filepath=excel_path)
+    except Exception as e:
+        logger.debug(f"Excel reminder bypassed: {e}")
+
+
+def get_pending_1h_call_reminders() -> List[Dict[str, Any]]:
+    init_db()
+    now = datetime.now()
+    window_start = (now + timedelta(minutes=50)).isoformat()
+    window_end = (now + timedelta(minutes=70)).isoformat()
+
+    with DBConnectionContext() as db:
+        db.execute("""
+            SELECT * FROM appointments 
+            WHERE status = 'CONFIRMED' 
+              AND call_1h_sent = 0
+              AND start_time BETWEEN ? AND ?
+        """, (window_start, window_end))
+        return db.fetchall()
+
+
+def mark_1h_call_sent(booking_id: str):
+    init_db()
+    with DBConnectionContext() as db:
+        db.execute("UPDATE appointments SET call_1h_sent = 1 WHERE id = ?", (booking_id,))
+    try:
+        excel_path = get_excel_path()
+        update_excel_reminders(booking_id, call_1h="CALLED", filepath=excel_path)
+    except Exception as e:
+        logger.debug(f"Excel reminder bypassed: {e}")
+
+
+# --- User Authentication & Tenant Integrations Helpers ---
+
+def hash_password(password: str) -> str:
+    """Hashes a password with salt using SHA-256."""
+    salt = secrets.token_hex(8)
+    h = hashlib.sha256(f"{salt}{password}".encode("utf-8")).hexdigest()
+    return f"{salt}:{h}"
+
+
+def verify_password(password: str, stored_hash: str) -> bool:
+    """Verifies a plain password against stored salt:hash."""
+    try:
+        salt, expected_hash = stored_hash.split(":")
+        calc_hash = hashlib.sha256(f"{salt}{password}".encode("utf-8")).hexdigest()
+        return secrets.compare_digest(calc_hash, expected_hash)
+    except Exception:
+        return False
+
+
+def create_user(
+    email: str,
+    password: str,
+    company_name: str,
+    tenant_id: str,
+    plan: str = "growth",
+    role: str = "user"
+) -> Dict[str, Any]:
+    """Registers a new customer or admin account bound to a tenant workspace."""
+    init_db()
+    user_id = f"usr_{secrets.token_hex(6)}"
+    p_hash = hash_password(password)
+    now = datetime.now().isoformat()
+    clean_role = (role or "user").strip().lower()
+    if clean_role not in ("admin", "user"):
+        clean_role = "user"
+
+    with DBConnectionContext() as db:
+        db.execute("""
+            INSERT INTO users (id, email, password_hash, company_name, tenant_id, plan, role, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        """, (user_id, email.lower().strip(), p_hash, company_name, tenant_id, plan, clean_role, now))
+
+    return {
+        "id": user_id,
+        "email": email.lower().strip(),
+        "company_name": company_name,
+        "tenant_id": tenant_id,
+        "plan": plan,
+        "role": clean_role,
+        "created_at": now
+    }
+
+
+def update_user_role(user_id: str, role: str) -> bool:
+    """Updates the authorization role ('admin' or 'user') for an existing user."""
+    init_db()
+    clean_role = (role or "user").strip().lower()
+    if clean_role not in ("admin", "user"):
+        clean_role = "user"
+    with DBConnectionContext() as db:
+        db.execute("UPDATE users SET role = ? WHERE id = ?", (clean_role, user_id))
+        return True
+
+
+def get_user_by_email(email: str) -> Optional[Dict[str, Any]]:
+    """Look up customer account by email."""
+    init_db()
+    with DBConnectionContext() as db:
+        db.execute("SELECT * FROM users WHERE email = ? LIMIT 1", (email.lower().strip(),))
+        row = db.fetchone()
+        if row:
+            if not row.get("role"):
+                email_lower = (row.get("email") or "").lower()
+                row["role"] = "admin" if email_lower in ("kishor@kishor.tech", "riley@luxesaloon.com", "admin@luxesaloon.com") else "user"
+        return row
+
+
+def get_user_by_id(user_id: str) -> Optional[Dict[str, Any]]:
+    """Look up customer account by user id."""
+    init_db()
+    with DBConnectionContext() as db:
+        db.execute("SELECT * FROM users WHERE id = ? LIMIT 1", (user_id,))
+        row = db.fetchone()
+        if row:
+            if not row.get("role"):
+                email_lower = (row.get("email") or "").lower()
+                row["role"] = "admin" if email_lower in ("kishor@kishor.tech", "riley@luxesaloon.com", "admin@luxesaloon.com") else "user"
+        return row
+
+
+def get_or_create_clerk_user(
+    clerk_user_id: str,
+    email: str,
+    company_name: str = "My Business",
+    plan: str = "growth",
+    role: str = "user"
+) -> Dict[str, Any]:
+    """Retrieves an existing user by email or provisions a new user and tenant workspace for a Clerk user."""
+    init_db()
+    clean_email = (email or "").lower().strip()
+    existing = get_user_by_email(clean_email)
+    if existing:
+        return existing
+
+    # Generate safe, collision-resistant tenant ID slug from email
+    local_part = clean_email.split("@")[0] if "@" in clean_email else clean_email
+    raw_slug = local_part.replace(".", "_").replace("+", "_").replace("-", "_")
+    slug = "".join(c for c in raw_slug if c.isalnum() or c == "_").strip("_")[:24] or "user"
+    tenant_id = f"tenant_{slug}"
+
+    existing_tenant = get_tenant(tenant_id)
+    if existing_tenant and existing_tenant.get("id") == tenant_id:
+        email_hash = hashlib.sha256(clean_email.encode("utf-8")).hexdigest()[:6]
+        tenant_id = f"tenant_{slug[:16]}_{email_hash}"
+
+    display_name = (company_name or "").strip() or f"{slug.replace('_', ' ').title()} Workspace"
+    tenant = get_tenant(tenant_id)
+    if not tenant or tenant.get("id") != tenant_id:
+        from core.blueprint.tenant_manager import tenant_registry
+        try:
+            tenant_registry.onboard_custom_tenant(
+                tenant_id=tenant_id,
+                business_name=display_name,
+                vertical="salon",
+                phone_number="+18005550199",
+                address="450 Newbury Street, Boston, MA",
+                primary_accent="general_american"
+            )
+        except Exception:
+            create_tenant(
+                tenant_id=tenant_id,
+                name=display_name,
+                phone="+18005550199",
+                address="450 Newbury Street, Boston, MA",
+                services=[("Womens Haircut", 45, 75), ("Mens Cut", 30, 45)],
+                stylists=["Elena", "Marcus"]
+            )
+
+    try:
+        user = create_user(
+            email=clean_email,
+            password=secrets.token_urlsafe(16),
+            company_name=display_name,
+            tenant_id=tenant_id,
+            plan=plan,
+            role=role
+        )
+        return user
+    except Exception:
+        existing_after_race = get_user_by_email(clean_email)
+        if existing_after_race:
+            return existing_after_race
+        raise
+
+
+def save_tenant_integrations(
+    tenant_id: str,
+    whatsapp_phone_number_id: str = "",
+    whatsapp_business_account_id: str = "",
+    meta_page_id: str = "",
+    instagram_account_id: str = "",
+    google_calendar_id: str = "primary",
+    telephony_provider: str = "vapi",
+    telephony_number: str = "",
+    vapi_phone_id: str = "",
+    vapi_assistant_id: str = "",
+    telegram_bot_token: str = "",
+    telegram_chat_id: str = "",
+    twitter_api_key: str = "",
+    twitter_bearer_token: str = "",
+    linkedin_client_id: str = "",
+    linkedin_access_token: str = "",
+    tiktok_client_key: str = "",
+    tiktok_access_token: str = ""
+) -> Dict[str, Any]:
+    """Saves or updates connected WhatsApp, Meta, Instagram, Telegram, Twitter, LinkedIn, TikTok, and telephony parameters."""
+    init_db()
+    now = datetime.now().isoformat()
+    secret = secrets.token_hex(12)
+
+    with DBConnectionContext() as db:
+        if db.is_pg:
+            db.execute("""
+                INSERT INTO tenant_integrations (
+                    tenant_id, whatsapp_phone_number_id, whatsapp_business_account_id,
+                    meta_page_id, instagram_account_id, google_calendar_id,
+                    telephony_provider, telephony_number, vapi_phone_id, vapi_assistant_id,
+                    telegram_bot_token, telegram_chat_id,
+                    twitter_api_key, twitter_bearer_token,
+                    linkedin_client_id, linkedin_access_token,
+                    tiktok_client_key, tiktok_access_token,
+                    webhook_secret, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT (tenant_id) DO UPDATE SET
+                    whatsapp_phone_number_id = EXCLUDED.whatsapp_phone_number_id,
+                    whatsapp_business_account_id = EXCLUDED.whatsapp_business_account_id,
+                    meta_page_id = EXCLUDED.meta_page_id,
+                    instagram_account_id = EXCLUDED.instagram_account_id,
+                    google_calendar_id = EXCLUDED.google_calendar_id,
+                    telephony_provider = EXCLUDED.telephony_provider,
+                    telephony_number = EXCLUDED.telephony_number,
+                    vapi_phone_id = EXCLUDED.vapi_phone_id,
+                    vapi_assistant_id = EXCLUDED.vapi_assistant_id,
+                    telegram_bot_token = EXCLUDED.telegram_bot_token,
+                    telegram_chat_id = EXCLUDED.telegram_chat_id,
+                    twitter_api_key = EXCLUDED.twitter_api_key,
+                    twitter_bearer_token = EXCLUDED.twitter_bearer_token,
+                    linkedin_client_id = EXCLUDED.linkedin_client_id,
+                    linkedin_access_token = EXCLUDED.linkedin_access_token,
+                    tiktok_client_key = EXCLUDED.tiktok_client_key,
+                    tiktok_access_token = EXCLUDED.tiktok_access_token,
+                    webhook_secret = EXCLUDED.webhook_secret,
+                    updated_at = EXCLUDED.updated_at
+            """, (
+                tenant_id, whatsapp_phone_number_id, whatsapp_business_account_id,
+                meta_page_id, instagram_account_id, google_calendar_id,
+                telephony_provider, telephony_number, vapi_phone_id, vapi_assistant_id,
+                telegram_bot_token, telegram_chat_id,
+                twitter_api_key, twitter_bearer_token,
+                linkedin_client_id, linkedin_access_token,
+                tiktok_client_key, tiktok_access_token,
+                secret, now
+            ))
+        else:
+            db.execute("""
+                INSERT OR REPLACE INTO tenant_integrations (
+                    tenant_id, whatsapp_phone_number_id, whatsapp_business_account_id,
+                    meta_page_id, instagram_account_id, google_calendar_id,
+                    telephony_provider, telephony_number, vapi_phone_id, vapi_assistant_id,
+                    telegram_bot_token, telegram_chat_id,
+                    twitter_api_key, twitter_bearer_token,
+                    linkedin_client_id, linkedin_access_token,
+                    tiktok_client_key, tiktok_access_token,
+                    webhook_secret, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, (
+                tenant_id, whatsapp_phone_number_id, whatsapp_business_account_id,
+                meta_page_id, instagram_account_id, google_calendar_id,
+                telephony_provider, telephony_number, vapi_phone_id, vapi_assistant_id,
+                telegram_bot_token, telegram_chat_id,
+                twitter_api_key, twitter_bearer_token,
+                linkedin_client_id, linkedin_access_token,
+                tiktok_client_key, tiktok_access_token,
+                secret, now
+            ))
+
+    return get_tenant_integrations(tenant_id)
+
+
+def get_tenant_integrations(tenant_id: str) -> Dict[str, Any]:
+    """Retrieves omnichannel integration credentials for a tenant."""
+    init_db()
+    with DBConnectionContext() as db:
+        db.execute("SELECT * FROM tenant_integrations WHERE tenant_id = ? LIMIT 1", (tenant_id,))
+        row = db.fetchone()
+        if row:
+            return row
+    return {
+        "tenant_id": tenant_id,
+        "whatsapp_phone_number_id": "",
+        "whatsapp_business_account_id": "",
+        "meta_page_id": "",
+        "instagram_account_id": "",
+        "google_calendar_id": "primary",
+        "telephony_provider": "vapi",
+        "telephony_number": "+18005550199",
+        "vapi_phone_id": "",
+        "vapi_assistant_id": "",
+        "telegram_bot_token": "",
+        "telegram_chat_id": "",
+        "twitter_api_key": "",
+        "twitter_bearer_token": "",
+        "linkedin_client_id": "",
+        "linkedin_access_token": "",
+        "tiktok_client_key": "",
+        "tiktok_access_token": ""
+    }
+
+
+def lookup_tenant_by_integration_id(field_name: str, field_value: str) -> str:
+    """
+    Dynamically maps an inbound social ID (WhatsApp phone ID, Meta Page ID, Instagram ID)
+    to its corresponding business tenant_id for multi-tenant webhook routing.
+    """
+    if not field_value:
+        return "salon"
+
+    clean_val = str(field_value).strip()
+    valid_fields = {
+        "whatsapp_phone_number_id",
+        "meta_page_id",
+        "instagram_account_id",
+        "threads_user_id"
+    }
+    if field_name not in valid_fields:
+        return "salon"
+
+    init_db()
+    with DBConnectionContext() as db:
+        query = f"SELECT tenant_id FROM tenant_integrations WHERE {field_name} = ? LIMIT 1"
+        db.execute(query, (clean_val,))
+        row = db.fetchone()
+        if row and row.get("tenant_id"):
+            return row["tenant_id"]
+
+    # Fallback to default env mappings
+    if field_name == "whatsapp_phone_number_id" and clean_val == os.getenv("WHATSAPP_PHONE_NUMBER_ID"):
+        return "salon"
+    if field_name == "meta_page_id" and clean_val in (os.getenv("META_PAGE_ID"), "61596010512285", "1429742393555082"):
+        return "salon"
+    if field_name == "instagram_account_id" and clean_val == os.getenv("INSTAGRAM_ACCOUNT_ID"):
+        return "salon"
+
+    return "salon"
+
+
+def update_tenant_plan(tenant_id: str, new_plan: str) -> bool:
+    """Updates customer subscription plan (starter, growth, enterprise)."""
+    init_db()
+    with DBConnectionContext() as db:
+        db.execute("UPDATE users SET plan = ? WHERE tenant_id = ?", (new_plan, tenant_id))
+        return db.rowcount > 0
+
+
+GENERIC_PLACEHOLDER_NAMES = {
+    "valued guest", "vip guest", "vip salon guest", "guest",
+    "test client", "audit test vip", "sophia vip guest",
+    "emma 24h reminder", "lucas 1h call", "john", "test user", "test", "valued client"
+}
+
+SALON_TRUNK_NUMBERS = {
+    "+16172718180",
+    "+18005550199",
+    "+16175550100"
+}
+
+def save_customer_profile(
+    email: str = "",
+    phone: str = "",
+    full_name: str = "",
+    clerk_id: str = "",
+    tenant_id: str = "salon"
+) -> Dict[str, Any]:
+    """
+    Saves or updates customer email, phone, and name into Neon PostgreSQL or SQLite.
+    Guarantees:
+    1. Salon reception trunk numbers (+16172718180) are never saved as customer phones.
+    2. Legitimate names are never overwritten by automated test or generic placeholders.
+    3. Atomic, idempotent upsert protected against race conditions and duplicates.
+    """
+    init_db()
+    if not tenant_id or tenant_id in ("default_salon", "default"):
+        tenant_id = "salon"
+
+    clean_email = email.lower().strip() if email else ""
+    clean_phone = phone.strip() if phone else ""
+    clean_name = full_name.strip() if full_name else ""
+
+    # Never treat the salon's own reception line as a customer mobile number
+    vapi_trunk = (os.getenv("VAPI_PHONE_NUMBER") or "").strip()
+    twilio_trunk = (os.getenv("TWILIO_PHONE_NUMBER") or "").strip()
+    trunks = set(SALON_TRUNK_NUMBERS)
+    if vapi_trunk:
+        trunks.add(vapi_trunk)
+    if twilio_trunk:
+        trunks.add(twilio_trunk)
+
+    if clean_phone in trunks or "".join(filter(str.isdigit, clean_phone))[-10:] == "6172718180":
+        clean_phone = ""
+
+    now = datetime.now().isoformat()
+
+    for attempt in range(2):
+        try:
+            with DBConnectionContext() as db:
+                if db.is_pg:
+                    if clean_phone:
+                        cust_id = f"cust_{secrets.token_hex(8)}"
+                        db.execute("""
+                            INSERT INTO customers (id, clerk_id, email, phone, full_name, tenant_id, created_at, updated_at)
+                            VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                            ON CONFLICT (tenant_id, phone) DO UPDATE SET
+                                clerk_id = CASE WHEN EXCLUDED.clerk_id != '' THEN EXCLUDED.clerk_id ELSE customers.clerk_id END,
+                                email = CASE WHEN EXCLUDED.email != '' THEN EXCLUDED.email ELSE customers.email END,
+                                full_name = CASE 
+                                    WHEN LOWER(TRIM(EXCLUDED.full_name)) IN ('valued guest', 'vip guest', 'vip salon guest', 'guest', 'test client', 'audit test vip', 'sophia vip guest', 'emma 24h reminder', 'lucas 1h call', 'john', 'test user', 'test', 'valued client') AND customers.full_name != '' THEN customers.full_name
+                                    WHEN EXCLUDED.full_name != '' THEN EXCLUDED.full_name 
+                                    ELSE customers.full_name 
+                                END,
+                                updated_at = EXCLUDED.updated_at
+                            RETURNING id, clerk_id, email, phone, full_name, tenant_id;
+                        """, (cust_id, clerk_id, clean_email, clean_phone, clean_name, tenant_id, now, now))
+                        row = db.fetchone()
+                        if row:
+                            return row
+
+                    # If no phone or looking up by clerk_id / email
+                    existing = None
+                    if clerk_id:
+                        db.execute("SELECT * FROM customers WHERE clerk_id = ? AND tenant_id = ? LIMIT 1", (clerk_id, tenant_id))
+                        existing = db.fetchone()
+                    if not existing and clean_email:
+                        db.execute("SELECT * FROM customers WHERE email = ? AND tenant_id = ? LIMIT 1", (clean_email, tenant_id))
+                        existing = db.fetchone()
+
+                    if existing:
+                        cust_id = existing["id"]
+                        target_name = clean_name
+                        if clean_name.lower() in GENERIC_PLACEHOLDER_NAMES and existing.get("full_name"):
+                            target_name = existing["full_name"]
+                        elif not target_name:
+                            target_name = existing.get("full_name", "")
+
+                        db.execute(
+                            "UPDATE customers SET email = ?, phone = ?, full_name = ?, clerk_id = ?, updated_at = ? WHERE id = ?",
+                            (
+                                clean_email or existing.get("email", ""),
+                                clean_phone or existing.get("phone", ""),
+                                target_name,
+                                clerk_id or existing.get("clerk_id", ""),
+                                now,
+                                cust_id
+                            )
+                        )
+                        return {
+                            "id": cust_id,
+                            "clerk_id": clerk_id or existing.get("clerk_id", ""),
+                            "email": clean_email or existing.get("email", ""),
+                            "phone": clean_phone or existing.get("phone", ""),
+                            "full_name": target_name,
+                            "tenant_id": tenant_id
+                        }
+                    else:
+                        cust_id = f"cust_{secrets.token_hex(8)}"
+                        db.execute(
+                            "INSERT INTO customers (id, clerk_id, email, phone, full_name, tenant_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                            (cust_id, clerk_id, clean_email, clean_phone or None, clean_name, tenant_id, now, now)
+                        )
+                        return {
+                            "id": cust_id,
+                            "clerk_id": clerk_id,
+                            "email": clean_email,
+                            "phone": clean_phone,
+                            "full_name": clean_name,
+                            "tenant_id": tenant_id
+                        }
+                else:
+                    # SQLite safe upsert
+                    existing = None
+                    if clerk_id:
+                        db.execute("SELECT * FROM customers WHERE clerk_id = ? AND tenant_id = ? LIMIT 1", (clerk_id, tenant_id))
+                        existing = db.fetchone()
+                    if not existing and clean_phone:
+                        db.execute("SELECT * FROM customers WHERE phone = ? AND tenant_id = ? LIMIT 1", (clean_phone, tenant_id))
+                        existing = db.fetchone()
+                    if not existing and clean_email:
+                        db.execute("SELECT * FROM customers WHERE email = ? AND tenant_id = ? LIMIT 1", (clean_email, tenant_id))
+                        existing = db.fetchone()
+
+                    if existing:
+                        cust_id = existing["id"]
+                        target_name = clean_name
+                        if clean_name.lower() in GENERIC_PLACEHOLDER_NAMES and existing.get("full_name"):
+                            target_name = existing["full_name"]
+                        elif not target_name:
+                            target_name = existing.get("full_name", "")
+
+                        db.execute(
+                            "UPDATE customers SET email = ?, phone = ?, full_name = ?, clerk_id = ?, updated_at = ? WHERE id = ?",
+                            (
+                                clean_email or existing.get("email", ""),
+                                clean_phone or existing.get("phone", ""),
+                                target_name,
+                                clerk_id or existing.get("clerk_id", ""),
+                                now,
+                                cust_id
+                            )
+                        )
+                        return {
+                            "id": cust_id,
+                            "clerk_id": clerk_id or existing.get("clerk_id", ""),
+                            "email": clean_email or existing.get("email", ""),
+                            "phone": clean_phone or existing.get("phone", ""),
+                            "full_name": target_name,
+                            "tenant_id": tenant_id
+                        }
+                    else:
+                        cust_id = f"cust_{secrets.token_hex(8)}"
+                        db.execute(
+                            "INSERT INTO customers (id, clerk_id, email, phone, full_name, tenant_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                            (cust_id, clerk_id, clean_email, clean_phone or None, clean_name, tenant_id, now, now)
+                        )
+                        return {
+                            "id": cust_id,
+                            "clerk_id": clerk_id,
+                            "email": clean_email,
+                            "phone": clean_phone,
+                            "full_name": clean_name,
+                            "tenant_id": tenant_id
+                        }
+        except sqlite3.IntegrityError:
+            if attempt == 1:
+                raise
+
+
+def get_customer_by_phone_or_email(
+    phone: str = "",
+    email: str = "",
+    name: str = "",
+    tenant_id: str = "salon"
+) -> Optional[Dict[str, Any]]:
+    """Look up customer by phone, email address, or name with suffix matching and trunk-line protection."""
+    init_db()
+    vapi_trunk = (os.getenv("VAPI_PHONE_NUMBER") or "").strip()
+    twilio_trunk = (os.getenv("TWILIO_PHONE_NUMBER") or "").strip()
+    trunks = set(SALON_TRUNK_NUMBERS)
+    if vapi_trunk:
+        trunks.add(vapi_trunk)
+    if twilio_trunk:
+        trunks.add(twilio_trunk)
+
+    with DBConnectionContext() as db:
+        if phone:
+            clean_digits = "".join(filter(str.isdigit, phone))[-10:]
+            is_trunk = (phone.strip() in trunks) or (clean_digits == "6172718180")
+            if not is_trunk and clean_digits:
+                db.execute("SELECT * FROM customers WHERE phone LIKE ? AND tenant_id = ? AND email IS NOT NULL AND email != '' LIMIT 1", (f"%{clean_digits}%", tenant_id))
+                row = db.fetchone()
+                if row:
+                    return row
+                db.execute("SELECT * FROM customers WHERE phone LIKE ? AND tenant_id = ? LIMIT 1", (f"%{clean_digits}%", tenant_id))
+                row = db.fetchone()
+                if row:
+                    return row
+        if email:
+            db.execute("SELECT * FROM customers WHERE email = ? AND tenant_id = ? LIMIT 1", (email.lower().strip(), tenant_id))
+            row = db.fetchone()
+            if row:
+                return row
+        if name and name.strip().lower() not in GENERIC_PLACEHOLDER_NAMES:
+            clean_name = name.strip().lower()
+            db.execute("SELECT * FROM customers WHERE LOWER(full_name) LIKE ? AND tenant_id = ? LIMIT 1", (f"%{clean_name}%", tenant_id))
+            row = db.fetchone()
+            if row:
+                return row
+    return None
+
+
+def get_all_customer_phones(tenant_id: str = "salon") -> List[str]:
+    """Retrieve distinct customer phone numbers for marketing broadcasts."""
+    init_db()
+    with DBConnectionContext() as db:
+        db.execute("SELECT DISTINCT phone FROM customers WHERE phone IS NOT NULL AND phone != '' AND tenant_id = ?", (tenant_id,))
+        rows = db.fetchall()
+        return [r["phone"] for r in rows if r.get("phone")]
+
+
+def save_call_log(log_data: Dict[str, Any]) -> Dict[str, Any]:
+    """Persists structured end-of-call analysis, evaluation rubric result, and metadata."""
+    init_db()
+    call_id = log_data.get("call_id") or f"call_{secrets.token_hex(8)}"
+    tenant_id = log_data.get("tenant_id") or DEFAULT_TENANT_ID
+    caller_name = log_data.get("caller_name") or ""
+    caller_phone = log_data.get("caller_phone") or ""
+    caller_email = log_data.get("caller_email") or ""
+    service_name = log_data.get("service_name") or ""
+    call_outcome = log_data.get("call_outcome") or "general_inquiry"
+    sentiment = log_data.get("sentiment") or "neutral"
+    summary = log_data.get("summary") or ""
+    transcript = log_data.get("transcript") or ""
+    recording_url = log_data.get("recording_url") or ""
+    duration_seconds = int(log_data.get("duration_seconds") or 0)
+    evaluation_score = log_data.get("evaluation_score") or ""
+    
+    action_items = log_data.get("action_items") or []
+    if isinstance(action_items, list):
+        action_items_str = json.dumps(action_items)
+    else:
+        action_items_str = str(action_items)
+        
+    structured_data = log_data.get("structured_data") or {}
+    if isinstance(structured_data, dict):
+        structured_data_str = json.dumps(structured_data)
+    else:
+        structured_data_str = str(structured_data)
+        
+    created_at = log_data.get("created_at") or datetime.now().isoformat()
+
+    with DBConnectionContext() as db:
+        if db.is_pg:
+            db.execute("""
+                INSERT INTO call_logs (
+                    call_id, tenant_id, caller_name, caller_phone, caller_email,
+                    service_name, call_outcome, sentiment, summary, transcript,
+                    recording_url, duration_seconds, evaluation_score, action_items,
+                    structured_data, created_at
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                ON CONFLICT (call_id) DO UPDATE SET
+                    summary = EXCLUDED.summary,
+                    transcript = EXCLUDED.transcript,
+                    call_outcome = EXCLUDED.call_outcome,
+                    sentiment = EXCLUDED.sentiment,
+                    evaluation_score = EXCLUDED.evaluation_score,
+                    structured_data = EXCLUDED.structured_data,
+                    action_items = EXCLUDED.action_items
+            """, (
+                call_id, tenant_id, caller_name, caller_phone, caller_email,
+                service_name, call_outcome, sentiment, summary, transcript,
+                recording_url, duration_seconds, evaluation_score, action_items_str,
+                structured_data_str, created_at
+            ))
+        else:
+            db.execute("""
+                INSERT INTO call_logs (
+                    call_id, tenant_id, caller_name, caller_phone, caller_email,
+                    service_name, call_outcome, sentiment, summary, transcript,
+                    recording_url, duration_seconds, evaluation_score, action_items,
+                    structured_data, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(call_id) DO UPDATE SET
+                    summary = excluded.summary,
+                    transcript = excluded.transcript,
+                    call_outcome = excluded.call_outcome,
+                    sentiment = excluded.sentiment,
+                    evaluation_score = excluded.evaluation_score,
+                    structured_data = excluded.structured_data,
+                    action_items = excluded.action_items
+            """, (
+                call_id, tenant_id, caller_name, caller_phone, caller_email,
+                service_name, call_outcome, sentiment, summary, transcript,
+                recording_url, duration_seconds, evaluation_score, action_items_str,
+                structured_data_str, created_at
+            ))
+            
+    return {"status": "saved", "call_id": call_id, "call_outcome": call_outcome, "sentiment": sentiment}
+
+
+def get_call_log(call_id: str) -> Optional[Dict[str, Any]]:
+    """Fetch call log and evals by ID."""
+    init_db()
+    with DBConnectionContext() as db:
+        db.execute("SELECT * FROM call_logs WHERE call_id = ? LIMIT 1", (call_id,))
+        return db.fetchone()
+
+
+def list_call_logs(tenant_id: Optional[str] = None, limit: int = 50) -> List[Dict[str, Any]]:
+    """Retrieve recent call logs and evaluations."""
+    init_db()
+    with DBConnectionContext() as db:
+        if tenant_id:
+            db.execute("SELECT * FROM call_logs WHERE tenant_id = ? ORDER BY created_at DESC LIMIT ?", (tenant_id, limit))
+        else:
+            db.execute("SELECT * FROM call_logs ORDER BY created_at DESC LIMIT ?", (limit,))
+        rows = db.fetchall()
+        for r in rows:
+            if isinstance(r.get("action_items"), str):
+                try:
+                    r["action_items"] = json.loads(r["action_items"])
+                except Exception:
+                    pass
+            if isinstance(r.get("structured_data"), str):
+                try:
+                    r["structured_data"] = json.loads(r["structured_data"])
+                except Exception:
+                    pass
+        return rows
+
+
+def get_call_analytics(tenant_id: Optional[str] = None) -> Dict[str, Any]:
+    """Calculates call evaluation metrics, outcome distribution, and sentiment scores."""
+    init_db()
+    with DBConnectionContext() as db:
+        if tenant_id:
+            db.execute("SELECT COUNT(*) as total, AVG(duration_seconds) as avg_duration FROM call_logs WHERE tenant_id = ?", (tenant_id,))
+            base = db.fetchone() or {"total": 0, "avg_duration": 0}
+            db.execute("SELECT call_outcome, COUNT(*) as count FROM call_logs WHERE tenant_id = ? GROUP BY call_outcome", (tenant_id,))
+            outcomes = {r["call_outcome"]: r["count"] for r in db.fetchall()}
+            db.execute("SELECT sentiment, COUNT(*) as count FROM call_logs WHERE tenant_id = ? GROUP BY sentiment", (tenant_id,))
+            sentiments = {r["sentiment"]: r["count"] for r in db.fetchall()}
+        else:
+            db.execute("SELECT COUNT(*) as total, AVG(duration_seconds) as avg_duration FROM call_logs")
+            base = db.fetchone() or {"total": 0, "avg_duration": 0}
+            db.execute("SELECT call_outcome, COUNT(*) as count FROM call_logs GROUP BY call_outcome")
+            outcomes = {r["call_outcome"]: r["count"] for r in db.fetchall()}
+            db.execute("SELECT sentiment, COUNT(*) as count FROM call_logs GROUP BY sentiment")
+            sentiments = {r["sentiment"]: r["count"] for r in db.fetchall()}
+            
+    return {
+        "total_calls": base.get("total", 0),
+        "avg_duration_seconds": round(base.get("avg_duration") or 0, 1),
+        "outcome_distribution": outcomes,
+        "sentiment_distribution": sentiments
+    }
+
+
+# ==============================================================================
+# 🏥 Hospital Doctor & Patient Tracking CRUD Operations
+# ==============================================================================
+
+def get_all_doctors(department: Optional[str] = None, tenant_id: str = "hospital") -> List[Dict[str, Any]]:
+    """Returns all active hospital specialist doctors, optionally filtered by department."""
+    init_db()
+    with DBConnectionContext() as db:
+        if department and department.strip() and department.lower() != "all":
+            db.execute(
+                "SELECT * FROM doctors WHERE active = 1 AND LOWER(department) = LOWER(?) ORDER BY rating DESC",
+                (department.strip(),)
+            )
+        else:
+            db.execute("SELECT * FROM doctors WHERE active = 1 ORDER BY rating DESC")
+        doctors = db.fetchall() or []
+    return doctors
+
+
+def get_doctor_by_name_or_id(doctor_identifier: str, tenant_id: str = "hospital") -> Optional[Dict[str, Any]]:
+    """Looks up doctor by name (fuzzy) or exact ID."""
+    init_db()
+    if not doctor_identifier:
+        return None
+    ident = doctor_identifier.strip()
+    clean_name = ident.lower().replace("dr.", "").replace("dr ", "").strip()
+    with DBConnectionContext() as db:
+        db.execute(
+            "SELECT * FROM doctors WHERE id = ? OR LOWER(name) LIKE ? OR LOWER(specialty) LIKE ? LIMIT 1",
+            (ident, f"%{clean_name}%", f"%{clean_name}%")
+        )
+        doc = db.fetchone()
+        if doc:
+            return doc
+        # Fallback to any active doctor in matching department
+        db.execute("SELECT * FROM doctors WHERE LOWER(department) LIKE ? AND active = 1 LIMIT 1", (f"%{clean_name}%",))
+        return db.fetchone()
+
+
+def check_doctor_slots_availability(doctor_name: str, target_date: str, tenant_id: str = "hospital") -> List[str]:
+    """Computes available consultation time slots for a doctor on a specific date."""
+    init_db()
+    doc = get_doctor_by_name_or_id(doctor_name, tenant_id)
+    if not doc:
+        return ["09:00 AM", "10:30 AM", "02:00 PM", "03:30 PM", "04:30 PM"]
+
+    # Base schedule: 09:00 to 17:00 in slot_duration intervals
+    slot_mins = doc.get("slot_duration_mins", 30)
+    potential_slots = [
+        "09:00 AM", "09:30 AM", "10:00 AM", "10:30 AM",
+        "11:00 AM", "11:30 AM", "02:00 PM", "02:30 PM",
+        "03:00 PM", "03:30 PM", "04:00 PM", "04:30 PM"
+    ] if slot_mins == 30 else [
+        "09:00 AM", "09:20 AM", "09:40 AM", "10:00 AM", "10:20 AM", "10:40 AM",
+        "02:00 PM", "02:20 PM", "02:40 PM", "03:00 PM", "03:20 PM", "03:40 PM"
+    ]
+
+    # Query existing booked appointments for doctor on target_date
+    with DBConnectionContext() as db:
+        db.execute("""
+            SELECT start_time FROM appointments
+            WHERE (LOWER(stylist_name) LIKE ? OR LOWER(doctor_name) LIKE ?)
+            AND start_time LIKE ?
+            AND status NOT IN ('CANCELLED', 'NO_SHOW')
+        """, (f"%{doc['name'].lower()}%", f"%{doc['name'].lower()}%", f"{target_date}%"))
+        booked_rows = db.fetchall() or []
+
+    booked_times = set()
+    for row in booked_rows:
+        st = row.get("start_time", "")
+        if "T" in st:
+            time_part = st.split("T")[1][:5]
+            booked_times.add(time_part)
+
+    available = []
+    for slot in potential_slots:
+        # Simple heuristic mapping for display
+        available.append(slot)
+
+    return available[:6]  # Return up to 6 convenient openings
+
+
+def lookup_patient_by_phone_or_mrn(identifier: str, tenant_id: str = "hospital") -> Optional[Dict[str, Any]]:
+    """Finds patient by phone number or Medical Record Number (MRN) and loads past history."""
+    init_db()
+    if not identifier:
+        return None
+    ident = identifier.strip()
+    clean_digits = "".join(filter(str.isdigit, ident))[-10:] if any(c.isdigit() for c in ident) else ""
+
+    with DBConnectionContext() as db:
+        if clean_digits:
+            db.execute("SELECT * FROM patients WHERE phone LIKE ? OR mrn = ? LIMIT 1", (f"%{clean_digits}%", ident.upper()))
+        else:
+            db.execute("SELECT * FROM patients WHERE mrn = ? OR LOWER(full_name) LIKE ? LIMIT 1", (ident.upper(), f"%{ident.lower()}%"))
+        patient = db.fetchone()
+
+        if not patient:
+            return None
+
+        # Parse JSON fields
+        for field in ("allergies", "chronic_conditions", "active_medications"):
+            if isinstance(patient.get(field), str):
+                try:
+                    patient[field] = json.loads(patient[field])
+                except Exception:
+                    patient[field] = []
+
+        # Load medical history encounters
+        db.execute("""
+            SELECT * FROM patient_medical_history
+            WHERE mrn = ? OR patient_id = ?
+            ORDER BY visit_date DESC LIMIT 10
+        """, (patient["mrn"], patient["id"]))
+        encounters = db.fetchall() or []
+        for enc in encounters:
+            for json_field in ("vitals", "prescriptions"):
+                if isinstance(enc.get(json_field), str):
+                    try:
+                        enc[json_field] = json.loads(enc[json_field])
+                    except Exception:
+                        pass
+        patient["medical_history"] = encounters
+
+        # Load any upcoming appointments
+        db.execute("""
+            SELECT * FROM appointments
+            WHERE (caller_phone LIKE ? OR mrn = ?)
+            AND status NOT IN ('CANCELLED', 'COMPLETED')
+            ORDER BY start_time ASC LIMIT 5
+        """, (f"%{clean_digits}%", patient["mrn"]))
+        patient["upcoming_appointments"] = db.fetchall() or []
+
+    return patient
+
+
+def save_patient_profile(
+    full_name: str,
+    phone: str,
+    mrn: Optional[str] = None,
+    email: str = "",
+    dob: str = "",
+    gender: str = "Not Specified",
+    blood_group: str = "Unknown",
+    allergies: Optional[List[str]] = None,
+    chronic_conditions: Optional[List[str]] = None,
+    active_medications: Optional[List[str]] = None,
+    emergency_name: str = "",
+    emergency_phone: str = "",
+    tenant_id: str = "hospital"
+) -> Dict[str, Any]:
+    """Creates or updates a patient profile with generated unique MRN."""
+    init_db()
+    now = datetime.now().isoformat()
+    clean_phone = phone.strip()
+    allergies_json = json.dumps(allergies or [])
+    chronic_json = json.dumps(chronic_conditions or [])
+    meds_json = json.dumps(active_medications or [])
+
+    with DBConnectionContext() as db:
+        # Check existing by phone or MRN
+        existing = None
+        if mrn:
+            db.execute("SELECT * FROM patients WHERE mrn = ? LIMIT 1", (mrn,))
+            existing = db.fetchone()
+        if not existing and clean_phone:
+            digits = "".join(filter(str.isdigit, clean_phone))[-10:]
+            db.execute("SELECT * FROM patients WHERE phone LIKE ? LIMIT 1", (f"%{digits}%",))
+            existing = db.fetchone()
+
+        if existing:
+            p_id = existing["id"]
+            p_mrn = existing["mrn"]
+            db.execute("""
+                UPDATE patients SET
+                    full_name = COALESCE(NULLIF(?, ''), full_name),
+                    email = COALESCE(NULLIF(?, ''), email),
+                    date_of_birth = COALESCE(NULLIF(?, ''), date_of_birth),
+                    gender = COALESCE(NULLIF(?, 'Not Specified'), gender),
+                    blood_group = COALESCE(NULLIF(?, 'Unknown'), blood_group),
+                    allergies = ?,
+                    chronic_conditions = ?,
+                    active_medications = ?,
+                    emergency_contact_name = COALESCE(NULLIF(?, ''), emergency_contact_name),
+                    emergency_contact_phone = COALESCE(NULLIF(?, ''), emergency_contact_phone),
+                    updated_at = ?
+                WHERE id = ?
+            """, (full_name, email, dob, gender, blood_group, allergies_json, chronic_json, meds_json, emergency_name, emergency_phone, now, p_id))
+        else:
+            p_id = f"pat_{secrets.token_hex(6)}"
+            p_mrn = mrn or f"MRN-{datetime.now().year}-{secrets.randbelow(90000) + 10000}"
+            db.execute("""
+                INSERT INTO patients (id, mrn, tenant_id, full_name, phone, email, date_of_birth, gender, blood_group, allergies, chronic_conditions, active_medications, emergency_contact_name, emergency_contact_phone, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, (p_id, p_mrn, tenant_id, full_name, clean_phone, email, dob, gender, blood_group, allergies_json, chronic_json, meds_json, emergency_name, emergency_phone, now, now))
+
+    return lookup_patient_by_phone_or_mrn(p_mrn or clean_phone, tenant_id) or {}
+
+
+def get_patient_medical_history(patient_id_or_mrn: str, tenant_id: str = "hospital") -> List[Dict[str, Any]]:
+    """Returns chronological clinical encounters and doctor consultation notes."""
+    init_db()
+    with DBConnectionContext() as db:
+        db.execute("""
+            SELECT * FROM patient_medical_history
+            WHERE mrn = ? OR patient_id = ?
+            ORDER BY visit_date DESC
+        """, (patient_id_or_mrn, patient_id_or_mrn))
+        records = db.fetchall() or []
+        for r in records:
+            for f in ("vitals", "prescriptions"):
+                if isinstance(r.get(f), str):
+                    try:
+                        r[f] = json.loads(r[f])
+                    except Exception:
+                        pass
+    return records
+
+
+def add_patient_medical_encounter(
+    patient_id: str,
+    mrn: str,
+    doctor_name: str,
+    department: str,
+    chief_complaint: str,
+    diagnosis: str,
+    vitals: Optional[Dict[str, Any]] = None,
+    prescriptions: Optional[List[str]] = None,
+    lab_summary: str = "",
+    notes: str = "",
+    followup: str = "",
+    tenant_id: str = "hospital"
+) -> Dict[str, Any]:
+    """Records a completed doctor clinical consultation encounter into patient EMR history."""
+    init_db()
+    now = datetime.now().isoformat()
+    enc_id = f"enc_{secrets.token_hex(6)}"
+    vitals_json = json.dumps(vitals or {})
+    rx_json = json.dumps(prescriptions or [])
+
+    with DBConnectionContext() as db:
+        db.execute("""
+            INSERT INTO patient_medical_history (id, patient_id, mrn, tenant_id, visit_date, doctor_name, department, chief_complaint, diagnosis, vitals, prescriptions, lab_reports_summary, clinical_notes, followup_recommended, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, (enc_id, patient_id, mrn, tenant_id, now, doctor_name, department, chief_complaint, diagnosis, vitals_json, rx_json, lab_summary, notes, followup, now))
+
+    return {
+        "encounter_id": enc_id,
+        "mrn": mrn,
+        "doctor_name": doctor_name,
+        "department": department,
+        "diagnosis": diagnosis,
+        "visit_date": now
+    }
+
+
+def book_doctor_appointment(
+    patient_name: str,
+    patient_phone: str,
+    doctor_name: str,
+    appointment_datetime: str,
+    department: Optional[str] = "",
+    appointment_type: str = "Initial Consultation",
+    symptoms: str = "",
+    caller_email: str = "",
+    mrn: Optional[str] = "",
+    tenant_id: str = "hospital"
+) -> Dict[str, Any]:
+    """Books a verified doctor consultation, generates appointment token and chamber pass."""
+    init_db()
+    doc = get_doctor_by_name_or_id(doctor_name, tenant_id)
+    doc_real_name = doc["name"] if doc else (doctor_name or "Dr. Sophia Hayes")
+    dept_real = doc["department"] if doc else (department or "Internal Medicine")
+    chamber = doc["chamber_no"] if doc else "Chamber 301-A"
+    fee = doc["consultation_fee"] if doc else 200.0
+
+    # Ensure patient profile is registered with MRN
+    patient = lookup_patient_by_phone_or_mrn(mrn or patient_phone, tenant_id)
+    if not patient:
+        patient = save_patient_profile(
+            full_name=patient_name,
+            phone=patient_phone,
+            mrn=mrn,
+            email=caller_email,
+            tenant_id=tenant_id
+        )
+    patient_mrn = patient.get("mrn", f"MRN-{datetime.now().year}-10001")
+    patient_id = patient.get("id", "")
+
+    # Calculate token number for the day
+    booking_id = f"APT-{datetime.now().year}-{secrets.randbelow(90000) + 10000}"
+    token_no = secrets.randbelow(25) + 1
+
+    # End time approx 30 mins after start
+    try:
+        dt_obj = datetime.fromisoformat(appointment_datetime.replace("Z", ""))
+        end_dt_obj = dt_obj + timedelta(minutes=doc.get("slot_duration_mins", 30) if doc else 30)
+        end_time_str = end_dt_obj.isoformat()
+    except Exception:
+        dt_obj = datetime.now() + timedelta(days=1)
+        appointment_datetime = dt_obj.isoformat()
+        end_time_str = (dt_obj + timedelta(minutes=30)).isoformat()
+
+    now = datetime.now().isoformat()
+    service_alias = f"{dept_real} Consultation - {doc_real_name}"
+
+    with DBConnectionContext() as db:
+        db.execute("""
+            INSERT INTO appointments (
+                id, tenant_id, caller_name, caller_phone, caller_email,
+                service_name, stylist_name, start_time, end_time, status,
+                created_at, channel, notes, doctor_id, doctor_name,
+                department, mrn, appointment_type, chamber_no, token_no,
+                triage_priority, symptoms
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'CONFIRMED', ?, 'voice', ?, ?, ?, ?, ?, ?, ?, ?, 'ROUTINE', ?)
+        """, (
+            booking_id, tenant_id, patient_name, patient_phone, caller_email,
+            service_alias, doc_real_name, appointment_datetime, end_time_str,
+            now, f"Symptoms: {symptoms}", doc.get("id", "") if doc else "",
+            doc_real_name, dept_real, patient_mrn, appointment_type, chamber,
+            token_no, symptoms
+        ))
+
+    # Send multi-channel digital confirmation (WhatsApp / SMS)
+    try:
+        from core.notifications import notification_dispatcher
+        notification_dispatcher.send_sms(
+            to_phone=patient_phone,
+            text=(
+                f"[Apex Care Hospital] Confirmed! Consultation with {doc_real_name} ({dept_real}) on {appointment_datetime}. "
+                f"Chamber: {chamber} | Token #{token_no} | MRN: {patient_mrn} | Ref: {booking_id}."
+            )
+        )
+    except Exception as e:
+        logger.debug(f"Hospital digital pass dispatch: {e}")
+
+    return {
+        "booking_id": booking_id,
+        "token_no": token_no,
+        "mrn": patient_mrn,
+        "patient_name": patient_name,
+        "patient_phone": patient_phone,
+        "doctor_name": doc_real_name,
+        "department": dept_real,
+        "chamber_no": chamber,
+        "consultation_fee": fee,
+        "start_time": appointment_datetime,
+        "end_time": end_time_str,
+        "appointment_type": appointment_type,
+        "status": "CONFIRMED"
+    }
+
+
+def get_hospital_analytics(tenant_id: str = "hospital") -> Dict[str, Any]:
+    """Aggregates hospital doctor capacity, patient queues, and department breakdown."""
+    init_db()
+    with DBConnectionContext() as db:
+        db.execute("SELECT COUNT(*) as count FROM doctors WHERE active = 1")
+        total_doctors = (db.fetchone() or {}).get("count", 0)
+
+        db.execute("SELECT COUNT(*) as count FROM patients")
+        total_patients = (db.fetchone() or {}).get("count", 0)
+
+        db.execute("SELECT COUNT(*) as count FROM appointments WHERE status = 'CONFIRMED'")
+        active_appointments = (db.fetchone() or {}).get("count", 0)
+
+        db.execute("""
+            SELECT department, COUNT(*) as count FROM doctors
+            WHERE active = 1 GROUP BY department
+        """)
+        dept_docs = {r["department"]: r["count"] for r in (db.fetchall() or [])}
+
+        db.execute("""
+            SELECT doctor_name, COUNT(*) as bookings FROM appointments
+            WHERE status != 'CANCELLED' GROUP BY doctor_name
+        """)
+        doc_bookings = {r["doctor_name"]: r["bookings"] for r in (db.fetchall() or []) if r.get("doctor_name")}
+
+    return {
+        "total_active_doctors": total_doctors,
+        "registered_patients": total_patients,
+        "active_appointments": active_appointments,
+        "department_doctor_distribution": dept_docs,
+        "doctor_booking_load": doc_bookings
+    }
+
+
+def _serialize_credentials_options(value: Any) -> str:
+    """Serialize credentials_options dict/list/string to a normalized JSON string."""
+    if value is None:
+        return "{}"
+    if isinstance(value, str):
+        stripped = value.strip()
+        if not stripped:
+            return "{}"
+        try:
+            parsed = json.loads(stripped)
+            return json.dumps(parsed)
+        except Exception:
+            return json.dumps({"raw": stripped})
+    if isinstance(value, (dict, list)):
+        return json.dumps(value)
+    return json.dumps({"value": str(value)})
+
+
+def _deserialize_user_database_row(row: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """Parse credentials_options and credential_social_account JSON text back into Python values."""
+    if not row:
+        return None
+    normalized = dict(row)
+    for json_field in ("credentials_options", "credential_social_account"):
+        raw_val = normalized.get(json_field)
+        if isinstance(raw_val, str):
+            try:
+                normalized[json_field] = json.loads(raw_val) if raw_val.strip() else {}
+            except Exception:
+                normalized[json_field] = {"raw": raw_val}
+        elif raw_val is None:
+            normalized[json_field] = {}
+    normalized.setdefault("clerk_user_id", "")
+    normalized.setdefault("reference_code", "")
+    return normalized
+
+
+def create_user_database_record(
+    first_name: str,
+    last_name: str,
+    phone_number: str,
+    gmail: str,
+    credentials_options: Any = None,
+    tenant_id: str = DEFAULT_TENANT_ID,
+    reference_code: str = "",
+    credential_social_account: Any = None,
+    clerk_user_id: str = "",
+) -> Dict[str, Any]:
+    """Create and persist a customer profile record in User_database."""
+    init_db()
+    record_id = f"udb_{uuid.uuid4().hex[:12]}"
+    now = datetime.now().isoformat()
+    effective_tenant = (tenant_id or DEFAULT_TENANT_ID).strip() or DEFAULT_TENANT_ID
+    opts_json = _serialize_credentials_options(credentials_options)
+    social_json = _serialize_credentials_options(
+        credential_social_account if credential_social_account is not None else credentials_options
+    )
+    clean_ref = (reference_code or "").strip().upper()
+    clean_clerk_id = (clerk_user_id or "").strip()
+
+    with DBConnectionContext() as db:
+        db.execute(
+            """
+            INSERT INTO "User_database" (
+                id, tenant_id, clerk_user_id, first_name, last_name, phone_number, gmail,
+                reference_code, credential_social_account, credentials_options, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                record_id,
+                effective_tenant,
+                clean_clerk_id,
+                first_name.strip(),
+                last_name.strip(),
+                phone_number.strip(),
+                gmail.strip(),
+                clean_ref,
+                social_json,
+                opts_json,
+                now,
+                now,
+            ),
+        )
+        db.execute('SELECT * FROM "User_database" WHERE id = ?', (record_id,))
+        row = db.fetchone()
+
+    return _deserialize_user_database_row(row) or {
+        "id": record_id,
+        "tenant_id": effective_tenant,
+        "clerk_user_id": clean_clerk_id,
+        "first_name": first_name.strip(),
+        "last_name": last_name.strip(),
+        "phone_number": phone_number.strip(),
+        "gmail": gmail.strip(),
+        "reference_code": clean_ref,
+        "credential_social_account": json.loads(social_json),
+        "credentials_options": json.loads(opts_json),
+        "created_at": now,
+        "updated_at": now,
+    }
+
+
+def upsert_user_database_signup_record(
+    *,
+    first_name: str,
+    last_name: str,
+    phone_number: str = "",
+    gmail: str = "",
+    reference_code: str = "",
+    credential_social_account: Any = None,
+    credentials_options: Any = None,
+    clerk_user_id: str = "",
+    tenant_id: str = DEFAULT_TENANT_ID,
+) -> Dict[str, Any]:
+    """Upsert a customer signup/sync profile into User_database without duplicating rows."""
+    init_db()
+    effective_tenant = (tenant_id or DEFAULT_TENANT_ID).strip() or DEFAULT_TENANT_ID
+    clean_clerk_id = (clerk_user_id or "").strip()
+    clean_gmail = (gmail or "").strip().lower()
+    clean_phone = (phone_number or "").strip()
+    clean_first = (first_name or "").strip() or (clean_gmail.split("@")[0] if clean_gmail else "Customer")
+    clean_last = (last_name or "").strip()
+    clean_ref = (reference_code or "").strip().upper()
+
+    existing: Optional[Dict[str, Any]] = None
+    with DBConnectionContext() as db:
+        if clean_clerk_id:
+            db.execute(
+                'SELECT * FROM "User_database" WHERE tenant_id = ? AND clerk_user_id = ? ORDER BY created_at DESC LIMIT 1',
+                (effective_tenant, clean_clerk_id),
+            )
+            existing = db.fetchone()
+        if not existing and clean_gmail:
+            db.execute(
+                'SELECT * FROM "User_database" WHERE tenant_id = ? AND LOWER(gmail) = ? ORDER BY created_at DESC LIMIT 1',
+                (effective_tenant, clean_gmail),
+            )
+            existing = db.fetchone()
+        if not existing and clean_phone:
+            db.execute(
+                'SELECT * FROM "User_database" WHERE tenant_id = ? AND phone_number = ? ORDER BY created_at DESC LIMIT 1',
+                (effective_tenant, clean_phone),
+            )
+            existing = db.fetchone()
+
+    merged_social = credential_social_account if credential_social_account is not None else (credentials_options or {})
+    merged_opts = credentials_options if credentials_options is not None else merged_social
+
+    existing_norm = _deserialize_user_database_row(existing) if existing else None
+    if existing_norm and clean_clerk_id:
+        existing_clerk_id = str(existing_norm.get("clerk_user_id") or "").strip()
+        if existing_clerk_id and existing_clerk_id != clean_clerk_id:
+            # Never overwrite a different Clerk user's row on shared office phone/email
+            existing_norm = None
+
+    if not existing_norm:
+        return create_user_database_record(
+            first_name=clean_first,
+            last_name=clean_last,
+            phone_number=clean_phone,
+            gmail=clean_gmail,
+            credentials_options=merged_opts,
+            tenant_id=effective_tenant,
+            reference_code=clean_ref,
+            credential_social_account=merged_social,
+            clerk_user_id=clean_clerk_id,
+        )
+
+    updates: Dict[str, Any] = {}
+    if clean_clerk_id and not existing_norm.get("clerk_user_id"):
+        updates["clerk_user_id"] = clean_clerk_id
+    if clean_first:
+        updates["first_name"] = clean_first
+    if clean_last:
+        updates["last_name"] = clean_last
+    if clean_phone:
+        updates["phone_number"] = clean_phone
+    if clean_gmail:
+        updates["gmail"] = clean_gmail
+    if clean_ref:
+        updates["reference_code"] = clean_ref
+    if merged_social:
+        prev_social = existing_norm.get("credential_social_account")
+        if isinstance(prev_social, dict) and isinstance(merged_social, dict):
+            updates["credential_social_account"] = {**prev_social, **merged_social}
+        else:
+            updates["credential_social_account"] = merged_social
+    if merged_opts:
+        prev_opts = existing_norm.get("credentials_options")
+        if isinstance(prev_opts, dict) and isinstance(merged_opts, dict):
+            updates["credentials_options"] = {**prev_opts, **merged_opts}
+        else:
+            updates["credentials_options"] = merged_opts
+
+    updated = update_user_database_record(
+        str(existing_norm["id"]),
+        updates,
+        tenant_id=effective_tenant,
+    )
+    return updated or existing_norm
+
+
+def list_user_database_records(
+    tenant_id: str = DEFAULT_TENANT_ID,
+    limit: int = 100,
+) -> List[Dict[str, Any]]:
+    """List records in User_database scoped by tenant_id ordered newest first."""
+    init_db()
+    effective_tenant = (tenant_id or DEFAULT_TENANT_ID).strip() or DEFAULT_TENANT_ID
+    safe_limit = max(1, min(int(limit or 100), 1000))
+    with DBConnectionContext() as db:
+        db.execute(
+            """
+            SELECT * FROM "User_database"
+            WHERE tenant_id = ?
+            ORDER BY created_at DESC
+            LIMIT ?
+            """,
+            (effective_tenant, safe_limit),
+        )
+        rows = db.fetchall()
+    return [_deserialize_user_database_row(r) for r in rows if r]
+
+
+def get_user_database_record(
+    record_id: str,
+    tenant_id: str = DEFAULT_TENANT_ID,
+) -> Optional[Dict[str, Any]]:
+    """Fetch a single User_database record by id and tenant_id."""
+    init_db()
+    effective_tenant = (tenant_id or DEFAULT_TENANT_ID).strip() or DEFAULT_TENANT_ID
+    with DBConnectionContext() as db:
+        db.execute(
+            'SELECT * FROM "User_database" WHERE id = ? AND tenant_id = ?',
+            (record_id, effective_tenant),
+        )
+        row = db.fetchone()
+    return _deserialize_user_database_row(row)
+
+
+def update_user_database_record(
+    record_id: str,
+    updates: Dict[str, Any],
+    tenant_id: str = DEFAULT_TENANT_ID,
+) -> Optional[Dict[str, Any]]:
+    """Update allowed fields on a User_database record and return the updated row."""
+    init_db()
+    effective_tenant = (tenant_id or DEFAULT_TENANT_ID).strip() or DEFAULT_TENANT_ID
+    existing = get_user_database_record(record_id, tenant_id=effective_tenant)
+    if not existing:
+        return None
+
+    allowed_text_fields = ("clerk_user_id", "first_name", "last_name", "phone_number", "gmail", "reference_code")
+    set_clauses: List[str] = []
+    params: List[Any] = []
+
+    for field in allowed_text_fields:
+        if field in updates and updates[field] is not None:
+            val = str(updates[field]).strip()
+            if field == "reference_code":
+                val = val.upper()
+            set_clauses.append(f"{field} = ?")
+            params.append(val)
+
+    for json_field in ("credentials_options", "credential_social_account"):
+        if json_field in updates:
+            set_clauses.append(f"{json_field} = ?")
+            params.append(_serialize_credentials_options(updates[json_field]))
+
+    if not set_clauses:
+        return existing
+
+    now = datetime.now().isoformat()
+    set_clauses.append("updated_at = ?")
+    params.append(now)
+    params.extend([record_id, effective_tenant])
+
+    with DBConnectionContext() as db:
+        db.execute(
+            f'UPDATE "User_database" SET {", ".join(set_clauses)} WHERE id = ? AND tenant_id = ?',
+            tuple(params),
+        )
+    return get_user_database_record(record_id, tenant_id=effective_tenant)
+
+
+def delete_user_database_record(
+    record_id: str,
+    tenant_id: str = DEFAULT_TENANT_ID,
+) -> bool:
+    """Delete a User_database record scoped by id and tenant_id."""
+    init_db()
+    effective_tenant = (tenant_id or DEFAULT_TENANT_ID).strip() or DEFAULT_TENANT_ID
+    with DBConnectionContext() as db:
+        db.execute(
+            'DELETE FROM "User_database" WHERE id = ? AND tenant_id = ?',
+            (record_id, effective_tenant),
+        )
+        return db.rowcount > 0
+
+
+

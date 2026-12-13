@@ -1,36 +1,317 @@
-# -*- coding: utf-8 -*-
-# ==============================================================================
-# 🛡️ PROTECTED BY LEARN-WITH-KKP ENTERPRISE AI GUARD
-# Copyright (c) 2026 Kishor Kumar Paroi (Learn-with-KKP). All Rights Reserved.
-# Proprietary & Confidential.
-# Unauthorized reproduction, decompilation, redistribution, reverse engineering,
-# or commercial exploitation is strictly prohibited under international copyright laws.
-# ==============================================================================
-import os as _o, sys as _s, zlib as _z, base64 as _b, hashlib as _h
+"""Authenticated Meta account discovery and tenant integration metadata."""
 
-_k = _o.getenv("KKP_ENTERPRISE_LICENSE_KEY", "").strip()
-if not _k:
-    _s.stderr.write(
-        "\n"
-        "================================================================================\n"
-        "🛑 [LICENSE VERIFICATION FAILED] UNAUTHORIZED EXECUTION BLOCKED\n"
-        "--------------------------------------------------------------------------------\n"
-        "This proprietary codebase is protected under Learn-With-KKP Enterprise Shield.\n"
-        "A cryptographically valid KKP_ENTERPRISE_LICENSE_KEY is required to\n"
-        "execute, evaluate, or deploy this software.\n\n"
-        "Unauthorized copying, reverse engineering, redistribution, or deployment\n"
-        "is strictly prohibited under international copyright laws.\n\n"
-        "To request an authorized commercial or research license key, contact:\n"
-        "📧 contact@kishor.tech | https://kishor.tech\n"
-        "================================================================================\n\n"
+import base64
+import hashlib
+import hmac
+import json
+import logging
+import os
+import re
+import secrets
+import time
+from typing import Annotated
+from urllib import parse, request
+
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from fastapi.responses import JSONResponse, RedirectResponse
+from pydantic import BaseModel
+
+from backend.database import get_tenant_integrations, save_tenant_integrations
+from backend.routers.auth import (
+    get_current_user_from_token,
+    is_internal_session_authorization,
+    resolve_user_workspace_tenant,
+)
+from backend.social_connections import (
+    build_oauth_start,
+    complete_oauth_callback,
+    disconnect_social_connection,
+    list_social_connections,
+)
+
+logger = logging.getLogger("MetaOAuth")
+router = APIRouter(prefix="/api/oauth", tags=["Meta OAuth & Social Connect"])
+
+GRAPH_URL = "https://graph.facebook.com/v21.0"
+META_FIELDS = ("whatsapp_phone_number_id", "whatsapp_business_account_id", "meta_page_id", "instagram_account_id")
+INTEGRATION_FIELDS = META_FIELDS + (
+    "google_calendar_id", "telephony_provider", "telephony_number", "vapi_phone_id", "vapi_assistant_id",
+    "telegram_bot_token", "telegram_chat_id", "twitter_api_key", "twitter_bearer_token",
+    "linkedin_client_id", "linkedin_access_token", "tiktok_client_key", "tiktok_access_token",
+)
+STATE_COOKIE = "omni_meta_oauth"
+CALLBACK = "/api/oauth/facebook/callback"
+CurrentUser = Annotated[dict | None, Depends(get_current_user_from_token)]
+
+
+class ManualConnectPayload(BaseModel):
+    tenant_id: str
+    whatsapp_phone_number_id: str | None = None
+    whatsapp_business_account_id: str | None = None
+    meta_page_id: str | None = None
+    instagram_account_id: str | None = None
+
+
+def authorize_tenant(user: dict | None, tenant_id: str | None, operator_key: str | None) -> str:
+    if not user:
+        raise HTTPException(401, "Authentication required")
+    expected = os.getenv("META_OPERATOR_KEY", "")
+    if not expected or not hmac.compare_digest(expected.encode(), (operator_key or "").encode()):
+        raise HTTPException(403, "Meta operator authorization required")
+    return resolve_user_workspace_tenant(
+        user,
+        requested_tenant=tenant_id,
+        require_user_tenant=True,
     )
-    _s.exit(1)
 
-try:
-    _salt = b"KKP_OMNICHANNEL_AI_SHIELD_2026_ENTERPRISE_KEY"
-    _dk = _h.sha256(_k.encode("utf-8") + _salt).digest()
-    _d = _z.decompress(_b.b85decode(b"c-obEd011|);BRgLIPwUGXx|^5h!4LwHK@kW@0FWAvqy|kRSvI5<pZ?Y>`0$wF)X&aG(qps0dZ57rlr|t!-s+00%(Df}$YcfLuXsm2aPufcEWuzwi0}KF>L4@4eRg4Qp-Xe2SUP(U9I~Q=e@`3Jj^rIHVR+I<%TqxW49{MAAuEC0|Nt;FW1<f{wfZQ_8p}y&2m%kc7`pt$fHLUSg(&F2o-VFLDb*558JSFnZ#_n>6g3(gxnZR}LGhdaxX&3-grpM)F#pyc};Ls>&{`(Wr4;ZBn?drOukyPR6QiS;u|aTqvTQ`&OEgw{gM_o3u|j(u!u^=Q~C=g<g)rK^@rvD9o@YzmIV9Wh}nfw&ej6I>uTfxAi;9yR4=OI}QrStmmHez1Ul$8H{3eeHNM9PU7%Z82>2#-G$_Tuq=!Qy>Jp#po^=&wA!=2;kCh1-TVIzzmm=j&gs^#-(jRPoVG8u;gyUy$XqMtnAg+F1Z=Ouk}wg}ZWF!5uJw`Dq*zlsBqL5U*YO;gM;G16r2BUi`;t%(K3Be_^iQSJ3f4BfmdG!eCi30=_Qk*8Iq^$#yiJXV<LKGwyW?M4ZAm@w4CB>KP7w=D8=z}0SXp6_kY+WQpgc$Gna+?`MV@))q56rLv`qJ$<+W{pfGMfoO<Ie&J+#THRa5=OlG~+-5xXxrs=BVFK_?FiX~c&f(po~#*e0lT?U6r8$z4osD91WWd_A2l++U=?v&P+*|BKQy;%J#2b@&-e^0j#)&z;cVTckCEw#@Dy)juI+?OWIUjKzOrk|JKQ<ljEskq*#S@c+yq57{~4?V;7=+~oT2Fsfgv(P0)Q$0gS_mQYTakOYl=<lRE)thQa(YCBR#6Lb<|<L&TuqMIRjXh)Vplv$NPpET+jNvGzfHr%ufzJ^^L?}q<T`n%TB@3&W2E>z{FtT5^siv#CV^4e0|$xe!QGddyZO)~Y_ddN@%f%nf7IwqvJ!l=qIM)I!~TA8ECQE_)P-fZv=N5g#baZnSb^t2<jF!tC3R_NE3aa;qV(-FOyLFk$i1$ybvD|l!4dkViq;wv%BT^^EYZB!=$&x7}ui123T;~9;#uDV#pzSN5EWyCIaj3DKcw;OuXnW*o6jG(cr66skccg8i;R&MPO3;Gp1KOrXaX2vuBh4CkAH@QOR6R2m%oi8`>uDTw3MfJKIq7HQ<oQ1k$rQEIM7>f6gF_;PM%hm|@^WNE4-PcbkJZWm5??djU<Gl{%Y#_6r*oW-IULHxX+N-R5Dz(a0rYc>m>%%W+IPkvBUTI34aMv^%-5LFgUaWtfEOy6d`Q2U3-kkFdP6SnO<Q3$;`(HA4DUUp+tFDpL;_c1fTAbp4mioiLHrd&B7^d%>KhY{!{-f>7I*-(e<q>O)+=@0obrGX}M$SJzsKw;>$J&p!M1BYI<Dz+lYN5|0t2~_@P>|zgX88xjyVB&!c%s!_yP-NMzm*s#Twrv9cR$+9e|t%om%J)|B{;v^>7>HshMR0jeh`PU6n{*7UyBdP$yT5(rzpx({Nh4Kd8_T{JCdT+a!si1lCw}-h^Z*6L<qmnYr^#->pyy*%6~(Rr9}F@6}78Pp@OUpXrnQTqRHmK5y$Z2w90n|P>)@t*oD#Tb3dK#S8xcY%P;<o@i=mBOy!WXxQ!Yob6?V=EVq@R^A8G5h>tk(otQh1w74Q=%R?KeL+MIOvTh1)i?Z0f?c0?Yu)f*vYYxA&41dF31vxV7W59EM?lnV=VjClR@278X`+auIFZ(LUA7x@V2b~oP@?-PXB9I>yE7$LJ`p<7ZOOJx{mD*f1O<*GV&$0H}R^n&IdaRZ-;%*FUSYO*+XhU&(m|8BA+3ZucNEVrU$eTu)ausiz*Yzkve#kcOAq(2B5Q>)(PAIR~+wjX9zMx~CyUJ@lE>CIk=i{0mGLyS3;>8?Z&Z1Ko%YYr(;av9z_S{C?AER;f+^Ck@RNpp>=n(b7bH2S^bV0$lC>e4-<o+=Yl0PEiE$o_QTE7`qdkhmQEs~L)Uf9XbqKC)6qU5NXLHx=UDclu)hgp+RG=9fb?8mHe*X5JK((28m?9?-3hF)*1Hwf$vn|-f@FuB{xB1}>J9Pwje$HbTV_2;hSY_v0MUR35HL*;?`b9&(v)a21M_z!teYI7ZyIA)<0YeQ$&cSp0GJG!x4t8sT;BdUE!{ZV$*(T6Bymt8_gnqR%>s*542x=e@x^_AX&?Jq>H+p7Mdjw<M)B=YTv%`t5nnpbX~0o{1m!))>|=a(kt;7^F|tF0_MvK2(=9rFGWN7`<6^O%9E$1YyHBxuIBEmIcJ(c*1NJet6I0<WJp3h+xJ|5>4xyZhDo_GWUC^}+a4iRqfs%D;yW-TuVqSLRx-z0nEs_T|229oORNs8J9f!kwWEVqx;gE7Hnq)HULTK2ym43wFpbG!Wm(@Y2yuq50~TXDs0^W#Br7b5`mTAE(IkXE!Zh@f(>sBRo($AHh$yG?$#n)e>s`0RHg{yS<6f_yXRf`OTr#p<9xw-%z=&cCjjFLcM68#vr(058&^5SNU<1y92gCowfrH4WS-(nta8Qld6j@baBTu+!x`)_L7!){SEVjZsWoJh`9<5Z3Vu`x7TG+>iMcf7H#-*UbD%qhULE3T}Hn5fV$Wm`7%O7cv}<>wIg4FV?E~tG?KeU<K%nQ|DIuUTN(3hgdl&)(%FGK4k@@kRV(;SlyB~9%`Vx2{RMYmVf@hTKc^UL%9={xHDUY4GUSEpMyd>;4z`wSfj+~!u~`<lH4n)zdL#C3b%s?zWX(Hg`A-Tvyw<u|ayQx(+x1F!{*%J?p-5b=ZPvZ{kpqUS#LKLkpzHSjq~3d2FWX^z=~*(YUvk%;sUt!i)VPo&-c1(xzqlYTf@oRg8FChLYXZG)G^Sx(!fVB*sW@i!<l=v>MS=LDja~qJ66RLN;;zItydx>EOXh!Rvf|sAKO+`yu4=-40X^}cw@~5z<tCr2lBNxLdap;@7tcLM>WkX{=u4|&Q2&-Zn137%kC4l~mZ#P=#D8kv&se*A@!Kxvpw^`351)VG5%t6IIF}XuxVSAIW37J9)zIkS&2W79j^<51ApWRZ-QJ||hpyoKt~59=u7<YX{5<9PLce%xw}b1R`Fx%V_{TZ)hxhzbJIs<_w@82-`7MB7!ceW<33eV=Owx9{>_PCia$KTp$8tiKv9iQ{aDD*%fhJrfmFUj%XgQpJAV18bRi1>IwU6Zs)kS*($f&Ue@;}7en(XBl{2Sg;iKELma2NPB`Ic>@d6gBdG^Y$WgiHiBR)g=aYj}s^b||8S%K-lFal!MqWd+dWRURRy2<-!_%|`JTo|2@wgoI$ul6ukIbhb%hkpdl9<<6`0E1lA^_NrTsOL$%8&a_n$xIT6D2lOAe5?lI2&Di2r^9;?n#azXAw4P91PXhRM8zq7sIq@2O`o~t&wyFmX%ZQiRDa!fivy>|_OpALLQU2`Ve~6n={ZkpiZTJgWMCfNlO6XDog5QE2dA@!qB!7m-6M3y`TY&z%W*QsnPN+91izji*?~oDw(PZ5<l|d|s9XTZlZN)}__??rqg^&WvO9F|MDUR$cb@zmpo}JtR@N;Jxho<%Wx43teRS3XOrp1_R_$fu{Knk%awQ|TJ;b&@G*usC#D7rIc-Z>?FV`$8teqiBvtH`+$%Kl|(@`EMbo3I`;;yW&EIp9yc<-?euCi3nFkybln2J6^71RoY0m-Mbd^4HL6*g;(3bNOW=(7yvShLVfeI6+J#s81KXS6PWas84rkHF|h<eabFo4BrK=pUpu~!69D+zn{+WgN#@xRjVA0&-fN&WZ?T@7}T_fe3E@{Tua^h`N(Uku$A#~u%q>~;)aGIxX>*!!&JE_n{aolBk8UFyY4N~ufGcLlNEngH#naccAAsu&IT=gYf9|{79Zgk;f$y|mL1sD9Zthk{gYm1a%;em-x^puL}HdB=XXkVH=Zpn?WS_gD{$Oe^PcHQG~z$V<q9>$oN&&kH&Yf?UdF>%&cypo67E%J(7smJ)R7don4Ex5kp1KM2f+K7;icRrYUj~#o&IOscjd(zF4>`(0Q#rkkUyC<X3v`uUK`M`bJv|YWd&Vi#PL0K_#w^7^O}4AEBwx+)6ZCp9_Bih*19RQH_8mU)sEs)CK3cq)JvmrxZKY#=<!v{Xck?{q@l92y-mZPE|8uQwGV7EDNH`|EMn=gG%nxH=BVnb9pLxdxB!a>3qwwr^gR6t=-0|2Df1X3E=X(EEV`e-<QDAqHnZ+`kewvlx()vCh<x8X&f5dvf4++o|3H2K3H3t)w*uXM-f^i;zdt9$@gx0a{eiy>n(!1%vPwH*>A3)(ma00Kt~4j3hS0m|TvTaZ7}uoA2=G79&;JDatp>p#kp-q%bT@<^T#)5UV?BrUQBJiFy&$P&%mDhy;k`citveD!dE_eiBk*DMV)+kAHP2*AcM7o}elw!pXl7tJIDg8tr>ce0HKYBgSY0#5;_rg}g;4*zVWqLW>K~eO=*}VOhy1KNe^?*mNk1g;n~d5AG9Z92PXYhfq|s9R>Q!y&q`;lo20Hx3_KdBzYF#$+nk4RFrU{~~j|cZgJ4p6_8;-UZjy4?B;Zw{JfM2DG$WTwhWAmboxPa0k5yojC1KotZGn#01DdEgRmi132$wE&q@_)F#n4wdy@<wdu?MU{8&qn}1TqLKlv_2=G>q%^MSGUm2a?sUslHdO}ow!$h=6eyblbmMlj&4*HrIY*tK79clNkBc2{(|7|;CCeDuNJXlHE)X2r?C_jmgv_{>zme4ia>k_OOgBm{92ww@hLc@SZ?(w-fR+c>7|so74Wk$^b^n*Zq`|WSJh#b9a#a!R?l4}wSJ|wo6NFP8^Hg6VyA^_SI#hs++?_p?3G5A{Xk!l`x^j0L=M$qpkK}7xG}=H{dpM=F7R&R=TtkJWXCqVcII8SNR6M5t{3geU<wPeHxPjTkb?ZXZ?AjKZDq&CI~tx2zpbJ2bMp-GmJ^=Rla#&@sb%)s%EvN!2O%xgnQ<=kek3z+$G(8&jA3_vBfwv0Xw+7(KPW2*^?ty=@lWOjlZh26^a-P$L2Y;^qEC8}`mgipauJ}~4k&0w6Df>8NmpMu*kngFj999!gshU=3XWiR+WD9l9`rS5JygpYEjpik7T)SK0`$=>=EuPQH%snCS@D0)@g-88xm))E{pv`}v;E<ral}O|2cP2i)~7d~BnJA)3+DGf40@*3jAGl$*OJZc<T#p(;ThQf$jke^XpE=v^k!`7v=+Nhedb-54D4ULf;kb<n;wMTvF8hn(NsK$|AG4Xyt)1H9ht`fzOn&-Z^DqqJVK6>NA>lu5cCk85&hk}3eW#Q-{_wMfALvx`aJh$-^)?7kb>J{FXJgEUJdoYdB^ag^+z9*c()M$g6JdI|H&X-eggke7<u-cRq{3SBuW~5e!%}6%<`sKf%=?Kl-8=PiX%%#P`plZoWRqk%Hk9p|EvI#(Gz=qlTXJ$#z$L{Y6scSE;s20hFezp3+_KOKimWQZG2$}z{iOUu)gmmebqfCaV#yfS$-*#ZFN2?0wV|fat_@wo?+E*_uZH&dAlMxbn%jN5xt8<q&xSpWXhBsZnwjK+P-i<>^GPNpU)bxC+oQ6ibm>NP~?xnOc1HNF?XJ5C5Mx0-WjXflqyi)ZzbLH@zB<+057CIDE$*(;R|e=XZt6SH#c1c_*;-=Y($)jrv7Qr_eg75m~^<B9^6KZ40S^R{~OQt?l|CUN_y(5`4{HSKmx6Bb;(26KSV$-#y`sLCRv#5FOkcjYp%i?bjO6fd`nXOGsGX!7WwUgu4`mgh(7@MQ;X>w(D@f%Vm>&3M@9p5^`Ekk@+_=1)VV<31oWdftw23^9KlbWzOt2t6zl=~`2*mGd0o?57OW33P!~2q=FFVdoqt}KW#BeA{vbc)xyeT#5}}`hI0AdK6X9(eaj^d)p&odKyro`x90~OGqwi(JVhF)kxPE<hb@MTnbvpf@7}V-Ha++^grby&#4Udb;VyIr*?tWp$c;O^y^0+&mWL1<p@R}XkVVA;nv2G^!M#K2yFVgG3dIzh5sM@C_#?BA^|4WGw#d_pw^CmC{!LPsi2UoBB`~U~c^92H=zToGtL4HybWx(GBU5TO*^2>aUjq4nx73hK!4yJn(&y10wH`a^iEhMx+eVQPC?jCPr;-e_*x%VHCiMN<30^qM!l>>j11M)NU_XPYTxobolTCAylreNk;tf6s?j<Rk>GP%F(@g^8O@CeyCuj{@RSL`^)zwr5NW`~p>^fq;^u$P@R>aUfA>dto;<VssX_<?dSitd+F67EkP_O!|R^mUj2M~6lEKP^w)u9#1W;p_3^4o6>~rS<<<_kRCczlQJ|puW!*@#)0hJOnKigkRLhACtVg6i$&Y#&xP!nK;q@dss)}ALfEellCKyF8fm&t{QXO&7Dn!y7+<m^TitvCuHV-I?|fL%1vo`V5!{Y^Qm#9-`jQ9zhnmFe1mma4ES@B+BuYAbz$MixUuSz!e7oI+(i6Ud5I8hIhB9|{$pwr@SjEB&-p9H0HWXgF~(CIxz4}!+m2Ra<Xub`3g8F7yP0_YFIytaP{YwWe+Kst$4O@SN*z93NoPXeW@A-Q#R6#!`PywQes5CqDJJlT5s;nX3Dv!Hk|?)9gtmI>DxT27@!K9Z^4L<+s)&{?^g98yxv<6i%ffX12ROcFdpEww`XD|oCX#}zV4zPwmsV2yVSS~pf!~*;Q{0T3RM*oTd<w6Txs(^5Ynta3S39$IY8r+Nl6Ct3tpSKHcYldO1XaxXi}UN7A4qXPABEU6n&oW(|F)I+V?s|S!2b8u{J+Ex_V>E}CUia_s1kGOiPSnbb>RDO)kTvuWi-A;-n$vU8PS(#<LR%2ZO^s%{R@k}r;2|C`DuaZi?FW-yJztm><{5bfZvvDLYK|ULipigc|ZVVaG|UQ+d1`_&35&7Pcdel3|AG0c{KcXCe#1q?g*0AxGTTHqwmpb+P>r#P~X>pe$#zFc&`5de?QWuHL+nx;dRk6P7nq3;XXGjuks?C2<oF*zY*>~?dSvhOT*v`%oK(*;V8Kr@ORFkKreaKBEL62zYk;tUr26vVL;aFvswO!zYpWv^G$Gm=<rdzf^pm@Yco3l@Z)l$2Oo#*#P^MT#n_p6;`_}X#81Z0&klGW-&uSxjShD7yU)6;wc(c@!5LGgoTvrMxAmgsAD%yWAJ!K@|AF)8*HU)B)L7?+jXoffUqOFcpYklo|0I02w&Vd3=r^E0xzlj}ld!Wy;TJk)57z%X&`;;1&%S0WTL~%gE+#F|rD#+11-O6m`ZMddsQwAt@a-|9H4<_@q|5IQzE5v9C>@J61N!nivY?Ha9O`azihR}0j`V9ssxR=@-ax+q{nut&`%1#-Bm?|3YY4v<LK1Wo35}8d45j~Qvgyvm>M;ZHWyu-}J?sT~;G;0Jj)Ovg-yaJa@xWgOwSE2<e473Lb0=j5y7an+x=+39m9eTvGCz}JbxwLCUgouJk2f9E_vRA*p1<HPQlDCL{>kzH8U^;hqRxRhMnURO9f1tbXDnENf5H0NE&=|1=&Gw9V!_&$F$?ZRQbeem$??G1`g-4g+aB|;!<+x-`e6RyRseo;rsSp`xe4;$VuQ?`nWen3*-}(i5{4n2_Y~Bi56rEv73t5+Wd4%G4lW1y`<~z6=M2>a%Q$`%`<%~pHBI>QwHOTQLBhtpK)*S%x34|=a30iS#0hdi|ETJ73)cI8ckdQ#2kZ~Udi}4~>noGOl5m>UxD(vJs^-WqtQf6R0sfBWdN3#T__YD%FWi9i>v|;rUXge=Ewlnh{ux!5#*}|@5AauGuKxr7*M_>!yPy8&%Ei%jC!!I4tfBOuj==9z57k-myG#>h^DXWtUERnw>&W&6`k2FO3P12zgSxO#@6QCwj86FW+7bCXz6l^2_r<SoG`cphU}<4;%PUJozAXn2`-k0|O-1`la7cdv@bB|4=^+1J8>%`8am$2}<v!gTP5Jxp%FK*meS`0x&`5Vh*33{9+iVhL972nze8E~lK{1v<8DAki?{P=h|GlZ7&j9@D-bjN=ZzKHW-Dq=TRKvb)n>)r5TqLfPa|{7KMlfYCKg*H+T~4*1>E3k!Ut?}D*RT+NN_Frr$n#y!df_T)B=<~9$+;U})GbkVSfquz6V9x<l8!@_bjO-m4#&|CqWcE5_)81-0euAbcOxUG40QTNH$QwT?0cR;DqL6je0DxH9e729GwaClwPZeV62JYR|IlxT%r~IR8k|>oS=e&x;ZJq?z;rk8ZzNvsN{-OQ;z#Iiywrc|Hv#5Ok5+^o7IlrSrtXVrI0f{T1nIAS^&g+bF{kesa*1yihS$vNza0nk*~@#zf>s^Ai0`;C1NYumqM6gW{$m`i80gC|=`~_fxQlg5$iB?5O?Q4Ld7A$ihkjsr;D{q3JMrwZ2;$E`e=NoS7})DV3hc<20eo}iza{oP{>rMzaqzHc&c9vNl0pi)BR{k4HV-_GzBCa@D{%btw9qP783^__6Mip=F3HWqI)5^e5LQF&tWL0MO+GtJ;&$5T`>UC3=-VtI*SrGuZ<nW>d98M5X6RyoZ}5EN!}%Wdv9Mz()9Spo;T=_S5gTpoPB;;MJzawOHpd^08g{q-LEBj9B)|Oe!@4Dr<H7!+?&u?`GB2}$@`Fa7VxBBlo<g@*htalZjy#fN4gvnta`$iC<MK)DZ{3+V%9MNBVOnvufLO4);puYac14(t*82th6lN_qzbKppU55KJV-p&Daqy8zhUy~2X}t@xc|&(RJK(}4B>!~!0^rMwIt;%@;Ymwko|AS*hw1CvO<9S)Ga)tItI<8*Oq*wPLRGd%mb~>)08$?nMm;aJxZAd8-We175dAZQDdW)t3tn+Fw5Lw|3gPs{ugtb_k33?8T(pUg)#XP}^p5NRH&FlKZxo0=gY_*gmypIs&Udq^S9uAUYdqz#yia@Qu?AOUo8N)rUv^Ir=;x0qJHF<dQ65F7Hd6a9#j<k~_4<Cc|0mG(uhQrf)V{~D^b7j_Vg&Gi$E6(_hmfs%R-&2xy8g4RX_315xJ1%vlcx6<61{$-C{HO$r!w%Z86y`hm8}rRaxFan(DkSB7P|VJ!&jX?K>Q!@mk}i5bEH35JJ&x~zUQ}`Vl0g~?j*1E=o)ln6vT|oV4xm5-F)PO`99!>((e|__pNPs<;-s-N6XxUZhpv*f<^+s-%n0LrB_YGt)^)zJHu)7T`MH0wi;c1HyYg;*o141X&7QdAO0WcGdgA*=}+C(txuxrc|V^)ZOy`Z89#84o#lVnKX#fs-;S~{Zs>$lcnkJGy#uazUF92{{-4dC!B-k0YuYoUQm1cRk3M860Y8BC)ia89{YMO{-(7Z`(Dzu%Don0<M(1||{I>x5t8F9R<lF23Vqg`PTS@63%lH_?r$(aN|B@zUz6&1O-!0*O{=`0HG92ljE!64P`IIDgU4L&|nb4Ft=&5YMg7`6t*Pp2)gZ=UK^Ir+7>QFe1^3X$i&abq46{C3V_BV#aVUrXUhfwdk$7Qik?*0JdW#e%O{sf0!up33buaD0n+2;Kv;bzSLxN0hp`SbbIh9Ro5OR_=W$e3j5=3g7|q@ycgex25u?ORv#VgCru@BDDDz^ZtD4HBOVE_3?BXRbd8p6l|{eoi0Hf3NSeaWd#BhhOW_F}j+VomleNQrW>=1<${H_vz+8U&s-D|D_PUu3}y7i~-aW5+io!zNP+}ffJP-1pa<T4fI+2gmaK?{?f%>!?j=@m*3D*bo0~xk3(ujNc>ZpAI_8i#9U*lWghj}gZLLXzf<VDE!wBG^kT`GXU0~?;Pub-Kal#R9}`ZE#=-qRxPF2Ve4p*_EH`-0F$4Z-+R+H<F9ZDu<Hsc8pGx<5lZg{4^a^r&bt=-o1p58cM46-TrbRyTf1Fonm#4InTzXNy=yLLrcWhy+B4C4u^(oe!Rdi`bG0>M6og__$J)==jt53~qgWwD1(czJP+u-?r<iQ+6uE&_YqG{g5m_0oI>JB64EC1Rbb$af~Z^2y|n7!Zd7k-?pPo4g2er6!(A#)@i=pU8$qnMKN0~>%o^Wgn4$Dh8s{1wjlU5zsLDJ%(789iUHvUy(rw7q<<y8eMN^eZ-kw*r0t!}GD6q}~}#w<=n8=CP$$E5Z5i`h$IGI+n0Krs0)|4bWG7cb}<6eHv?2X`U}}uD)p5>s#(Sd$kkNtPy;jjsIy_-|Oc8r^n0`?d(`nt^K!wZ86U9{g6*7e>lh*=jooGeNEz)D^~JWFq$Q8GCY6(J<b<8{dl0(*{L|P`JE)?<q|iUi*=KKuggCpzs>XFT0C9gHA(Cma&$Zva;R=a^ysG_Q<8iT{L;-g06y=e^iRc7zfsTLFVXR1kfap8-}Ayrbl#+I(7`M>`3UfroeUj*UDcRM_8-C;7>qfHcbdTZ<vh^O#{6Arv-;SSpIaoPIgPpDYSFib;><ed=BvvX$Ng`_v&FY^!pzWPZXuO^jkErU+sa7bJDMDgxs*w=I#?8J&U)a+tkmBRDw#2sZ=d@<p1U<CfaEi~KHQe1)6X!v{O8?VbSeNR`Zh0s2+s%q;Fr8h#}{s>d`jZ>idTisH$EGFFE$K2_)UNzG`Jw_Fs^?>`%zKS(Fat;8;fY3yUw2?{5zW;NPkP$|A*|%n}NSJ6?YWq=Ce<c`qJ$W*4K`@`MFicHU0eybo+EH{=e|^J%s;*TPQb&GLZS2#2=|I;17}c!7Kg!1pa~Am4KhVd#2YPCg-GG$xLomw-QgOGF_Xm^WPwUjDs%`IH4T#8Nc34yiaMKp5KI>qfu4`Yae|tB_rp9{x_=^?!R1`>)%Xkh(+p=3-i@4JvKp(EcpIV5cSRlL#{=IVOkCOTJ`Mt0sYSPV4P6(>H8PZYgf2`^9tY>96xb8Su1vf=VvYgfd2wAbJ#OPpC3_r{bBw0_?JEc`e7N|e?s`nN9Rupu7<<+KmM=%>G%F=tNP44w(=r2LCyi^cgHO>BquK*z#O^X_RW93q7|zL-sAJC13G+OZuLmJdIspjWUKy<o*gzJw6iyG7c6Oku1B-E<t6^A|MmUZ`mLq`eCT_i<^T54;I#C;zSY&oBH|;CpvkDSM~mB?RP&m|_=%aqwKqH`x)DVK{z!pFO}lI0{^Vl6YoE^cf8A{wBxPw~A>~C1y0NbRkKF%iK<+oK()klLJrMX;6l>f*<T%{FG91NUXg5|}!vg=vI_}$MA7;LL_Ixc%9%-mMqmMkcA@59!6+8L0K-V%T{PL0wB-S7Y_@ka7pbwR&A7b?Nd(5Z%OOl`<3*isTK3)H2<983Kl5!osr{7&g;qBPNo5Lr4e;?qtAIQHSRb^ZcfWKH2<*5VIXmq_glbCH=`ip}a>EHXElk~Y@`TMh1l2Cenbu=qn-7ti)&R5Py@a0|<EfB;P==TKN|8_s_=h^**&*HC)2+xmFSm$_MQB1)vaQ{@_pI)qA|JMZApXu&j==GQX1l&I~EwX!2C)MX~Gjc!by?!}x-toOY`r?EBI+-=$X*1#b^UE)3-)QQe83*iO%;{tFg;)L<i~n+ePj~+hD=N)1K=k`zO3!2@J9izT?{)kP^P6SIi3lQQ*q)b11^k5Q55wTQ#Kh2rK{Kg;ZZ!2hb}(EY|B<0J)WXR6zuq4*L;7!X^SS?uKkxZtIow}B^dZefKOgPP#_IAz=O1j}>&FR3xf`OtiNwhjAr<8QL8*=(fPPpTy2SW+c%R)I{=@yFml}heNk^Vapf*ArO~)?|K8479M<0KFtFrkSM%9Lki}y5Y5#L?qpyQ`HSl`dxPlbNc>+`?N-{*Brt)>+uH#{~-zGbmW<zk#A?~bPNx8<!gv#is7UrOA%On3jr_3!)>*jR}6*qe0r9f|ujBQDI*x|v+gK?m<IQ{qX(9)1&nje}a7)|krIbX5mA4su^o58YEU15TFt(ov%naTClR!ASml^;oP|EhID`{GhwP`M>lJ=J4nLp|5`B@Q<6^8iVH}N9uI_>jdVEZ+8;OE5AF=&S1)pu79qn9g+w;*_^c|A00?~Wfz8S`~NuKIe!G{^<lc1IJes$Z#=j_eirthf4g7$xBC$;BX5jV*Qv4M6``~EfztdRvY!~S"))
-    exec(bytes(_v ^ _dk[_i % len(_dk)] for _i, _v in enumerate(_d)).decode("utf-8"), globals())
-except Exception as _e:
-    _s.stderr.write(f"\n🛑 [LICENSE ERROR] Invalid enterprise license key: {_e}\n\n")
-    _s.exit(1)
+
+def settings():
+    app_id = os.getenv("META_APP_ID") or os.getenv("FACEBOOK_APP_ID")
+    secret = os.getenv("META_APP_SECRET") or os.getenv("FACEBOOK_APP_SECRET")
+    redirect = os.getenv("META_OAUTH_REDIRECT_URI", "https://omnivoice.chat" + CALLBACK)
+    if not app_id or not secret:
+        raise HTTPException(503, "Meta OAuth is unavailable")
+    return app_id, secret, redirect
+
+
+def sign_state(data: str, secret: str) -> str:
+    return hmac.new(secret.encode(), data.encode(), hashlib.sha256).hexdigest()
+
+
+def save_metadata(tenant_id: str, updates: dict):
+    existing = get_tenant_integrations(tenant_id)
+    fields = {field: existing[field] for field in INTEGRATION_FIELDS if existing.get(field) is not None}
+    fields.update(updates)
+    saved = save_tenant_integrations(tenant_id=tenant_id, **fields)
+    return {field: saved.get(field) for field in META_FIELDS}
+
+
+def graph_get(endpoint: str, token: str | None = None):
+    headers = {"Authorization": f"Bearer {token}"} if token else {}
+    req = request.Request(GRAPH_URL + endpoint, headers=headers)
+    with request.urlopen(req, timeout=8) as response:
+        return json.load(response)
+
+
+@router.get("/facebook/login")
+def get_facebook_login_url(
+    request: Request, user: CurrentUser, tenant_id: str | None = None, format: str | None = None,
+    x_meta_operator_key: Annotated[str | None, Header()] = None,
+):
+    tenant = authorize_tenant(user, tenant_id, x_meta_operator_key)
+    app_id, secret, redirect = settings()
+    nonce = secrets.token_urlsafe(32)
+    data = base64.urlsafe_b64encode(json.dumps(
+        {"tenant_id": tenant, "nonce": nonce, "expires": int(time.time()) + 600}
+    ).encode()).decode()
+    params = {
+        "client_id": app_id, "redirect_uri": redirect, "state": data + "." + sign_state(data, secret),
+        "scope": "pages_show_list,pages_messaging,pages_read_engagement,instagram_basic,instagram_manage_messages",
+        "response_type": "code",
+    }
+    url = "https://www.facebook.com/v21.0/dialog/oauth?" + parse.urlencode(params)
+    if format == "redirect" or (format is None and "text/html" in request.headers.get("accept", "")):
+        response = RedirectResponse(url)
+    else:
+        response = JSONResponse({"status": "success", "tenant_id": tenant, "oauth_url": url, "provider": "meta_business"})
+    response.set_cookie(STATE_COOKIE, nonce, httponly=True, secure=True, samesite="lax", max_age=600, path=CALLBACK)
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@router.get("/facebook/callback")
+def handle_facebook_oauth_callback(req: Request, code: str | None = None, state: str = "", error: str | None = None):
+    app_id, secret, redirect = settings()
+    try:
+        encoded, signature = state.split(".", 1)
+        if len(encoded) > 2048 or not hmac.compare_digest(sign_state(encoded, secret).encode(), signature.encode()):
+            raise ValueError
+        session = json.loads(base64.urlsafe_b64decode(encoded))
+        if session["expires"] < time.time() or not hmac.compare_digest(
+            session["nonce"].encode(), req.cookies.get(STATE_COOKIE, "").encode()
+        ):
+            raise ValueError
+    except (ValueError, KeyError, TypeError):
+        raise HTTPException(400, "Invalid OAuth state") from None
+
+    tenant = session["tenant_id"]
+    destination = "/site/" + parse.quote(tenant, safe="")
+    status = "oauth_error=meta_connection_failed"
+    if code and not error:
+        try:
+            query = parse.urlencode({"client_id": app_id, "client_secret": secret, "redirect_uri": redirect, "code": code})
+            user_token = graph_get("/oauth/access_token?" + query)["access_token"]
+            pages = graph_get("/me/accounts?fields=id,instagram_business_account", user_token)
+            if len(pages.get("data", [])) != 1 or pages.get("paging", {}).get("next"):
+                status = "oauth_error=select_page_manually"
+            else:
+                page = pages["data"][0]
+                page_id = str(page["id"])
+                instagram_id = str((page.get("instagram_business_account") or {}).get("id", ""))
+                if not re.fullmatch(r"[0-9]+", page_id) or (instagram_id and not re.fullmatch(r"[0-9]+", instagram_id)):
+                    raise ValueError("Invalid account ID")
+                save_metadata(tenant, {"meta_page_id": page_id, "instagram_account_id": instagram_id})
+                status = "meta_accounts_discovered=true"
+        except Exception:
+            logger.warning("Meta OAuth discovery failed")
+    response = RedirectResponse(destination + "?" + status, status_code=303)
+    response.delete_cookie(STATE_COOKIE, path=CALLBACK, secure=True, httponly=True, samesite="lax")
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@router.post("/meta/manual-connect")
+def manual_connect_social_accounts(
+    payload: ManualConnectPayload, user: CurrentUser,
+    x_meta_operator_key: Annotated[str | None, Header()] = None,
+):
+    tenant = authorize_tenant(user, payload.tenant_id, x_meta_operator_key)
+    updates = payload.model_dump(include=set(META_FIELDS), exclude_none=True)
+    if any(value and not re.fullmatch(r"[0-9]{1,40}", value) for value in updates.values()):
+        raise HTTPException(422, "Meta account IDs must be numeric")
+    return {"status": "success", "integrations": save_metadata(tenant, updates)}
+
+
+# --- API-Native Multi-Provider Social OAuth (FB, IG, WhatsApp, LinkedIn, X) ---
+
+
+class OAuthStartPayload(BaseModel):
+    tenant_id: str | None = None
+    redirect_uri: str | None = None
+    scopes: str | None = None
+
+
+class OAuthCallbackPayload(BaseModel):
+    code: str
+    state: str
+
+
+class OAuthDisconnectPayload(BaseModel):
+    tenant_id: str | None = None
+
+
+def _resolve_social_tenant(
+    user: dict | None,
+    tenant_id: str | None,
+    authorization: str | None = None,
+    x_workspace_id: str | None = None,
+) -> str:
+    if authorization and is_internal_session_authorization(authorization) and user is None:
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid or expired session token",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    requested = (tenant_id or "").strip() or (x_workspace_id or "").strip() or None
+    if user:
+        return resolve_user_workspace_tenant(
+            user,
+            requested_tenant=requested,
+            default_tenant="salon",
+        )
+    return requested or "salon"
+
+
+@router.get("/connections")
+def get_social_connections_status(
+    user: CurrentUser,
+    tenant_id: str | None = None,
+    authorization: Annotated[str | None, Header()] = None,
+    x_workspace_id: Annotated[str | None, Header(alias="X-Workspace-ID")] = None,
+):
+    """Return connection status for Facebook, Instagram, WhatsApp Business, LinkedIn, and X."""
+    tenant = _resolve_social_tenant(user, tenant_id, authorization=authorization, x_workspace_id=x_workspace_id)
+    return {
+        "status": "success",
+        "tenant_id": tenant,
+        "connections": list_social_connections(tenant),
+    }
+
+
+@router.get("/{provider}/start")
+def start_social_oauth_get(
+    provider: str,
+    user: CurrentUser,
+    tenant_id: str | None = None,
+    redirect_uri: str | None = None,
+    scopes: str | None = None,
+    authorization: Annotated[str | None, Header()] = None,
+    x_workspace_id: Annotated[str | None, Header(alias="X-Workspace-ID")] = None,
+):
+    """Start API-native OAuth flow for Facebook, Instagram, WhatsApp, LinkedIn, or X."""
+    tenant = _resolve_social_tenant(user, tenant_id, authorization=authorization, x_workspace_id=x_workspace_id)
+    return build_oauth_start(tenant_id=tenant, provider=provider, redirect_uri=redirect_uri, scopes=scopes)
+
+
+@router.post("/{provider}/start")
+def start_social_oauth_post(
+    provider: str,
+    payload: OAuthStartPayload,
+    user: CurrentUser,
+    authorization: Annotated[str | None, Header()] = None,
+    x_workspace_id: Annotated[str | None, Header(alias="X-Workspace-ID")] = None,
+):
+    """Start API-native OAuth flow via POST JSON."""
+    tenant = _resolve_social_tenant(user, payload.tenant_id, authorization=authorization, x_workspace_id=x_workspace_id)
+    return build_oauth_start(
+        tenant_id=tenant,
+        provider=provider,
+        redirect_uri=payload.redirect_uri,
+        scopes=payload.scopes,
+    )
+
+
+@router.get("/{provider}/callback")
+def complete_social_oauth_get(
+    provider: str,
+    code: str | None = None,
+    state: str = "",
+    error: str | None = None,
+    format: str | None = None,
+):
+    """Handle OAuth callback via GET query params and persist tenant tokens."""
+    if error:
+        raise HTTPException(400, f"OAuth provider returned error: {error}")
+    connection = complete_oauth_callback(provider=provider, code=code or "", state=state)
+    if format == "redirect":
+        destination = f"/site/{parse.quote(connection['tenant_id'], safe='')}?oauth_connected={parse.quote(connection['provider'], safe='')}"
+        return RedirectResponse(destination, status_code=303)
+    return {"status": "connected", "connection": connection}
+
+
+@router.post("/{provider}/callback")
+def complete_social_oauth_post(
+    provider: str,
+    payload: OAuthCallbackPayload,
+):
+    """Handle OAuth callback via POST JSON and persist tenant tokens."""
+    connection = complete_oauth_callback(provider=provider, code=payload.code, state=payload.state)
+    return {"status": "connected", "connection": connection}
+
+
+@router.post("/{provider}/disconnect")
+def disconnect_social_oauth_post(
+    provider: str,
+    user: CurrentUser,
+    payload: OAuthDisconnectPayload | None = None,
+    tenant_id: str | None = None,
+    authorization: Annotated[str | None, Header()] = None,
+    x_workspace_id: Annotated[str | None, Header(alias="X-Workspace-ID")] = None,
+):
+    """Disconnect a tenant's social OAuth connection."""
+    requested_tenant = payload.tenant_id if payload else tenant_id
+    tenant = _resolve_social_tenant(user, requested_tenant, authorization=authorization, x_workspace_id=x_workspace_id)
+    return disconnect_social_connection(tenant_id=tenant, provider=provider)
+
+
+@router.delete("/{provider}")
+def disconnect_social_oauth_delete(
+    provider: str,
+    user: CurrentUser,
+    tenant_id: str | None = None,
+    authorization: Annotated[str | None, Header()] = None,
+    x_workspace_id: Annotated[str | None, Header(alias="X-Workspace-ID")] = None,
+):
+    """Disconnect a tenant's social OAuth connection via DELETE."""
+    tenant = _resolve_social_tenant(user, tenant_id, authorization=authorization, x_workspace_id=x_workspace_id)
+    return disconnect_social_connection(tenant_id=tenant, provider=provider)

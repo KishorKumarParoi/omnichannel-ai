@@ -1,36 +1,217 @@
-# -*- coding: utf-8 -*-
-# ==============================================================================
-# 🛡️ PROTECTED BY LEARN-WITH-KKP ENTERPRISE AI GUARD
-# Copyright (c) 2026 Kishor Kumar Paroi (Learn-with-KKP). All Rights Reserved.
-# Proprietary & Confidential.
-# Unauthorized reproduction, decompilation, redistribution, reverse engineering,
-# or commercial exploitation is strictly prohibited under international copyright laws.
-# ==============================================================================
-import os as _o, sys as _s, zlib as _z, base64 as _b, hashlib as _h
+import json
+from pydantic import BaseModel, Field, field_validator
+from typing import List, Optional, Dict, Any, Union
+from enum import Enum
+from datetime import datetime
 
-_k = _o.getenv("KKP_ENTERPRISE_LICENSE_KEY", "").strip()
-if not _k:
-    _s.stderr.write(
-        "\n"
-        "================================================================================\n"
-        "🛑 [LICENSE VERIFICATION FAILED] UNAUTHORIZED EXECUTION BLOCKED\n"
-        "--------------------------------------------------------------------------------\n"
-        "This proprietary codebase is protected under Learn-With-KKP Enterprise Shield.\n"
-        "A cryptographically valid KKP_ENTERPRISE_LICENSE_KEY is required to\n"
-        "execute, evaluate, or deploy this software.\n\n"
-        "Unauthorized copying, reverse engineering, redistribution, or deployment\n"
-        "is strictly prohibited under international copyright laws.\n\n"
-        "To request an authorized commercial or research license key, contact:\n"
-        "📧 contact@kishor.tech | https://kishor.tech\n"
-        "================================================================================\n\n"
-    )
-    _s.exit(1)
+import json
+from pydantic import BaseModel, Field, field_validator
+from typing import List, Optional, Dict, Any, Union
+from enum import Enum
+from datetime import datetime
 
-try:
-    _salt = b"KKP_OMNICHANNEL_AI_SHIELD_2026_ENTERPRISE_KEY"
-    _dk = _h.sha256(_k.encode("utf-8") + _salt).digest()
-    _d = _z.decompress(_b.b85decode(b"c-pO4X;@R&x+VrlAYcYE2SgGn1PWMND+m_I#863uB#@8@kujEl1BHSV1ZvQ>2r9Iohzu2|AO*2Sizu{mTc#?Yf>`y4piIh8u3)__oV9nf*z5H^_nhbcUeDV58{YT*-fxk12w2n_`al{*G?X7~N-cL4o<sG|s_3oiif0T?uhJvP9eYGNs3w|red~#$J&dM&hrKf%`^J~5lfyXwUbCHUcGUWy;$(z>=5Z0neA-o3Mkwr18Rt8U{f9oU+e{O*TCkLMJ<i0m>#TqwFJC2ZGV0IWfyvd3P1E`9${2;4L9MXZn=HwCD#X#JW5f-FJF_aH)~ak&KXd@i3~*T0B)qP&upcVo6X-MUl<!FclSs=WaTV42K0jD!IMzl>;+|BBxTNm`q~WNc>>Tp?DYpBk5htf)xXYyIVB7Vl6ulAV9wo)WYO|R&!E=Nko~S7MUwnU$HLZqR%t1>tiv>v9H!<-|2HmIF&N)dV)m9-OeqDZQ5MQ4s*5I)VcaGIR6A_;kUo|R`w4tLp)~F`>bro88Gz)D=oOk3lVeaH2gInF6obxd)^mNDU3c8O<U&}Y|ze)=AZb>wrQfSY=!@KjZoud>8Mr_s3(#|!!udv-Ck@BCcvL8@*ohzMovW%*IZf=)_?Jp8w$ip_20;3xvDoX3-swup(KhcW33VTM{8E(PvYVyJxOu7fQ2>zJ(z%)00tV`dclceETVb2JQMHFFrk-$KDGA6o#(0ec1v~_dsl!dqr$4mqDkzV~!mT)xheIxTnZ*H0q{2THAFXsYPbKvbX4C1R|1;KpYPEmktA4xGi7*V;X<o2#~Bpc~h2jy?rjp*t_TfNhRO*?M4@Z%Qw9jl2B66Xg}Y%t5Tl6uZThUjXJ-C*+zDk<N+@H|`bO~l2g3}q)Hg(&b{q8D@C4Lf-$+WO7%M9M6?|6vp<H|osSX*jKtnY`+~f`rH3ZtAbg(4o>&eSX!-fhQV^Ps1+g&ZCSRzf2hqeJkvIABhvx=O}JMbuXysd8{9+B{=Q+&0$8)hf`())<@J`h_QG5ImUR7H#?bXeq_g~hmzD*YK+uczeyKgW9(Yz%a%zc?4{dmUMnkm+Hh+d`la~4i+yu#k8w)&`o{x8w+7kRISJuDO(T8}bCy1pWGu)@_xIR)z*f;f>Z<TIIuutnqPMk`kQla}-bA>PY;4+fPC%j7?AkOZD6H_<a7vod<-FtJ+nXb4Z+xCI&fBn~>nhsA?GcmPgt}hgOU~JS@u8l7FDX_QrvmkHcrUK%QuKPe0fst*HPyY@vDIzt>vf?WxLD6^mUZ-L^-Av?t+85K9z#iI{a2^grWRr0<&DV`>zEjgcXsIAFfzaEq71{BTqB>=6jre1^}?dN_IsbOJkyNW`8ysv@DUy5UU)>EzE>l0a8`xYT77;WFTP^5Th||%UDP+tA8)eiS&^8}g8KJeeBCsir?uS~>R<}$hhq4BmZ9KS%`gMMMUE|~$Vb%8bFbiI?ZyGiv|{*vgRuDSrnGw@XtKt4>4RzBhWPTzT^#T7?a>)d3j-bw-|PD4B8p$-aO}fHiOjsKC)R0gkIC+0>!B)S{3o%een;Vk%(ih@)Lier7`$K3t-ti;^xN^RR%6u`k`m=E&U<kEOnBNn0oiWS$#jm?y#V#M^a0AF8yz03t1sCjtAM~UoOglylZwlat*w`U_@Vk8Nh?8t{`YN084SB{FCqJ9-<IbkG^K<1l)D6Mqeew<GJ?^Sp~US4^`E2sG7^c)QrArC$vX+oWcO9I^mK<{<WL`)BOQGk)EDrVt_?XeP2%(mn4!#7OQ>QuKYLIg4tc^Z_zbf1Ry6sR)rCdFjR4<dCxbIS?b}Q|N{YNp>_!{|#szoBqp0~-PpSoaUj(dk1NEcdPN8}4&+}c0yW<pCP0Fm;V|oOf2c~us9K&3&bFnwKOA<cWufGO0xgE}L4=FdHU<$!$L&wOO>l?(^(m06B<4REfB-9`{XJaxF%0|qLwe&c-0~DW2AQg^(*p}ObyVJtP<s<<7BkB^j1v}7A(`VG?-Usq{cILD0vNFp*CsQ#;*`H0Kq+@1L;?>*-Yl{JYGQT8nHvZ-w(u^J)4=~P;|DxIlH)*C3!}v<2Niz$U`-7B&{*4-j{NMYx(z~!oxd}h)4(ii2n*#SA7y1)AmS?7aDd^?~SwKlTlLPo6ZX^#bq!P6|n&JM!_><p=u<-i!uou=~$}Z$00j?ir4B+nvQn)|U;I#P4@_o-H!r=HGZY#fRTrZ{{y_2r7Kf}ET_)}Ztw-R6N6!0DDm+{m$vQ#yT49;!Os8FX>^Kkw}>3(?f4AZL$J1`0E`<49;-;dD*Eq#1lP2^wx(odhbV8hMU8+@2bK9cn0p#`^B3da|CdxwoUC({dum?iQmF*in1^ln-0e+J<zJeWeO@rM52(F4aPX~FhC`hc1pQu#nn3h<TewyIHjO+(yMm=)|UZHXc2_@5Pb@*%^k$7CyyZB!rBqbBon{)hhT*YQ(+RZWxTeEAU)aXu#LD?;x?G&MUI;4@b1$xLGDH?2JvNAxJnK(8atGXpLX#ulP1KaH&|f7idCCX(A?&zkLr`QvFQDtG3V!T&!PU%6a=;mvTGsHFD!xj<WCkI&tGept`HL-&7W`!-^lHjj^5zJF+Y)d=2Li%sOg_)(KQGEclV{*c?r7HRwPKhiUwaSt6AEIdiY<pTY80{;&s@ACaqr|)0*nczoVOy}6`vnq0q>SQm9H(&+v|FE>f!QMaTu&2KHs1ph12O~SKYRW!n!0aPIqVFN!jtGkAvlH=n#0;4-B{<d-O~{FB83}~>>tJ{`^y&wAUST`h5%5D(O6a@^@at7JO_dy^MsIPjJS)5(L*oGd!|<MB@~T7)AivhI(x;4&Zp*Dwmi`4X^!<PFKER)app~^lY>RAG{2TWpDy9vCS_#`kW=8dr4h=*4?QtJ0?$!Pib^No~oRcm>F^1Nu>y7$n)%5(3^Y<Act*^!3C-JqDdeR?Q;hb0NH$M?=J^}bE;oqQ!bJ#1>6&)L7aYb34ri@{m7x9Zg|Ka*tVK0d9YKUo{6e-B`nRTXfcD?hd%-V?4!xaCHcVhU?2DRL$;U?lEb-+KgF#}pw92(MCW_);Z(LS)vGEx4X+5N!lX(s5Qr|+*M&N>5s_UmjErfk>w2Nof{_-L6kyEYWy$LLg^0_FVJDWFA^nG5P;bsp$DnD5(}n1;~(4jAdtr$8UeT?4DIcP3Nc_;2`pp>Lya1U4CGRtSvp)m0-T<svx8``)LQIKlJLkUj+T)1`kT!hBi(ZLxKVtH~suHtV(cR{WAm@z!SXQH*)w3xDo9_PZXZ4&2vZ>U{em$kHt6|MTm-8kL2e$)=yiRZdc0=nwTj!|~G0JRaxW$JV?`<L(iN9}~LyCbFW}NPED1IGL%$&>z_;4gmd?K>kkWze3&De=qIbMhQHT`BHq0+_;ki5>xHQ@L+fB4S)~X=A*}78~;oE*N62{O}enV`6(M$s9YVwqSc8zG(_ZU`{Uds@7rtsN`K0xggB5NJRdv4%y`;bfvKpRDX)4}e|&Ez<3W8tG9gYoF3+E5Bwja7!!e_ulU`GE5CFfhzxoQ*{YXQ}52+m`$va+)?|pHQ{y!sxE7)6>d^+~(`iuL`j$efV_~5pJ{NVaY*I*iCH}~3z_O+t{{yiyRK93|D<*F+eY0@tA)))KLvcEvJKZyeKw*vUDXXq5cOW(&MhTS=(%EI|n4CD_t?48{Begwj)NT+XE!5HELNA*|4-iZ`ke$sE%K;M+^<T&R;JH~nMMs&dVbrxPCcTYqZzka@yAqQtQ7A>mh^V7}A@RH9Jhd0HUc_P$1v(5pfq#IyAX^8lK3D517{I#E=d;i9d996}%5I13x7|PPW6!<XBMBE7bcROwq@K^Tm{MMIs5~58s)^)<`VPuc}rxaw=KOp~p4DRoRIhseW*$#f9?`h#xoj;?Xh9P{74ypC>T>si{-)fX}Yytl9G8{jz5qD=nWqLH^!Z=CU%6fadvq3uM;7j__gzkp)<((hXDatnNE;5zcsJNwe2`DU3;Hjh5+ze#blPF4F#JzSBxAm>q0Jh=09$eqdU<`eR$*qR#59^n_pB1fOQ_qK9iv#}fke4a#0O+5f^WF#KgPPhA9MHcgu^XmV2<ES}w-4m^>bcx$RlWDJzSt_7(7g}Uq!!ibKP<SND^pA~pg-{c3ls?A6sVt3|1A{-_|qi{l>hVk>|W7z$<Kf|w2pEZ_3Km`^+@D}stuv-CgB`w^x4p24+=l$ghEZ8vg4HsChw(SKMkwBYwFP|0sc#{wD(#P>3RRmlTNVa`vc!9^FG#L6#?l#!=NGbTAFP8XGOsXy?LF#<hgwlQ1JX5fj#3>EHsts@MV-(Vl&hxbc68uu78I`N{~JFPuL&TRz*14b*|W1WH<Yxr^8vuzb5wJ;>h~Q^8vjPmOdpJy8Wh*HPN<p?KjYQO6y7xzy4Aj<WC@d3xezSq|Iw>i~qqZn;`v2anNt1KL-A^<0%tC8+PW+t?&LL5|@{dHA#~m1p2G;Jtk>a`7>aD`!i~Hu?@7JRK(VfkO;7T+MG}?%Ip#Sea2428Cy;%51x;l^q*W4p!~2a&Ps3U^qb}SD}>L%$(@P`%w#pw{|1S<mx-<yUE3~8*jEhnb=XERXFo8cA?0Ce9+J5I%0M~G@TllooQe0o<1t9uRCq!I=}vo;g*JAm9@Yn$1FA`{81O^qzg@OeLiz#tSv+D9+GQgE{&FASzXVZz+}~Xe`6E{lKm5L;l(f>rxvN*DD{se{2#<bFGBh7@Uo{BpQ)x6b|DPF$2V1YaB<$O}1^HRJhyvlel$T!-LEabf<ZH6@ve`~?92eH_Z3j;H;0>o8xfhIX!~8ovO~Bo-*vV(FzvO)@37Ss|U-FbQV-9z?1=de!e<MYZt!a&tE6Fs`fdV}u9N%+&hR;ELovD>N{y_Ob`UdYG+JuWw>A0)dSXr21y<#wJOVE!`Upkj-lWV5+d0Lk}QZ~It+!xNV|J!}={ibO>{s4jL_ZI9=pzjBx5DPByIb7jHioEFKzxZuXAGoL?`juz-VYjy0@fzX&bhyI%Cn;)~Us?VH;D2~kL<k>QA6AY-`nVdNFTW;{InaJ4Dz}t18!yg8)1mpk!M_9dLLVJHii#pphO>5C8imhB_L$ekot~!BN)iFSd>bHrOgm64&^Lbo@MCf8-Y(N4s)>3Dp$!)&cl9oZ`BCz@4E5@K+$?A6=BpIo%ZfN<!+Xi!e%y^sjD0yjTSz}`2PQSJz5;)Qb0#C<`qBLA8$A(-LC_!H!nSC=i%PKHr2+lb&Ck6wQQ_fWjKTaa%5ie{qbN#7Y##6zPr>|HVQ?lCu205REOppL_^Q7?4CW`y4;*f24gVar|GpBF{gOTdeS-A4*~<h6^LG&BcXW5z?=Q^<A3Uc7(*JK_5-(al_?!Q8pw@_g1^%?RFPeauTqAEV9{xc^&xib}xptFAgx>)6S1v`AqnmHsGP7T2KgMVyvnTcZOO$>BXJozP_BK{z=3%7^*#8-GHvNA{)&PBK1O656&uP)!IE#S7b0J9D0<5ns>~{|(ls%yPci05UtPRd=gWq=`egDVb{Hvq~(kFv6+i%8EM7bF+`JXp)06v`LU1&$L9l&?T7Hgm{QKpPh&rS8lgY$djjjHp*Ea}h0Sh>x{OWfWt8vk;=4<2`QjkwYHIlo33l2#nFAAB#q1?Kai9zQx_#*Q>DI5rYV%1xYDfb~Pcrkw`!i-WkBC&M_8I`bM3@cXCm;vzY;hY&@kW9r1ka*A+&-yW3VZ)@bG$cBfJ)V$qecNw7_j?sJ<!y3Yp2E(f?-i)F>f4@p4=f-|MNmV|g!tWa}K93eCC^Uc%;LmfB^la6I-z8CPCNW_wgR|<JX=tG~!_Rlauyeo(quci)x7>pF>jBy>piiguiaqfGC8s_%rBBfUO3kj%O5!J&V}m4RCxJ=Ru+NIGMKBO`#eAgsqnJI-EAEW%dH()0VzOIqtzQ##Gu$NXXn_wIS8WtnihME=Yo2ZU8|+`V1+6x0^1dHV+nlrPufY7wj%d2^++V!lcZMGhIcXb^jUF7+Ec-LQv)Nhkm1G;yXC;0z=`XHO|3@O3V7@~BHpDBKt$#`9ukvIB`lL1dJ``w?kx;v6u@&q;d}k`m&w!$W_c6pNqP&@KXZ~$@-LB?gMo1e@4$d=m??cc1?GbYOgo=_6=D%K8t7R<DmQ$>_qFyh|E#SQ`g89)qwEX_`|D4~fJ0IR}jq_Dai}t*3{7d%>1cr9=%;3glf5YvyNaVW1{u6qii*aymTM>DJ^+y$q&v8R(8#+3`3{#_<Ur+xD@LP0|"))
-    exec(bytes(_v ^ _dk[_i % len(_dk)] for _i, _v in enumerate(_d)).decode("utf-8"), globals())
-except Exception as _e:
-    _s.stderr.write(f"\n🛑 [LICENSE ERROR] Invalid enterprise license key: {_e}\n\n")
-    _s.exit(1)
+# ==============================================================================
+# 🏥 Hospital & Doctor-Focused Clinical Domain Models
+# Renowned Hospital Doctor Appointment Booking & Patient Medical History Tracking
+# ==============================================================================
+
+class HospitalDepartment(str, Enum):
+    CARDIOLOGY = "Cardiology"
+    NEUROLOGY = "Neurology"
+    ONCOLOGY = "Oncology"
+    ORTHOPEDICS = "Orthopedics"
+    PEDIATRICS = "Pediatrics"
+    INTERNAL_MEDICINE = "Internal Medicine"
+    DERMATOLOGY = "Dermatology"
+    GENERAL_SURGERY = "General Surgery"
+
+class AppointmentType(str, Enum):
+    INITIAL_CONSULTATION = "Initial Consultation"
+    FOLLOW_UP_REVIEW = "Follow-up Review"
+    SECOND_OPINION = "Second Opinion"
+    POST_OP_CHECKUP = "Post-Operative Checkup"
+    URGENT_TRIAGE = "Urgent Triage"
+
+class TriagePriority(str, Enum):
+    ROUTINE = "ROUTINE"
+    PRIORITY = "PRIORITY"
+    EMERGENCY = "EMERGENCY"
+
+class DoctorProfile(BaseModel):
+    id: str
+    tenant_id: str = "hospital"
+    name: str
+    title: str = "MD"
+    department: str
+    specialty: str
+    qualification: str = ""
+    experience_years: int = 15
+    chamber_no: str
+    consultation_fee: float = 200.0
+    available_days: str = "Mon,Tue,Wed,Thu,Fri"
+    slot_duration_mins: int = 30
+    rating: float = 4.9
+    active: int = 1
+
+class MedicalHistoryEntry(BaseModel):
+    id: Optional[str] = None
+    patient_id: str
+    mrn: str
+    tenant_id: str = "hospital"
+    visit_date: str
+    doctor_name: str
+    department: str
+    chief_complaint: str
+    diagnosis: str
+    vitals: Dict[str, Any] = Field(default_factory=dict)
+    prescriptions: List[str] = Field(default_factory=list)
+    lab_reports_summary: Optional[str] = ""
+    clinical_notes: Optional[str] = ""
+    followup_recommended: Optional[str] = ""
+    created_at: Optional[str] = None
+
+class PatientProfile(BaseModel):
+    id: str
+    mrn: str
+    tenant_id: str = "hospital"
+    full_name: str
+    phone: str
+    email: Optional[str] = ""
+    date_of_birth: Optional[str] = ""
+    gender: Optional[str] = "Not Specified"
+    blood_group: Optional[str] = "Unknown"
+    allergies: List[str] = Field(default_factory=list)
+    chronic_conditions: List[str] = Field(default_factory=list)
+    active_medications: List[str] = Field(default_factory=list)
+    emergency_contact_name: Optional[str] = ""
+    emergency_contact_phone: Optional[str] = ""
+    created_at: Optional[str] = None
+    updated_at: Optional[str] = None
+    medical_history: List[MedicalHistoryEntry] = Field(default_factory=list)
+
+class DoctorAppointmentCreate(BaseModel):
+    patient_name: str
+    patient_phone: str
+    patient_email: Optional[str] = ""
+    doctor_name: str
+    department: Optional[str] = ""
+    appointment_datetime: str
+    appointment_type: Optional[str] = "Initial Consultation"
+    symptoms: Optional[str] = ""
+    is_followup: Optional[bool] = False
+    mrn: Optional[str] = ""
+    tenant_id: Optional[str] = "hospital"
+
+class DoctorAppointmentRecord(BaseModel):
+    id: str
+    token_no: int
+    mrn: str
+    patient_name: str
+    patient_phone: str
+    patient_email: Optional[str] = ""
+    doctor_name: str
+    department: str
+    chamber_no: str
+    appointment_datetime: str
+    appointment_type: str
+    status: str = "CONFIRMED"
+    triage_priority: str = "ROUTINE"
+    symptoms: Optional[str] = ""
+    created_at: str
+
+class TriageAssessmentRequest(BaseModel):
+    patient_name: Optional[str] = "Patient"
+    phone: Optional[str] = ""
+    symptoms: str
+    duration_days: Optional[int] = 1
+    severity_scale_1_to_10: Optional[int] = 5
+
+class TriageAssessmentResponse(BaseModel):
+    priority: str
+    is_emergency: bool
+    recommended_department: str
+    recommended_doctor: str
+    clinical_advisory: str
+    escalation_instructions: str
+
+# Legacy Backwards-Compatible Models
+class ServiceType(str, Enum):
+    WOMENS_HAIRCUT = "Womens Haircut"
+    MENS_CUT = "Mens Cut"
+    BALAYAGE = "Balayage"
+    FULL_HIGHLIGHTS = "Full Highlights"
+    KERATIN = "Keratin Treatment"
+    MANI_PEDI = "Mani Pedi"
+
+class StylistName(str, Enum):
+    ELENA = "Elena"
+    MARCUS = "Marcus"
+    CHLOE = "Chloe"
+    ANY = "any"
+
+# Vapi Inbound Tool Call Models
+class ToolFunctionCall(BaseModel):
+    name: str
+    arguments: Union[Dict[str, Any], str] = Field(default_factory=dict)
+
+    @field_validator("arguments", mode="before")
+    @classmethod
+    def parse_arguments(cls, v):
+        if isinstance(v, str):
+            try:
+                return json.loads(v)
+            except Exception:
+                return {}
+        return v or {}
+
+class ToolCallItem(BaseModel):
+    id: str
+    type: str = "function"
+    function: ToolFunctionCall
+
+class VapiMessage(BaseModel):
+    model_config = {"extra": "allow"}
+    type: Optional[str] = None
+    toolCalls: Optional[List[ToolCallItem]] = None
+    call: Optional[Dict[str, Any]] = None
+    transcript: Optional[str] = None
+    summary: Optional[str] = None
+    recordingUrl: Optional[str] = None
+    analysis: Optional[Dict[str, Any]] = None
+    artifact: Optional[Dict[str, Any]] = None
+    structuredData: Optional[Dict[str, Any]] = None
+    successEvaluation: Optional[Union[str, bool]] = None
+    durationSeconds: Optional[Union[int, float]] = None
+
+class VapiWebhookPayload(BaseModel):
+    model_config = {"extra": "allow"}
+    message: VapiMessage
+
+# Outbound Vapi Tool Response
+class ToolResult(BaseModel):
+    toolCallId: str
+    result: str
+
+class VapiToolResponse(BaseModel):
+    results: List[ToolResult]
+
+# Salon / Clinic Domain Models
+class AppointmentCreate(BaseModel):
+    caller_name: str
+    caller_phone: str
+    service_name: str
+    stylist_name: Optional[str] = "Elena"
+    appointment_datetime: str
+    special_notes: Optional[str] = ""
+
+class AppointmentRecord(BaseModel):
+    id: str
+    caller_name: str
+    caller_phone: str
+    service_name: str
+    stylist_name: str
+    start_time: str
+    end_time: str
+    status: str = "CONFIRMED"
+    created_at: str
+

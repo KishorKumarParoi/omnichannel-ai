@@ -1,33 +1,12 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "version": 2,
-  "installCommand": "npm ci --prefix workspace-ui",
-  "buildCommand": "npm run build --prefix workspace-ui",
-  "outputDirectory": "workspace-ui/dist",
   "functions": {
     "api/index.py": {
-      "includeFiles": "backend/**,core/**,integrations/**,web/**,public/**"
+      "includeFiles": "backend/**,core/**,integrations/**,vapi/**,public/**"
     }
   },
   "headers": [
-    {
-      "source": "/static/(.*)",
-      "headers": [
-        {
-          "key": "Cache-Control",
-          "value": "public, max-age=31536000, immutable"
-        }
-      ]
-    },
-    {
-      "source": "/app-assets/(.*)",
-      "headers": [
-        {
-          "key": "Cache-Control",
-          "value": "public, max-age=31536000, immutable"
-        }
-      ]
-    },
     {
       "source": "/(.*\\.(?:js|css|svg|png|jpg|jpeg|webp|ico|woff2))",
       "headers": [
@@ -46,23 +25,7 @@
   ],
   "rewrites": [
     {
-      "source": "/workspace",
-      "destination": "/workspace.html"
-    },
-    {
-      "source": "/vapi-call",
-      "destination": "/vapi_web_sdk_test.html"
-    },
-    {
-      "source": "/call",
-      "destination": "/vapi_web_sdk_test.html"
-    },
-    {
-      "source": "/vapi-test",
-      "destination": "/vapi_web_sdk_test.html"
-    },
-    {
-      "source": "/(api|webhook|health|admin|docs|openapi.json)(.*)",
+      "source": "/(api|webhook|health|admin|docs|openapi.json|test)(.*)",
       "destination": "/api/index.py"
     }
   ]

@@ -1,36 +1,1264 @@
-# -*- coding: utf-8 -*-
-# ==============================================================================
-# 🛡️ PROTECTED BY LEARN-WITH-KKP ENTERPRISE AI GUARD
-# Copyright (c) 2026 Kishor Kumar Paroi (Learn-with-KKP). All Rights Reserved.
-# Proprietary & Confidential.
-# Unauthorized reproduction, decompilation, redistribution, reverse engineering,
-# or commercial exploitation is strictly prohibited under international copyright laws.
-# ==============================================================================
-import os as _o, sys as _s, zlib as _z, base64 as _b, hashlib as _h
+from datetime import datetime, timedelta
+"""
+Universal Omnichannel Notification Dispatcher.
+Supports:
+- Twilio SMS
+- Twilio Outbound Voice Calling
+- Meta WhatsApp Cloud API / Twilio WhatsApp
+- Meta Facebook Messenger Graph API
+- Meta Instagram Direct Messaging API
+- Graceful test / simulation mode with verified payload delivery logs.
+"""
 
-_k = _o.getenv("KKP_ENTERPRISE_LICENSE_KEY", "").strip()
-if not _k:
-    _s.stderr.write(
-        "\n"
-        "================================================================================\n"
-        "🛑 [LICENSE VERIFICATION FAILED] UNAUTHORIZED EXECUTION BLOCKED\n"
-        "--------------------------------------------------------------------------------\n"
-        "This proprietary codebase is protected under Learn-With-KKP Enterprise Shield.\n"
-        "A cryptographically valid KKP_ENTERPRISE_LICENSE_KEY is required to\n"
-        "execute, evaluate, or deploy this software.\n\n"
-        "Unauthorized copying, reverse engineering, redistribution, or deployment\n"
-        "is strictly prohibited under international copyright laws.\n\n"
-        "To request an authorized commercial or research license key, contact:\n"
-        "📧 contact@kishor.tech | https://kishor.tech\n"
-        "================================================================================\n\n"
-    )
-    _s.exit(1)
+import os
+import json
+import logging
+from functools import lru_cache
+from typing import Dict, Any, Optional, List
+import urllib.request
+import urllib.parse
 
-try:
-    _salt = b"KKP_OMNICHANNEL_AI_SHIELD_2026_ENTERPRISE_KEY"
-    _dk = _h.sha256(_k.encode("utf-8") + _salt).digest()
-    _d = _z.decompress(_b.b85decode(b"c-q9hdpwl+`#)|P%$S2Yn6nwjBqX)FZET9h7>6=4Co>G=Y-CW1QW0wCV0EA<NtBesc3icnY_+>Y2a0IZRumzUO^4m`yYCridVk)Z-{brEe*eB7_dT!sbziURdS1`#d0j(WBQ|uc^sbemoKv#kNXpyUjz#Rp9r5%`Sz*5j+dz!s&Ba{cJcfBeYd^%J=zq_5JO+DE$R?!AN}dya>!^{WSsEq0KZA7b^KzU}g5Ql;$6@s^{ptIyuD3$$n{?JN?N&9BbHy0v)Ep<~oV%2zU)a5G{fIjwyMBYP{?OSVn(Mk#@F0=_IhDcEruWVRuD^R4PpK9j>rr#)Kt+=<nrGcxEp65oG{TsM?~J@Fw6YuhDVfnbKdJw)L*mY}Mh<Uz9LaFlp6kH0?zCo=!~c4^SzNU4^d~yDW8Ml|f7kueTDeH3NRmMDZ_K?0jT+v|X_<zKewf2e-EfhG>(SMJ!vv7hL>CCQW106LzHKO8eAlqDo$6T2h?N?v4|_I-F(5~BBnScU{uOEsPb0*8{m#AA_4rj1!ZU!Lmfl@2a@&5ud*#++VZ>H>LsuMWe@xd4*bnu%Xz?<=;Z=76NEXR?A~b9$+`9_$S8u3ZcWA{6D)xq!TwtwnR(Qt}w=yT!izMi?VWw%c0{f@B-k=dJH9`;b?!}XNd5v-;X(*JuAO7oUv+wuD<iDVK)UGnxWI`=j@W2nwIg|n?!}?5p&pF?Ex)G&_u1aM1fcr1kFB3Kd(J(m~UO4QI<>2oF`_pE4;)RZ9JwBLXfhmb?T&>SK^ax=|={4e4!kT;J#GfLo+VSGwmG56l$%I8)lpOUUn?Ez>S3>u8$sifB^ZhQ61Dx;m+1eG7TrP=oD9=Tk{$akX+%x^0A$pJR<>$J-)ode2YswI9@3$hs(PS2E{(zn1FuQJG^Xx~+u3|nm)z@I7G3C5>L(nW%T?QP_cx}QRB-X$8Bc~eXcc@7f{1B-Hw8Ukfr4+Fz#~le7kn0T^AG~PiRvlXOfvN}GZ!32lrnLs?JLe_ArGjH&)L*n3dJOe<MpX4{QkvmwC??cO-lHHCx-P|OsYdr~ak=}xJ!ax+!~9;pq#AF|H9?ni?#vd^n;WTI_Z{KnL3VbbnRvVGOuL$cV!6?(NbeKA4_4y@*?SN&K|wgV9MRBjMpQ&S?PGY>!`JG|J)hIkY(@5pgK$my3nPbPOOr40#cj4-r&y3wHk<^mFV|A!n0#P4NwXl9{4*=@N;G3<Nd6a?TWYKkaJ@`gyAk1DcW}7|eaKpOkn^O-XqM{tTYQbA=B~>1bL+BLIBY=}@ss@gp4G&p=*r?Bqz%L%sTHz>*BEH)oSp1KB6ZJqd?g3hf8DtIE{#>K9nCVKR?zNkBnXoKT7e++nsBeNo4ez&DYB9tHSsOH5zh!+&TlaW&$kg1ct2jbTJ|F$HeFWLWI<`BMy?88)da2|Qr8GyE@-y(y@q*M=!#SXmvyL#Z(`SyR=e)uHU=^vg{h8e*f-WoRr^<MSlLez?uN%m4WMU(A4lqPjvkRL)$Fk%_pu)ind&KG$~tCIQs)Y`su}MM{+F{P@@mzVrE}^q#9{W~B7=3+hM;{YBx`vFr~%HcAcFJuG8ZzWo8VA|ZtF2)RYz8y&=E9H<@Q0&yCeQyzA*CQh4}B6w&`!oHXbT60p9;vB6vTzzopWKaG~d}<mIaGZ`1rHNLR70>k?nu%njyQW6rHSU^U;bvU0;WOK)pLr_Fs`v%>bgaYwNbpQiji;P*qaQZqG4vwBQ@t8AXU4<TGzd+Y^G0N97vj&)gDD<gT{xVL4I?VVX0)4qRm%gOedd+s0K$GrEoAQ@AJU0VG0Fu55br1@K8(G_TC&lW;*P(`sWQ{ig{i}8M~z5To8<d$Dm_66?WCVE=v%P&xIEioc&$*ilKJ94<k#Y`_W1+bqg;=$)~v?A(ifiURpBF<Lmq8-uyiY@#q3pUI%xT_VN#L6tR;5ID!cy0NtgRCF4H#rY2xTN}iOhJD5rgD61p(}CE`qJV>e!UnYJzenmE8!l0GzP;o2j+_}LT{ZmTaX@I)uY3_iL<aBv0q4b7E9f`f4;+co7R`B=^4>kUv#~z@kU5FbId+K`w<;;{_ANxJ$=K|Q#LUJOMODLtoLsobpAf(;)QU-1q~Egs@Y(*lXopr^?g<Q+qhN4$$sn(gLIlK|A+Oi+Q<5u{qEX@fkVc^IGEKw!2gUrAK0IV@6AXVR%iOv1a$~=g09ig$i9_x*IqmsYPO(0Os{ps{*=$xSwo6+9$ViEZ@~XlkoJ~BN3UZ-z06ssxR2wI_BqKLl>R3Te!DB2zTY>$kB?U9tOfm}^#0~m(5i~C@8{gm4W0CTjaNiRvWF>ov!h4X$0|oWDG8!y`el70dR7~UbLF1Hf;-0gth_8X!RMG}bgF4*lk>7d-=sT2y295$pY1n1vOXl!u+x-#k<i*@wq#Gt_0j#IRtWzzMzK<}+_8jyf}jfDIS_(ZL`}Bec|k>&q85C2mk@L0o6ZLIH-+xqC;9kP0etNH)iiD)(ueH0`RuGh4{^Rn(&Y0Y0OA`7`-UJWhuwO*c}`~J@qQXMTN2?IfUe-Q1Zr#5p4@6-*sL9#Hv98UZ`<>}M}D)5>G7Qp?C&J|+FSv@|1@Gj`gnXDdp~a&wIkSDc^#YXd-@ew(2Vh68bd1hxeF$K|G(><zA1D}x@ocYrJYl-{-WJ6L(bnr|7b+mOLi<D@z2#pT~8R^13F<OIJ8XqBu*qxPx6N1drVf1egBU*$qjC-)Ku@R$8)(Z6S%$<^4frVg{>$ILEH%``-1bm&o>CrFa(~@wFx+NY4bw!X7w!x=N>+7=6!wc^|Af=m)7S`WhORmg^{~wi!QTYKXjbzpIjQ`x~>-$ZfcCzvn6Rdw_Z*5Pie9La=uNdy0qH-hudnhl<)o?@lOfh^SNfIVcs1sN|=0fIokZ$Z1K;Szus)7Z#M(|XPU$cE{C5LG%OyoFUNBH?f0SL<jA6z5{GJR5XG8NE_@JRYQJNj6IpkNz^a&)-4V*DjxKwN*K0tAdzok?de_8Z6Y_E$V7dk7;!B|a7iR>W==EYX5+kL?i>`{F1fbpX%Dj=dQfr6vg!-WbY-ZTgQ)uZuZ689gL(>BA`|Zi%FzEvXFTj61T1`q1&3_GHR#VI!%`|_}$u(d@cIG;1kH^pbK~=+=z6!kvu>n(QUn|p7T$U1^&E*~=j@WMxjjzB*Fje+VWaVXSfRdigXC1St?+&1+TUCA`G8-^4QtMgoDK`Vqyo>iBE4C`1|M+PXu>O;M77n!xe;*y>1?k<mRTiWE;TZHmyUE!1@%Ob<KPPQiEQ-uYS&r6iH<cg5-)aHAk9$!Ej(%pu|K$2HxY-%*F!us$hkU?3EWGQ-{F61bMA-5_-5*8Z>^S5t65L+mP@&b_5o}Z{tNdcMzFt2z!cMP@l)I87DnAp$bS}^U{Qr5-KIe87xniFY{h4HHiSs^78~6QZ@MHep!u$Hz@57;`u8-q%UDA`_P~8F}@iBaBPrNuOqU?hjwn4`z*Z^7Ok-HgZUzf{Kr#~|iUSs#XlF@b>?s}mH;$Kpb)+O&+V>l-}1@!OctIFNakNQXHLrJ*EO5;55{%TQd`d)i9?NxX{lKH_sqyBS9E1GRgDRIf&ieqkTbk(LkGaz5a)E7pP_RCLyQ4`nc&L`PWE1Yv(7IEtyxvj*Ph6l8p{&?Qi?6||>S|7TCA?M10-@hNoaLaydG~&Ori!8jmN4}2{(~<(jPp+=Zt|M$16^L(VwOe~a>1l>VA13-Yi-_WLflC)Oz+>}Fd+XVYuQ3zren@z_z(8NFQATS_5VF%#+)&Wsu%JBCf9?ovFEDrhz9^{o+m&Hdo5Ql_EL-UHMklP`m>z6DZ_n@I9}0N8PbG}TA5LQk!@ce<9IaV8k6Q$79yIj6;I^~YE~@ieVHm|EbL*fLA5wb{vQl%%#`id9-=4AfAvJ;pxbAUo31{$T+W!WfFrJZXxg<A|?EYhpI~mq#HHMD>{K>jS4i(9f=X`Sm$pQeMYGHeWSw*m01DmvW#vCgUy4=!Q6Bg+(?0r8><i0&+;`%PKa-J+rc<yU~V!IBH$KN3vjtc*c+CTVy<({_#5Q4hH5|YNJG5<Mw-Pa6RDZQH@qSx&l`#uw|6VUo4+{Udq?_Hq%A6pCH*H2GnNB}<#s7dco<trlDlj8sA{l>dr0QeIht4q;2Bh6bZg6>KdY15yXgXg0-5V0q!J8?YztL_)brvCmPIw9^r{9Jx%`tuFDPLV}7@p7Jl^9x$7907d)4G>1ViMSk*xo7hGtDaw*;zol2>%R)E8<OcMK>MOJ5M#Z}T+ce^S}k6w$Qi}QecgUEh2i0TvY-hbE;fRea&lJ^Scg&&E4EJE9|(NH`jzYR{h9sfRS0c&^xJ9g2VOT5UD9ta3McLfIQ~%>0pLfzfku_b9oW?OQ$&FFQ4f#g#rh4;u)oQXrGr-ZKd=!3Q|jkXAbxIoHg$hS-yb*Q_Zj=X)+66%Tb7F^_Dz^>>(u)vuK$=Fw*-Iqn%S)DG3P$v@OcsgwgIx7|2&Q%&bz11^c<S+Uc^c+jK^k1lmYmo8W$lk0lv?xt!UQ44_{fIYXRxf*VYG{w!agv<AMB`7rAPfaz~~sNX}*3i+9ZQ{L%XnB<v?U;w$!zqIk8vLEUHh_!{jn?h^ISq+BZ$D<cIV67&P{2lm&~_3OU!{srGJo$2{cVbN39x327?I)I;6Gp%Vwgxdi~!Hs+NB*<H9^uI23pntF`c|p~`i3+D$0r)#3p3Kd==7!U3pT`|=&F<esO1CY3fpys_S<SQ5u5iAy0L$8S&<(5kQ@BF~vaNdyx^3~x3ZEaQt`F8}ExQD(?*QTx`1^WyF%hC5hiTuxHwuW)m7lyE8W^z-c8jV6tuiqGrEwjV_~6#lO>?&URrPpzR>RE+#*oiCsj!*$pCY}k8_EiRo|811=s~q2%b0We%=wqupSnlmQ?r)8z>HcdsqrU>fczGx(Qe1Dgg!2eCsl8%>d^$A?<1IvJjZYG*MQte0pjOJ8}2ci#~tw$5T8lN4Hy&sg$|!}X0(qFIMzLFIcc%q*X%>6dOyJa@)8*CfPKnlw!dLoUOa-6o3j!I1N_4P@j=IG{I$TMFT(NoKK1$D+rmzF&;+%<)+B3WnNLfcDRWx}8-?u)UHUcqt4;B?cQ2Uqe)tBAfxh3@*RMSPfPHfw#1U9Cp6}`YhkK3Kb`3g{{U3GGz<1hEPrz>V_>oi1emZ3;xv3vU($*-U{p+(3awNkGMem)59%M}V{x~yAnc%Lu2V{F99E%-TLM?(;53HY(zqQ2ZvT{=3rs!w$or*9Id(0>qhGl0Hrk)>d+KYMIeCM|Jn@Rg8{eG*A;GCP~r7P&PajYUF7e>=_NAWRuKQ-4*2r0{8X_MRMN(S){3%!U*0mqAt1%D7C#HOyhWCLUNY2-0TY<m^unGtdNm3~ws)z8;h<6>~lRsv+#k(Er{*LF&LXo^VlD|u$&RIRsKYz#?szw0mL=4E)1G~XFHRB{gg8-m*J+kKqxQAaTn8S72V-}IvszZt0Gc-JnuK5>8J5Tb@@{%wSRn^nTO9W%{8tUWzQk=~>L`SZ;F*?5FsCB(Xxc;8*k5M11657q6R?>#J^$-cY<>ANI=eOVGeGU|KdiOTp!?#9WbfPdlNmk}UWa+gD}1yt@?Xw85hDILJ4{I#{zHOz4GyO8^_L{@f^iw1T$Y?}QpoMxX5?Pj`ZktNSyh#AiZsrBDrQc`fnDU#%tewbtA;$hebKAv{|9#Yq`f%wj?jf0DSOLoFRimkcV)D8{>Q?{+n`i$e=)`{@Z(JvG3v&3_^A0gri|Cox-&&mYi%a1`t!)oZg+;8;RQ-2@xq;NAmW9`e2Y90+*Ys0KGDy6v#93idODWa`2oqx@<K96JwO!5&9+NUF|$-O<h8T|dO4qa9~EnHx!S1!13Ngw6cc%c17qm$O1=~s*Toe(H8!d!4t;_s3CZ(tl>PqcqtdWsKLw_pJg!0!WF5Z9M<oq`GK;083g^BL#H%{a&OL?Hegv-Uo(asN>QJvprCg+6|##9+ifdg<1sxM1;}cCrzCY}s{6P27MD1?_`Z>(7u(@(=XvfU-|&*r)3LJX_`Zsoc6O{IvbA)d}`6qYOyzZYA?>WFi()!SjV{>+~n>S>4r#lhh+ZS&LjNobLu8bnAAy>3fzeAG431VkbSt{7^>|&2s7eI1x8F&qtduWF)%6e$u^JoEZezm%}|`EYHsMBdsx9&n@|g8xz~R)Hh$Nxl2yYjJ`he{{OM^Z$cs0{PfCP6@Dk_&p8@5v`Q49@~>;jr|_-sBk7sGBj;m<oHQH>`p1Sw9*I6=%KeFbv(S~49#ht#hETwwcy`pQJ}qm!;A8tkXdBpqOgFqR37>fZ=U+nBRQmsht}Vo*n6kbp{{Nl`OZ(f1S55%%kGIOdG!vs743H&)yH<RQiRagXw!`ma2Tqd8o|51Ew0tst0r4k@UxQF?=}(L%pMMp82EOlk>74{Bd+PP#m%6+=7z30XenIdg1UdHmKgpH$7hKlMcc{jPge?R4t2i7-QMLk2eM#V6g*Ch~oWx%YE*L#Okk_i~--<J0Do&31UvW(Wij$J%wN$r#4)+zv-;3J}yB`xJ_oyKxq<)1<?S%Kg1p9SJh}aob(r>}8$AmLuUCa5kmX45?>*Miv6D2M3WE0J!hH6a$@?%<}rB}q!U2e>!?M9A+_SubcVp>$$M;La95h*ru9$z0BIA0a;za9l+(^tPOUSi)sj1XCBZg;8OY659)3_<I5D)+b4jQ_+it)0yJf{A7MxgO=;T*Vw)-vI0ISbp$~xR!0HSH*2f5aIv)Yb6v_utanWf8eEzm^S}vJ51al@%J*poa5wfWeC!bNRYJNaDElyaiN@$Bs)<&OMFwZif4xb^0xp4<npyG-*}JV&oaNNS9C$ML@u6-8J?9Jpa;o2?8elsFd-k;svDS1ONuyAjC1&%5$S0SJ<HFPk=VfbSUKjOyssONoe$_QwEF=lNM7y+7^U6FdvboahG(r`#?OtNXutP+<FpjPApiG}8t7=O{#h;8>U&OIq8o(%)`)urpZzq5vNNLleZm-iyt9$EB7L8P=?uh=R7}%TGyOg5x_W^8RLkGjU;hj#H&&OQo#KSSz9ERuBilZFFP@d_H=aL>8Uu6^jwZ5z`^`jE=!TxiIcc(!&p>`*0)Kd6<2UBjh@gWuuOB*k*Bf>}S7S9{tf_&T#mtrjs@wJ>nh;ulnBJgUcF`Q&J(0)9pU<uJBP8s|Ws|VIcH}<xlZpHRVlMPF?M@uTE&VP+oz`nd`x(~M8?5%ou>U$va-SM2wL%WBZ`sJu{G%}pOK&&T9VE8)Y~p7GRkY)g3S1z^pHc2x8_a~XU8msDzl3|8C;ZhL>QKF~s|Uim<z&RR)UM>+U(JNH{w|_%3g(KgY2CVJ=GEZ$vB%NlsIRT<#Q5j((rEc0vHss+dYf@oKZ>=35h=A$e?fa9BMH(Ib(oZPn^hI?1Dzr0%*evC{8{@@o6wQ`Y4QITf9LAxszHh%+t*)gpi!olJD)~v{EgwoDX<h>!5<j%gDRGEUADJxb29QW(<_nQH9&go+P55qzZ|Y{TyI-pJUu(+#TQMFI!usw8SDkECLYc@w9f^H{UuE66tVSH2>Dvn=}w&6A>L|O^tAZC{hb*ibK{AA7yR!!k>X{mhN-)kaA<XzPAJG3Yv0q*<U(uLy>WxZRF8+c;i6dAen{T8-?NVF^}(VFC=U71wgIyozvEpsx(*FGa+=)qsOJ87_9XwfNVr{g_2MLa$k>zP%hVkD#=G46a3_!-g;czN`2OlK`u=+MKmNv9#R2Rqe^%T3Z^aF3&lba^wZsro6sA-9W0)JQZm$y-*J(q`hdu7yf_P;3<`W93Km~H=LeKf6TDlT*cKt8*f5qtj2Z@dJ-nu;4z|gI`fd%aYIR6iU-@mcobR`jT)5*vi@bA3)1}IKW4V=q47PGa2edFa81n~TR&8Rv?6mKEBo!DeI`TfE3`}ZflLxV;nZ>{qM-hG+CB|XO-a3bNFpI2=wi~{1<i;oP~YPJz9j#dQ8jU>BmPsB5Y<y)a$tdtq~je-<7f-n#+D2Fx|Ml+H&RyM)Jb^4)UKR`=)wQEF<yLNjsHG53><?LU(w;-z{PJaaQGtj@fUUj`4fOF5wb3;K2Y<-Kgv)^nIb<dRleoref;FgoJL40g@tcSr=Aj0{}kmor2EP?#=s04xfDO`AER`xqNG9{?w3&ll&iFG%?RFZNxF(8MsR-h^U^MU;GQFjP_XVjTukY6@(G((mO?#l^)fAfJb&Mb2p#5D}~1OBt(6~sYd9w@TH3=8gBLO4eg;p&9HXFFEl+X^>nDFX6)DB@=LJlm=Gv)`qra$5egknWt@=uJZP%|{I2+djwhlOpn8(+~>%P?0sJ43g_d<)!7YMS^piol4j{3YWM5_I=9r2gMBdwjY-LdNV!6wtIjiy+!tMSf*J($xT3sQnQHmV19Cu@bFD2<90yNOI>E3#E`$9*M(7hFJf*#>V$PKka_&9_M|<E3E=-ethi3sniMZO!_2j__sFP)gZu>T67<jR&6G@8Q3nTGrz7WWaJ?e98^+-Mp6H@Ue{YQ*TvhY=8*xhH$uDB3YGSaj^(w&s`qL+$PdD&<V#Up<NY6#9hI#k>aqj7VDfwH}fav_!_#Fe<YXkBwt=sR-EcdK0c`goalDLTspy#AB=HKPs9yzg7_h$p;66Vh2{TIIReXx1T`PZ82-<DGvYvD@&eGGH`DR92Oz5Lc4+d$pK^haLcJqlz(c4Ptm|IHfW>uLGV4)42u0KPupg2fGlBF_<~pO2&j6mR<xcZqeo4gVxD`@W34EvT!MA9R~)w8;ivLF<zfIEuz_wC*z_Za$=~(1)HR|GN;zdZ;7!h!$RP-ZqW@c<|ka;vWQ!dK&<IoW{8;V+j6eT#eQonk^n?zq@IsQEmRQSfZJ^!h)3G(??d=+T$kSbH}@DhsN+{JFzuLTYv02>u?ct-FSQl@x^mF-1*`mH(kNCiS^YvF+(;hqjfCytb5L0y0P{N+}^V!m{mk*cxSk3?EJ1;rg1*F#gFQo+DK&jytbxZgw{U|#nc$*{9)kt>4#Nu5a%JV{t7*r;RR6}2uD`IA9c%++hr$Tf5)uGgo@^}Dy4Pbdcl87l3?j?1F-`?<P{jK8+*Rg+_g-4M@DkI2-de>&F2ilnxC1G_r!F4z$x*kC9OQTSq8ym1NjSN0Q4_=i`I}1tjjv(gT09lAsGSr{{;R%@Zh4}dZ%UA=T7ENQM~;%)A(s|4Jv|V?Rtq*8?QFazh3S^OKvejNNZhBESQO3>F(8(*7#bJ%qeF*pUa5$$wz1Aha&aPQc^9A1>4KqFoYh{)nCcKxkvXhVWgoj^dRweXCQrBOvjA;Z<w?Q`Jm`q@s60nmlnKR_*kBi-n97hVVeKi%HY=Bg(DzCOWZ$`9uCEO%;=x(8AEnX$0S+BGOe9f75zYdNtq`whP{#AljGd7zrugb#$5Gn*@~p^y%$D?bOZjC-U{*q#&3)9_)cmd%ZxI-{H_eiQXJd>)#xEe%JqK(>zB-;4mBWuwF+27s{r=L%RVQWg(S7x`BuTRK>pJB=aUIDynndQF|Fpyag;+5MLpP=`89k)mz;DU=3OOA@4z(w5-^RQFhLDFw<HKv__uAY=n^!$H&k5n?S~2xHf!a#`ZM$AX_04M<CwdN@>RynUntUjpMm^DV-De;@ZfTMTTeW8PgGZ}uH;vVleZ=G0<AR&z*i|N5ZIUD%PU~n59J6&RB5rAQ~`?>>tN1%Kk(OpUZ0WQo(Z1=&j<1EE4oJ=KGX~3uT}et;0TV{aL;0DdV%~H*nc(YCu)?ZiRK_JF9Ge4l(mB7c{!YQQoZr%YIH7g>i17S>J4+Bk^jCRc(j_q`%U43)$K7^^^e-&k@ahW^=YPw#yOhGKS-glUL)~E_TDd>=^0@Cm30r}BQVykaLQaP@;a2|y%N&-t;0{OeUtpF8NNz-J5CgovCj<;>6tAagw++w9j4i*+x7$QFj%RrFdq)&2OcTLhn4ne#4^*X;MWF`-RrU(q4d6RZax9TS2;mHpYr)(%s%|d?6fSemGoXq5wQN4gWXPs8Ldm>-z;zl&@kCY>vx_PRCv<ga!G;qru|lbw*c{L30R*}?Oy@yS4#{2&TKabfUi~_(|Ob{r)6&GK0aoj&Mk3ho}!UwuQ_DyaFVFZ?`4I<6psdK2*J<wv$#o4a!)@B@-sHvW6<Vj7J_Qyihi=Vi3s2aFn<p)Wu;^+*A^FqjeMW$OS(QnxOb`k%!Pi+^X-_P3CCf3tz=;SCj|4qCQZS8V(4-m#wG9C1gb~QqcQ(BBqyd=j^%%PXM=ACliky6;5f*eaeldE7{<DV3uWo3U-fKREaK)Rg8Dax@S0BBGqYs}f+{ES*IOB$$yw5+YHv)@puWzGRc(Cii<*5i+mdR*I^+FF=E=KR61v#5O?UHtlh2Rrm)>1h_Af)w=&R(HmG%8IIV(si{oco(H6!{xrGIq(Jmy~)_E<Ze$N%|Sj;Qv#@<rF@COniYr=4}FHPE$BJqlmMXt!hSC)E^grXQ4*edaT((HnSndIMwkTPy1Wb%mj%?Ll2teCZ8Itgo5txmouu!TPlZgwSV7E+_uk5v;^Vd_f(Mf0(hx{HML=u`zx{_ERxU+8_bWC+(8pzKl63K5V9EuCM6euSmtjdRpt3g8qw}m?OetUxw)pvTi+<f%VC=e0+}%V4qs$t`C6xtuEOft=k#q+B)X{se)!qpoiI_D}vVbB6{7UN%1MP`#J;rM1O;$wZ?hrT`tK!B}>2&3>gcrph5f$>KFOEo7hND-x*sI!+>1QV4-yjBFKrP*1`~SwR_oTlH)@SqhM=Fg|v2_2s#Nr=wBC>6+@->upuM^jnmTH^<@5`Mh*=7(oA?3om?1=RBXuaheqAgj$9Er=KmmL{@+|&8g#W^)8jhTi1!_|l=C1^AF@4<jU;uOi?2W*6#C+lVk+y@?G=<zFB5u&^G!>JJAjX2WBdeC5p(4O4GZc61E>}JRxZY6SBf`O<87crl}*j-5CHL1y|A#q4d7Ql*AnS(agHmM`kYRJpla5yr7C=b72J@l<r!%wy4*`x#Z5oT0rqFM?6~&B9=QX64?l>M_%GJAlyi5s2-T$2zhVJ=lUe9YJ|r2(2cIc<E;w#Zh6KXsv?ia2XE(FVtL0@MVc`4On;?fHTl`6)j7AO;Heg3SfvJCOW|<{B(XNZV!HD#lkF4^@u<{z;U(6H0{xS_m*FQOa*l>$<ZuOYWx*lECqvqHQ;D<=+Mc(arh9ii-V4dcyDmdsreu@O}53e2-4#f9i*QNjxt9Fmkg#AAmS<y*kDNw7$MwnqvqvcY}qnmW5&*>$O<!TL|$Muh+`d0?F?RS+vZO}XWQ7EXtcnRc(#-XrHzVA7WT)4~jBW@%57|{N9hIYMx>0PG+_=5hP^2+(UsPn}ej7{nYTMpW(^i3~6sxj+P=2POM9rqgi*Uv(vBD(7mU#Txr;?FpSn_~B>rJDWL`bAou@BB&WLGSt<HTM}u`x>iPkaEHL?_CKDJv2E!*VBxcW}4?5e&ZroN_|&x7^?_Y|7MeSt>L>%e0(zye<D{+!$0rk=mYCc7OM$r@tZk1lnR$i)9O1rqq9czkyaY#Bo9`jdFcn$R!ok6YRt#%Y4tIWe66O!c<r4L`7gWxd>czLft?ZDjS~f=<^cKcwD>u~|1B7~uBuNABw*8IMNLHB?>ZYq){9Dct%f4depf=2`t;6@E$AJ-RWI}fb%JTX?{y54ec6nbCM)Yu)2pGbb+klRxMV~kSi4f(T*<GkIDKG#DyRna-%;60ePW5*1AiPxssC(SBCUeAoi;=7u`R1)s((`2&(Jh{8%#<KDf{3huA@chnL95%X>B=AsV@^WXa)_=Y8Z;6WCk4T$AbDHH#6^7+Rx*$97UFZ>C-T4-7EHuu1$J(qVxN-sHxM}KcYX&F;?LN1C-pkRC+(o3te|_L_fhwF0?@W7!C4|&BPFpzjk?KjC9_kJRfs?k7Gdm^T=>~{RNZOU#|D((>QcB>+CC>lHZjhOKB~Or`69QieBpo9&$rj%QVXHe_Bm^zqVI?7{$7C#dwc;Y$!L@^@OzA%EMypd?Ow{kEHLn%J0BSf20}we*a@6?WONR`PHjo-`n2SASYV%jNk_xB*WQ<JzL|PwAxY~a!SQNq6ZoEPuHSzC+Leu^xHcTI7qu4^O*AecgnB4B(kb0V11{G`#6xqO1+0?dJfEC4Y+0(ZKiLNU2ezuHUR!(eE-#%p3i2Bi=fQ|77o=hWpCBo&M5J3rSwlrCH^L1`%E|`Hg#Q_JV5;(;2(8V>r1sn3JyI{@(0TJZXmvG*L8=%YcO5QT*e;We1E-(?!^4k4V$s{^cS+I8e`;X<eIjj&uEeSa-*Y4AI82t1nTdP^izBvs~c^g8xK(Otj6}=p&Zft@7g)LgU%JZU~ggOd4Tw>&crL`r>h}LEZY#FhiwL{SAqEU)VMyORz`5&ziWd!?Dd=}`fsOAv%XCYe(kt8>Zh`h#n#o@!QlQFIX5pDzU%<Wb^Adxa$LWF)EV_pc*Vvs{h(fj@cw$Wgv2b5l>mNoEF#|RjmOm(pL+pee)@l_k5c(BNQFc7l={%<{i${lB5T0E>=i>i(n0%ZU*dEP^JfQ`e{?>DN$Y&4oj=!U`W)I-hlT*EBak0bXRL2J|Ki-}2i6bWv~~aaR`xUDVVB9ene{O=VEv>1y{jERW?vZzDEmVx-bDJ4vHpPD;ZietT67tZAEv`b@s$Sjj~VkH1Ev|i1i)9IzGm9~xlPOe-ppqmXDbT*(V1({o=}%I!_5h^^-5gtEcVpimAo9tKTO5NdIw*I5bkdHR5*gasGmu>p-7J6t_X_in=QQLn*CZ%*&bB!(M43v2;nWG4$^9ah^+0Y5-IC^FznN`?_cR%D+j)Bq8m=5)DVc@6ZGMu>kHC@0QnEzd%#Xuq*M23HHc5!Y1kh*-)Q=|zDA@Oigf<0hRj@FhL!p}528bw8&^Uh?ZK<c@q3FRD4BkMe_YWb0ME~R%7ZY_e@bA~-f!H~kaf>3R?V2-kLV{FdZI`*q202spB2{Oj<(1Wag&S=xt7I3p+1EN9bJ??5F*ZrDQZ#|-NJ{ikTVY^q*_8(W*^vq#0>`!Kh4NrAXs^+UMRuG(fItxu=^wEpXQSyX=Q@CAUf+1XrDv#y|3t3gZcjmzVeaI1@fPJ3Hk}i2SNSUY~m|+eYa3+N94(Vt!exzw$GaTYR2CuaMBLAVZD|5kG<^{mWqgzgDC9KLJyKse_{#cr6-A2s`9hWmmv(rmbb+iAbv+vtT9C#(7#VSUvkK{pvzzQF>U&xY-N2-j)bI7=Z_?}bc1=zSjzgg){plhu&~!QWH7&*;QxXlHZN$u%fS48?EY6FdZ|GbCm6mrbj(*p9=1P?vNVn^xE4SEyXILNbJ@Msj*EX0ceUCCevk;oK>QiSXZnIK;p?m5^-n|5j|?w-!8tcT494{fiEbpdHzwp$thxai`am?8e~i?ZrLCa;G}#Lc?XlwKgYgBe+#gUMz%*9npB~$C*)Smg<g1<!<e$pttMvb^GCfFM;&M>`BdgM>?+ihu2WPz^N^1Ga`tR8NO8v8IHh^z_jK~_+l;la=l>7JC-x$a*NA=5@AbygcXo7h>W*fyR^#yXmrtB0iJHfT^H~^pgPxaS^%~%khz_2&*Mq(SiD}tIpIwV)APf_BV!qt?th^~Jb9*Vij{vkr1mDkw)6>7@-*ed^{#fW~rN^n0M$3B|qrs-3%b`t(<(B6!irVmlO)g2_xjLm<^knYwFb+jJ!|L0gpAihuIm#kF!2KvZ#eWiW~t;`>yZtDAsZPZJG?*!4&bxCg8I;D2@6^MpzA>}~Ku_mQHc1C@QYX2b2TK0_kMzH>D_^y~NsR!_JfYw!ELxPZbD9eR}Ew&T&;U7MV!|jPGJINP5)QJjPtLhI?^$&E|h_0&gFUv0A`(?vpq=uTHzR6=+{3&}06XeCtq;IS1STiRx=<F9hTA{k%<?(tE=TIZU9NT9qddu#8?T4tARTdL{6^so`W7t(rOPGk4p0^x@>$D-~L;vd7%owZhIM`~P^#t?FUCAOez1PmG99~~yF=PCZ5b6D<vU7-sF9XDFhCiKh4gk)#*oa!8p5#jv)oph|k~(9t+q53MTH|@b?_@hpQcE=<86eO3)X4Q&%}s77(L)OMHDh%BTBu!Cf$q`5H?o!lI7gA>Ch?q+AFJ|i@CUx{KIQkNo`pSlwaIhay0RWM!H@6=q_sw(GJpG{k%Oi66A%->{|)U3Z&m!`L-G{MG1P0o_eVZ>q}2BwPx#ONdsENxB@*Fs6U}l#ZU9=aGuH=&D_AP3&=|4*cAB_>7|1l!2J=IxV0)PeLF=9GI>_m%cXO!TRMJC{?8bz1XVgcI<mXR(*D@{jid{f`Z}O4lBzn6Y_Y&A2rsSVs;$H#$X@$HX%t*jF{xK!~|2&DmW{7uWiAaJ!zU7yb>U%@T)qa)5xas<@zS*lTLT{DGk^3Vn3h?*=W&g?W%ElmFR^2`qZEAs$xB}mx#5Y~NL~$)O1SQ8+IOWZb9<$GDT7Ny4Bk#yg_Uck@_`W^;*WbhbeXK?6i!N-j_@O?0{eJVmTg-j{*56L^ROQcre~u$3<Q#TFVTZ$43|h1eZK9+G0r3Iw4^dt^)T<5?<3m2Q{>^4`^`>r>J`BiDKD#{dL%RX_m!{`W;lvSrmGRqRA^R55pQi(!KhXcCIN7@w*oo3e_qs#r0KV<SIW#kZmHNzEK}5HUNiMo@Re#bmxqfv_MZ1n?wYHBvSpR6;h;rDT%GNZ0X6}8BGgf~C^K06ee;Dmgm1GaaBggwstn^DcjeZQ?#Um~l?B#G)5dp{_z03Vh4CDBUB_MzHd0am|G+%rkUjHbR@+0v6FxEqf9Vv27F|)<e!ag;Z&EyqOoX)ex_3<}|YaFc?jp&PN;FcPoehc>C$tLuE36TFM0Qf-}KQb)^`gP^YA&^#Oe7G5^c4b`u==_=TcOXuXoFRc}7MP0%VYdfD2%vt7FTDr%1N>tpP03$2u7Fbel>GU9nbuCj!*@-C6ic~V1AzO-*8jJ;Q-#g_r)z-o|8xR>(X(={>|((t3*#I5(P^e#^}=roMcv1z=u1w7ePcV8f7F8dM|`Sao})FT-1WeCf1dCdvHp=CquREsK-XcnZYa}C{WLz$+h%P+S=hokb(FyUb9*1zFTFmu>xCvZRd0#<M$t?3j|O@U>6seBm6e-lJ<z0cv)vTm4fK=v`xt(+Haiay?!+OSa~_TJYfAsz#NaEI8|fKS2Yg!M81A``5Z`^*I7_x|{`<O>bAIA0Y8D23TEr#<EBg<0@jLe6JasBUATK@loLaj4;ldZ^@$f7UKfzYaRrHQUG@U>HK+Mp;xX!^+JCWCF=?J-z>%9`+X~(^S-CHEJKI@#-Y7*RG?Xwj=Qs29OLr=}V!_4E0Z(FA||3T2FDlz<ki=XaRtt!+LIn^<}ZUt;Y{czm=G%LLCbLq}$ITD<>z(kafY<=YiRRm{!qD$+jMo9UhbAr2mRJY_EZcDKj;-UYH#;0-rCvK2Y-7hNn({RKf{Nei`N}B9^KQ^j~5Fs*C_Qw!dyN+y7^-r_gUTvaRkK$L`vGb9`VM5!N_@<%T{xzed2X_^~mfvH9gqdiA`T#07I|abEB`W;^=)bbsv19ecx{>-Rh~M+^b#ML9JIuNVbsZlX8%*WD9E&B>>f<B*_n?0N+iCc~7I{+GC<pO9Z|3@;GCq9IPuc5+wS5_e9#r~|YqHXr>tn>TI(5MLQLF>---@s6&(qfzcHx+*Y$JgI<|==LKlr-7J&?K*%r8mrtsSb6ZSRHTBzallf7jnIqy87MZ~f^$3-PZr<Ck|bwY137eOCBp^ajtl#+8((fPH3f^MT^pjCj-XSIh;M8TcLWy8TU!NU^2%cFN-fq;qzP3kp(aMN9|sLm46?2Kc@|OxvFxOY+Z{TSM`4ehjMoNc61!AJ%shvsP-Sca>ku)Mgz@T&{^72wOeqo&5#+)&3Vt-+W?yjU18Tccx#6P|(6zc6y1PEeS~bw5%EVffdv6pHknlBc|#TO7A5W<cHsL9{4dhM^lJA$I{JuVEt@0ac9uUFPs_mC;8C2cV?{WfD<5p#Ell)>Ahd@wf>$|LM+pk`hvJ0u>aq-yWr`i=Dz=Gw7v=!?hPyIz~Ohse#O4TJAzL4;h4?K<NgD`G0UTg=;LFiQ$X2g=@qd3hy<oP6cSiWYAgCyeBJNzC(6kDh&SN;3+TZoMqlawQO?Jp=VW+j)7q_O?4QV-vHyf2Q~>zhmQ~7m9Eav!+~=f;1@OfnXV=d*g6eNSRQe#kdVUy5F{g`Nl=|}kwNk--6Az28^hc2lG%owJY!x~yGM!v?j#Zv=d71qL^simDi?+NnG>RL|Uv^}$v;}WXg=a_lTS{KyJnB^ZxKpml!r+ERo+e?)9MoTw&Btz^^X$FPg!uwf-*2RU7G~gRjVy7$W5tBjCiy@}oz_bJ5X6Uo{p0f_A)eMqFutsUCLcts0P;VFDj+{xO;q@uRQb;-`tqg1<Cw!AX0&f`zQpC_U+bTmR=+*kqb>&Hw;aSrmJHsZTrZ|J$lo}t^4F|ay8LR0HEA)W!sWIx$o~lJC6n+s&iQw0G*fO>ByNdEId4A#hiVqgN4I`OpP!!Sg@zSd5*4tTUNh2xm|{>LDDn3+&>WUL4kEDj)WE6O;V`}N`rPFHB;AP0e+8|Sgrnd7ebdMGgyGS;*>MUxhfQjWhvOdm6Py(X;8arIeBl*U{<Nj5SC^@P`8(L@o%L+lYU;i#56Iu!?Z~I_Z9Ot_rtirfs-VSpd_KaVED0Ib8@_UYSl<zk$^h}BLp^STm!)2XZ=RtDnwJag|1(qWdAJH+cN7clAL^`^&c&30^+)A=3eBE5%xf?ZUtiy%>OW_K-=Fuyk0IEWyHe@jFF~Ia3dwuc74}fXe^GsS@sb|=czrm4{6z%f$4T|s^^IGJ_Nh5sn4mq}sZy)?sTuizytrQz+YDa=)*r{}Pdcw{yw2kfPSn?`=A!`qyY`+YoYrHa|1;*nfE-y9UG>3B+)N4gFwq+v!FOPPZJ6FTzXY65Y^W$myWHnN91>o4m&jzDpPZlnN(`1-Q-@)>RxZ%G){*%sWA|$c8no7k<fzZM-@|b1<P>jxPq6+otKqpHIzySiD)`FtrNlS2f2!(h8Q}h7x5>-C(51hQ@#m(_*<}De9U_4ENXbtWztEM8=f7Ui+G8sIC6#ddshReUpp(U#j&*o&K2R~gRfd4%>;~@-7v;0tKF1Mv2IPO?v%vb1A=qCMM~3VI@>5)asc#`vnZHMOw%P>l_B9|(<#*0$J$z+2VSWYu+ud9H#HImPk8Ltt(o6vLPelgeJ?kdd?<`^ps-o;ABmEZ<^c2IY4-C)i)HUPtL6rG1fqx$Hpls57i}C(k5=~V<x@LyRTsN*ys&c;*M_!qpxB*4zpFgG#INC#Ttfm;PwZW8f@(d^N|M1qH_&Mo*h5a1Ren@LwKToY+7peGVAM6gMQM8Fxi9djk(RCNtx^u_<i*ffU197#s5iHjAD5q9N^vG*;K?z<jb2z7UyC*_?DeUwY*xDwPk)N^g9@-N*!L4rla;V_$e24Sw{?{^ehW+JF{B<Ms^UbeWLTK&1vH0>bn4T0hhEJ9Jh^hPbL`NvKXCXHYy7R(PkIYEb_3`t2Bx3`pFYvtr>3kYWNscJ{+We0N@9SM{uQ7N2ZXMUN#An?si`>``E+Bt9j?Ybrdt%EzNT>>;oD}5T2gXOip;R|}z&~@!iHA$a^?l*1M%FjkK1urxPrgvYHZpt!mYNrM_g9;;6dA7C*q5OFjm>WmHycOstdWW0#y~yiv{Ww`t~h{PMab?6L96CJG!g=tcE~fXDtx#BrPgo8&9`ZI_U$D8Wwd@ZEk5I$;ekvWD%d}uXP<l&%#WwV2ZAl-?8*mW3|?&w+<sQKxx+D7%{w6~eO*}(S#(n`k~c$t_@w%mD!)+jqnv5{x$hdDCG{*H<S%~7T7lH)nJ+G4KYqFuyDbRp&r;||h>S2*Apa!T-sl2>^ep8LF1*(fkH}wpx!6eBJI~0`j9SWT3=~eOPvj!U^)+P<llxmo=68Yp3F?#ZBN^5Q<S%N6U&o{OM!zle_I${Q_6<N?6}Lo@If;)~pebcbHQJqb6h|Wz5kH-Pif+Q!dfL)d{L#fDJ{WSRjjUqUZ^dBzt~@mf|GT7Ttc1Y^faf!&<sX!PH=<m&CoZQb`>TNX9_3vSbov7hh)>G-Bc3gB)P!C8R=_j|RP&M6PncgZ)_;1=2?gmiarpAhukYj_zu%*7UrY2?_Mhwr>nBt6fs^?kxc&a4PEcGyEcw(l{{FKH|K_kY%-`CGF6sOU)-R2(Jtwl78PV*SzJEOF`jW0!6v0jWNPWp4DL9lPa`ikNrZ-(*`Pusk*uMnUAD+z?Ux5P87fh;;I9>Yh@U^G+`2g~HBH$meim0mT{i$GoE4h#T=PN&Ydd$mDx(*He4J-rpFt<fcXB|o+BCzdN+<anYAvnL_-6x_;txg~}c&7XasffOO0>-)t-{7dDb=J4V66ap`h{kpNDO{u7bKlJUxd&ZH1Ymzbd~d3g5qYw}=PUSM#a~^Yu|FNG?~d0G>ha-B6IK1-tN3<OeMdRp=`QGB0sL+;qEGt#_5OU|d|E-z@LB><(1ykp+Sqmzm3~Li{gwWCAisq@cqPPc2k;Trqk*BSe}Voz`<^;;{>SfEe_Fbu1*{K0J;mUs3P62vxyyq<q+r*P6)>Nd<__mU{j<mQfYUE24yl6qBm-zEC)1MZzGp&xO?AF}u+`YLJo)Ui{1(F*^UIm)j}9jZ&4tl3*GI?e`}#?;6aCn)<WGm+Z6+O*mG*0b^AVQMMwYldj)x~4J>mr;JTn%aL$norrT&V=J~MKvP}TnfPV^IfRr-j*nf1#ba30M%azd=@FO)Yjlzm;HJrpv4a5~QZrz4mM^6x7AWTrhF{YpF+vR7H(w01a;zda<R?FlY>KSO`}@R)xOQtB@xP8=)D8P0<M5@c5re2Ttw1Ya|*I^Pc>v2SD|#`Jw#Njn3|ipd_eSff>z&<oO5OFhn^MjnLPX)adrr@5fM!flGa1dAP7=6HpDW14<HF9BtrmkRdJhk2aGJa`&0lYg67AJg99SM`x--(<W&v<!1q+$5*DrO%*$PSp+-n9#ubj+buTJ{FA7OHktD>EFkTm!9FR%zuyJZ<WbcP5%9A)%*udY)805J_h8kuf>$Tq`9;iM>tr+&${0aGiB~N%5oixZ(w{lIbr^cD*lNCpuTd<|B)S=;St_ultlhxKZb5yk_0Qb77pY;58lWb)$A+%FjnfSvHcUIA8|oJ+DwF3p~;1t(EAPF6$`iAQx7HSBQFT<TlzvSC%a6TkC7s)_^1{&qCZm0Wx~Pv8Bi+7?=H!{Y_=GzFDcijFL!!I`xvAvI1Bu~xBww8UXncaeNuf50!%Pvv^|SOGDVIANf??B>hHR@ppzr7bYQXXtb`lo^s~GtG7<RxOlXfeITiY#XAPv937lW-OC33LnZ^Zh{s5---uV2x3Hd94FO~D75)`>!7($<sTe(f!MLV~eQGRf|zBZz7xD5TZ@H_FI=$Ef?tZMvvy~t&UV+Z*L3B?8eOPBqDSIrmn%!sLISEr2U-zZk<5f7TOel}%3nAV(qfiJjo!%kF1EM4+YGv?rTpnk4y!Iw&hS^M37fUWoXtdo&|;w2}mjn9Ws)n}uA*O7~Kpp~>lOEUMj18yX2?^6ANZ$8&L8C>?={o4--Pwj+Tp|ca$ef-*dAz~0IXi|JJ5f!oPo(AjR@dfLjK>iU1^4F93kyZddX9k_<Ks$dThq_PVpW01$gYbs~qwBjv-Au95yXst<fN{<{tY(jTz05IfioV-Yy>e8)1EKYr0QhALpHL^)4<%UCbpAkUNIUCXYl#))C9j%x{+bw@y^N9I{y=Be$Bf`R!2cv99|ZDemHq&nKNgkM{+0d#R(<z><v&OIKddnq_%~xroet$Xa{i0?KGJg7<ENVu)wW#&GxN9mb?RS-Aa`y){e>Z|1N%#ybES{BGI(`6NAw-&wtr{BXW;#wzpC_Kvn>y;Ejz`*rULlM09xe@>f>)_gZ?M<zu;#<{Zn;V)faW=-FA^uGxZYusQ$(6{~y0dX^KO6WY@sl2ycz3MauJgC!na)o1Mi2`Il14)cFkl^rYaj4>0s?Y9QB)QabbemUg^~f1{Ro*KR~6?8sdS6ZDvn|KacW*+ks9@Z<5B*Qd;XDVcs<m-tHk#~dI(I4~RRA5yc&wc7~?T(iHdU-eb|F{)ogc6|*$f&Kf4OuwpO7#P1DZM3SScM`nNU!AW6-fsoxZQs5eoS%dS?C)tX`A}R|AA?z~A4~Z9d>5rY3e4}Mceyx6Ab%Rs_kr_8>;Lom(0c&<M3z)D<YBh6zKU<g@`opK1TQ(u3yhzEO8uVq|L}ZeeV8n*gRc=AEGqW}@-N3-DK21rNq+$3kLPTQJo!aaT5BB6jdU3ND*xOvBR+c29jT{S_wqB5Sx1z61ff2U=(C;3kf*bmS7xd74;B4tjt}vnT)ENi$k+c@^gmma=W|f&_CPr4Kvd~O{IXc&mA(ftL0>(&f5>fr&$YVKn=Py#!eUd6|1I>fEp^}5$Y0m7fD<k^yDDq|@KN2)3HVrDsqe);frok-=@bS3xs|-~U?T?&D_FokNv!V<qVHGni;_U599JT}FDD6<_21zM^G#=*e>73Q#qha@1@!|{@H?yKeF$bJa6W|yg>Nj+K>Z~1c^HnDzE3h`ewGl#|GZ_Y?=MI{%GO1<SvpoBC(l<?^~dSDrDw2J^=sEj`76N+S?2seh5+&d#P>@3W=*+YtJtMBfXF&j#)eWlf%BtrdnlgtV^D>1KE(V<{k@(O>f1nm1H|`0k@cc;-uGnundV>c>oL)u)>@Z>ABRyr@^XA(=6}!jJqzsw?aOS^eANm3)=2-tlCF<x%yE1_Y5swdKLh*^evlFA0O0HR8W~bhJ6_)ykdu?5s%DsPF{j;BbcKDi&`T@Hc$|MbqnsajQ32w2bEo5y?9LDpsQ)ow-kb3LKjwJhAZ>HF$B3=Z<qp-H%V2zAM1u1r!TE1dWBiGG_Nm3<6S9&oRt^o?^GRs+lcD4MMi_Bm3|}td-$cbqf4~gG_r~E^hsMv}U<k;s^f4To7_oxcm@>67`#BRHSOL9NXzegQpPi<0aCL4Z)h!js{{_Xi(sFqAyUp|z;QNj8AI~H2Ze+lJ8{=ON6#8Hl>$)y;u)Vk_-dyNaPK)I{CH@jLQUY_?PdfaFdp4AP;8W7wzJqNRbs@q2+3Sr`1hzNauM$>2<gB&VF#jXpv5v9c(?s*Cs6poGv@3^&8=t>%-MD+g{yy-d^7faxkRY9NoQfpbx8l${BTx2F!Y9w)oHU<P*<X4?63sG0RX9K2gtgC0a=~j%#y9p4iBX=*bP~O5;}|P*Qs7d-z<lqYo$KHGf%?F)_fJ&nUoL|Bm*R2#$fW))!-@EPGX63_4ZGeABHAC?y#Wdtn(uWS56*wC8P(tG%c19J2dr@J$tlaBkWMQQ-wth|Z40XW2+kMw7aOTph-+nZ==JITk68`hz%u$;f9wQ(OiiRND?16nnOR?4!fV-T%1uA&1_6Kn75ng8a6bR(PwG*>Ga|jdHXrh*9*X1-aDFT1oX_Lc3^4x9CiGczztUd|_^0J~dZ&rQfCR8F?2mpGgBBhQ@KA4CJyred&?rC1$}Eg0spfO1t(vj^tK<jDK3FLAPqvhD&&OLK3A<7xFv?pyWqnQ=|N1qf>M7Iai~8l5_BK14o%Kz-Ve0p4sdv~cyZswKNJ0J=%5%7|MWe$r@!~?4>vO--|0}$x%I}SHUZ{)e83r`=jP?D!>x%wm@T;{AP;y!s@17hXx|ks$Vf&Xje1^0Q7>-}3$(_$jYvrcGZ5a|A;q4L`$glX3Q;nZ}MPG27(9k7A9`Zf?MNLqH0_O`&IUlam_(!Ml{+sFjLDrOVus)ZNr_>)4L?`i&y0?(G`-1wkA1CJrXx04l$^L(mzG*VQJfnXHuSa3`M^`nC=)XOG;oVI@C8T6|;|MS2kI%0h*Pn2d_@c~73&@{G`WN;GDd#iuN9(H|kmMt9SI>cE{Ik%yA+WzQzk|W5XT<X6I)nYUxRpnbx{$Ch|2Od$!uuV_uOmTy%Site?Uiyq-&gn}1c}~hBRd9t@N_j=5e)Ko4b(`{B7CCjojB4I{`z_-kUw*8>W2aO-(~Md!1-=ybVbwp0-f@qPo8d`lLgjKJep7zlkIDAfALs<RmN(D;Kn@(+ViKe_&3FVy}<k(25U3o0q1W(PE6l;wn<Z<oX^YrEPm`y0OI#@P0tdrKJmZp@0g4q2Vj4x^vkDArA>rz&nf-`u-}J+ehj5PhE<J~yMMQ+OsbsE_XvT9y<X~j33?0Er;qS2A<|_){+Ks=>U^%GbrtPO{mj(<H2!(QtzJ3ux@FfX1LgiqTOa9GZxChw#;hJSRy8h~8M$hzf1ZMGPyqgmqB0Xl&lfl!m7W%L?yUuYU&rJ7!SVlJ7?K0$XOutJ(W~&h?N1e?|1bN4tNN+-wSfIj?hoGRlr~HG|0llr9cqH>+JRvIcW^C$UoNJ&VKn;89m*%*vs#AS!v=X-`aF{CsCs@lVvyC=Bb;|(0)D9y+=~Z(|A++VUZAd=|0p9?y5)aVn;Kt7_2J6rKPwh%E3Cr>)(cBHcMU~;irq1y8RuWkFL${uM=`f$c{2&U;lksjTisjf+YR%;{aG5#md`DAc@W6pW;cTV+f-Nt&F)g^bNK9fhS6p-y{oh@{$&21#;|W}OUL{Rzp@{Ty`i&)WUOBzYTQV2tjiGLX+0(mR{{TQ2F{-X^`-a-rU|NC{1~i1B*96vf@R_gc*B4nB{QhBSWWa0$ZzfbpY<PO#n*|kj()Bc$lW$7{XVe2vMXA*x@5$io6DNO{xx%^@uD-}|8u~feVC}<`cL(#@%iyJ)L2g)WR<uj0jZiFKN<h99%@)mo4<3C@SyNJamsjqIpwNrld+!tjx4}Gy$a@6A+rXTINw>=IRF#X(&mlv<4XN*n+fx(dfR&;cKepj5q+(l^ECW0ASdjNIQ<0|bxTi%0_;OvD^&Ks8SDN-BKOU}A1nD`Fus8LW@yv9VBq^@br5~3zk&~fDd{0sdUOPUe{hQg>o-<RNNNUKL#=%tH%;T=Gr9USenIkV27cprohY`kdIi5WfjJ|;)j*A6gZ&-P186JG-dlmDyan<nc>R#Y>}uPtSGqn;I&z+oUg?5q{E1f5#uG1ypuW^?X8fSizt!V|!)z&MeQP4Y`V4{y^7H3OHAVla|LYRwuikjXSNN%+Z=A|i{U`FvV1J|UeA}7%iP7sIzjofWL5^Zw%yotT7yKIUJiZmMpIy;K9bWu<xM;_qk^Z*pkKItD*H+wrShokF_$?FqFGuh9f~gn8g7){yPxsEcvVS0gX861yGu>k8oeBRBF!A^AX-CrJ+E+P`7trnVGX978C|{jl{dsdu9F}t^hYJPgUjXs3-C~KtucBWQ`$XBltHfvaJNCKZG~4V%m!ZucEdE1%Y_C=`kUwV5J2I#a+8@D^c1HLhk_z(kZu$ej^Jm1z8q?ly`u<3fknV71KH@=dxaa<$UxslG4crYZ1C2A%`z8q1;U{nsy?;J{-xOC2#7WWM{GO(n^^@=Ah`qk0J!&3+{YmUJ&Jn=xll{mGrujD5u^jfe%)oPdP{|9d;75VQjP^0TKY0-=FJpW@gb)44wI_Pi1PbpsrWx#v@Npa?L6PAIgBOPLDu^{5@w6R5s`)Fb{`hLud=k7lSRd3qTsmWYb*BC*u>YJrOnDMabysAuKz_^~%r9kHdwoaaCwTp?4C%4`h&Rmha=2qTvE~uTKXw!gnbrE?Y_LB(Z?TB==q7!H|Hv+iA6dT=Urb#8{{j8mQD}XK*?h3RwaC6nBIFs;E_m0<M2^WxA}HjUG5Kd$!z(%Ck>Q1Ytr_%%Gt4hQUF9_Z`0<ZM1Pu0Ow&Q@Z|DY!5nR0%lztk2A_%Fc!rQgsKs_^@7<Mj#cP^Jy#9PM{2q+nNy4-VKL;xSCq8_>U&o)TeG^;iFY&3$=1)cGI3X_y&in8Vx$p$lQJiY|<C#>gDZn8_&D$RsMY)mGRhojP<VE2WikY&upgijHj)6^e9d6H%!o-=*3uzt8(KV}|H^Jbu4Fet*y7Gc%vh=ly=YU&r$Zf$Gm-fZzD(fG-u*Hp6=>spZ*9psxx($1H;C5B>QC@QbC`YtNOYYB)c=hKmnz#>4Y3x#s+G68!2_^EiexIA2Q&bFe6q-B|PgP(MPCFPc|{PYkig5BT3vNs{3HS1wy|id1uDrE!%<)_qapUsEQNhxiL=`?nhYLjHT8pB*Ea&ixqw&VB0lr;7nU!C=W|z`v1IJC%PzNgGA_{h_U&V10to=2zuqF_XV)F<NkN+{e41K4~lGB6jhopqI%yO>)KsL;0OMX<ni3e2zN&io<J~YYp&$n*6YV!nJ!j&hrBL&da6j%E<Q>ZuCKZ?{2+*eb}!szDPem0`)JfKdS$K!|@CBGXAx7RK$)t8I{~On+L6*{8gk)iRVClBOl9y_5A>T^(Z`_qpdf)*R#rbN8%uU#}0We@D{ZG_UieSJ*y4w4?BN=es@!Y3DCddJ@?($zLIcL^Zo_%rB<HDF}nu)GsW8en8~GK*WXYf0@i2vbA58Z8ZkeK#}$j~p#L}I{*I4`A5J)a^)(EdcV^v}@D2L)jn(jvzKGxF)&8@R4eA>MaSP^4^*`XR1)HeRV?{P*N45NE@hJ1D;pgx0_<|DOk-Jh|=%<74EDjc?|2Pkg>WhjhrQLYE%JkZZ^Zj5lZ{+vWBe)JBzxp;r1bZILkr3y-wc}SB-)kKkqFxNg_plXQJMT{V?ve9{*y1jN_%7b{3;D_6Wff0Y+*%Y|e?a$Vfjqv?mq2(E=dYPBRW2;<HU1L5;%YQ)cjVDe(#VH6pnv@l+W%yqjTu0nHxlTJjgsFOjhx?f5_vbwqp|VRcf>yb3?DOg*!9PR)lm}B{)0R$t;j`?Yu?hgCS=djpPw3vYeWgcSzZH!_@YpGt{tzJ+|svlr2Z9{U(5pYsa_fE@8AUTw<hR%S7wh-vx;qe>7hRw&Tj&Dj>uo@7g&0wC!?^e_HmZK@<JI~rDx#%skUDj;><YccjI$?a(4Z+f3*DX<$gc=G_S?1-JT&wVh)YePn(S|47?Q~39U|%BN6@1pnul~`UBAUCcME>No-L7|2L@bL-x?lj{yF}1IkZ5fqpeOAI|{%(l2q8!^j6OR|0(1F+QOx;JYzeeE|FaLEl5muO@QunkPW{!4^e*1VXCEx4dt3lWqt<+(8uO$X5!#_8G2!G77&B);9<GJX(Dtz)x5X`qx)*OJX(iU(mk`0Q_$XtZyBpp7g8UpUby7g1vTdfB&t^zd-$>-+wvT8hsx4dVPEV`UeKtYjHw-|EBs)ICD!_S+}9QmXU~4jfe3yZfVCOu_*X_dOFfyYK;kR+rH3Q8vTRRyg2IiMbFNPmR}(x3N`b^AjH*L%mj9;EAXc}ZtI->{T@BOjh^GA^M~Z=@sWm}O=N4CEu%<wUnvPm&A>Pj`s`>sOzyr}1pMKSiX!3uir+@yj~AYmiWxhhAqL<}>tX$y0vk|2u9(RjrVlcBerWNv!|OwIrz`g`CiBzK`RYXE3BP7o{~#1i?t$~?d~a&i(&FbFH^6^Z!RsefuCHIS^1KK2kF@$oX%0m1n#=S+V%Oxbe6LqcT6{ZOjY|;PA@iBnBXPbpm(98C_PC^dUYpL0gZ(!}^gRKS=?gr1nK#yPyi+%0fW8H-D@@n_6xFigxUOCUimfyJHT5Y}Uu@O!*X+f+{ia$B@`LsIfA@Mo{#VgWSX@n6CRBwC{P1u-mN%^aHr^HaOE+q<roZ=e*!tDRzoo_RMWz~m!Xm}(*ooTt+f0yuw68SQ;a`UElY#!ya*tAr+Tr;x^0z_!27%C{!N;vKO-VZcKA53)ccsQN;QVex{h*n@4(X2#tA94dJo`kH*BGseosBOd-&f*{2jj;FFZDTFnR;p2Qxs_=zue9P)Zc5^>%)F-8w30^7tFRS)7Q6M4jO+B9exYO_eb6Sp5l?7yaG#v{b^wQi>mk&1@P~Mu8d^ZziYVvMoJRM-|HFCvA~}<`zuM({<MH$^<Bj~(~<n3eis=OpWEz-yOYkn=UZ-OC4|fz(<9gV3;R=FO`zwAHWj)AXZ>4z^|D|s{|rBNME!FFeeroTeZAFR1^7|%4LzFtL3#9*z1v;$Xb&fgq4D<%{!E(uM8lu(8&%&InX^R#>K6*|Z}~#~=?3&2q5b#C9$KFl+KApCj1z!9C79nq`_s>q_;;*nFVLs@Z~7mvDZDFC{sHhA8L_7RSt$lue8|p17466PqHZ~<4im{*<}*^iYBhT&^n4K9YC@c70ljPvn6LhRD8SsH)7j(iQR`n*VcH`M;8&Rd|D)0S8*XTFhok2q+35WtxW93Ewnw?~^_NRweL=wQ8@tRFTdcU{fQ0qE=$)>?ThR|XR3;f3eJ{ip@;BI@Y?`75%Kx3cw|Lx8hO%nvp#1c;wdfS7{zXhM=x+p%`u=|zaepJ95AbIM`VQ5UaQbZgFM-W#ad;?yGd1cQZ+RG5ecaY`ldAYBf|tp&r#dizJ}QPaDt-m<=cZ`&Zveii2)v(~V%R_B9Wm&l$eun45B#C#Vn)|DjhEV+mic5vQoYyT=ezB*xJescpGGTOnHTtvqBx#48@#z@9oBQpNHy=im1Y5ds>K&M%R{~%<^2zdKLPO?d=Thg5eY9{!F;o0K0SSLaR<OJ4Ay^|^8@vEob(X#KqZX7ZUp#ZM`}F1OnPSxk*5a!UY)BDomzg^F#NRAfSaBw=Ni13C@VAE`*<~W`_hg}V<Z1^N#NPg2V^&4{MrhrK298wKiSfYqyAjLmT2{Pm8InCg{#>qQIC&=imEIZ32eDv)MxX)Vy049oA%3d+&JRR4gOek=Ohn!f9d%zTKw$X&>uI*Np_tso*&`<V>Q6fa_`!NODCD<(ns<mq4*5=3pO#l**w_a%SYW{5bSv>hSnLprRdwy^*6Nr^Ui)1z_-Evsjxm{K%)vL*qkbv1?Cr(=-S6Re{c7}{`TnnNm&0++y4Oiu`qr}%a3a<@HJJ3LEjI>w=d$$wfzOa4@%3BqwU@}@`lAf#wxKbvyk}?_MdV$Wr6$~nfj&t8SZcVZE)b4$}~kkKd?P5z7{J9FE7U!lDj4f&O-4|WjNgb^=}n9U{l5%V{zZOLHw!?|6t~_op~ot!d?FpA4}?Y5u6>$e*^kt%woj@-F);jeHzVt589v5{)6>noCW8{bZX~ogZ+7(zM}&1N{dgHg8I;xS7o?-xV{W@e(LiFjenb~#RdMgwV^QoE~E#{$45S&TS}a0|4)Pci|db94O<`j`6as3Su-Ek=5Jf&u2_{1jGsb|^uMC;K!4jAUmjH-X~u*0$5eE`<1F3#I}Y;Kc#(tg8D{kYNzzYQJS<b+Us3*2KvUE(<APl1Wnm-o0|FF(KXT-?=JUihhQA5#e{aIue*ZK5E$w{H)+{;r&T0;#so@8LLFdr<3_O2OxK7dPEAI5hnRiX*9!5Sa9y`2#<KJ2~GC%s|9c!Li<8Mxe>K}1UmM4k%#udt+>mSFMjyNB=uzn<zKWaX|Hq4**Q9Mng-mrqm?uelc(-$&c9%gP)64V?KH0tkvAgz!=`6cWxo}+d*W4|Kn`j_DI(fIM_jcfB3W4EjJwIk+j!7mS)ZBZ0(XC=Y7T8BS6@P+sQ>)%L^Vl&U#TI%X2+%(WX5l}@NwwsLTpVynulenM<(AjaJgZKo~V}O4*0p_0vq>acAC-BaAskQjjP;LLMi2P_B$1P`{!KnRtN279&WS~DfI=>v&zfX=c;cqDRqS1dDmEX*7_zK4d^RE&8kCFP9vI@kXk5`9mTKvmXd2rgngQr!qj|uA|X^09?A6}l}-K*{YJOlb^Ue*CtjC16hk!*SOgD>K5=r>m~#0OJg|1ZIL62O=1{RQI(^`VR96!vRt37DU+g84HHk4u6?#U!{t&GN|t>+4V=tu!S4<Y@Y9>6_=Ejr!u26dJYs1?%s0p$VhtBWUjr&fn>m!?gNDp`gDOOESuJ2re^eX&s@@9ch8k;%5YBUGBVG#~$9l`z-!miK0|3$Zsb}FBvBYC;6Qg)+i;*!TR{_?F`!Be7{_)->Jft_+&5F>)!(Xab0~wSQKQBFDBoKu;5?bZL;eH=Q(ZTl%8wyDTl==zfUK;{mx^7rTzAWj~yoS>l=jn{+(gfnrGKoqKDA?`5Zs`Kj;H_-{36wbYPx<`JL<QNL-+QqSFU@&I+rC^=$|E%}F>YKjC4Kon$S4<-U~`e<PeU1>C=pMxV695$M}?ErRtch+&r)2^OyS)AF4TCcKSV5};3|JVL2&)%bIXK>Ww4;Q6|-D0Qa?6rX3v%8)gcwo`W`9e&CTs-DPKxLUyeSU*7VcQW&(qebtW4S4~CACocwzESQWnKDgZe}){2T{<{lDKGdY=qe*zYJ(V9(YzMRQ|}2N4Em$m;x~mqyMYR7B#+Ps4g2-Ks?T;WJvowp_uud<Q7?Qp7DTddY4ryajU8Zo_C)de{Q)?i_pm<iGw6ID<}Y96^d<jAXDS9+!S4Y5nTA*#?$1&AmvH^0$Cst%Es<>k_#EB*=gAtZ&-U$K@Q*;3`QB7n@}T;Rq4UROXD0pnU-%zG`IEN`vLfioI!+LDeh^33_dg-KGN0zQ{kRF9(Bm9@26>=aAltd@@N>(>cNt4U$K#7&{gsk0&M$waKUzQq{${fff6owr{tNhjK)-jGKizTCT+csaXgykgM}WTp{-j@j5#LTy+?6j^IHSs#cOoQn4`$6VhVnP>N_<P-sPnlKBjTgz3MPV@==WdrpV1@rGkz=Z1@qm|@t7W;<{wOXnHx}F5qf6}4v}`eSxu?60`tpE(BIbcI~o6(e=*f!ME%Vv<u`)*^Pszd?2V(>QDjZeMBJ`L`5%a3+stCT!~F_{bxN8j=N4y<xXl^nSB!qXg8GF#bp8$eOFScC{R|V{=Dh}UWF3y8iZLz4WB*%y(CHCkTTF?#$zcjFGbI2=>U7chUzc|?d1}lepwFSLk5-UST~2=gyMN^nePa+GkWEiC_$idQ3Aae%ivMT;{7bTm0Y7uNzEBnHPdTve_jpcFPL?+gJfG5$`b)tL3oUv3AHw}v%U^kaJziy^UVNe(MR;Ns;Wf_h;KF}7X!z-YxnKSJ^MTMg?0k6U5)@@TE^}S?TuIXUhVQ?gc{P!CjNH-@ZVd7dd$%S^H0&=4#cvki@0j*Y9ipGA)u$kS^sQFmM47O@vvufElY2cX4!D24KY30#N07PC%Lw>u1ANay!VaMSP0Eq$__J%XQruDhPQMen9%a`xo|ljQvtLQBjLOS}`_I(b_zK~TNKRl*vAYqw1Lh|}^}l*$MTy9x-prmlUo^1xPCO3ibMnQP$Me(m&zF=I<~3NK3u?-}h={hyo~N*x7sIjY1r>w-27bqd4;@^En^WDm-!+V34E0Zh;*+N>>Nj$o66ba%V-5m}KgxXL+mB=Zi~RZgJ31j#9;ws!-J0x6;uJXqmmq;Zn1)}p+jBB10$oO_Q(^_1_XH6A+9rugDK+=kP`5-LJ&T9&r&jnv*%K9uo1P+@g?KeqaGrHwM1Aw`=6^81bRCDAn(B^b0skJ(ftTQX*7<u(DV=vG)@XG8PngzU)QOAOQ3uw?{|Egs^Xt#YOM!p0FNmK^)tEBbJ*A1DX_JW+^Q9}4U+$?-Fb4DW;Gjlayut}vC~SxbnUk6A<%TI7ksrH{w>S&tuK}q$Py|i<+zZ9e?TN+ha&DEWBh?vsO40B=j{WEXz%RH64pCD_?XT(Z8Bl%?`12hdte}f{JDx4$1XMpUJTE^$p$M(xgr)qQMgPvfx(xH^g_Y%{HW6O5vIeSO?CBRmvVCFx3is<<alBGYEv&!v+57vy^5=p1=X*kt^h4132j+X!^d;bY0Q@y`fFDX2mR~$hWU3P@3ciN%9l&4b;aUlAWPPmVPveVy8rIGAuGa6rORMQSVxIwhB4&hQEWX?T%75j9`Zgo+GfsJqze-k}E03Dya@lh2Pm?lhz3tApZEv2k2Ivo~Y%-U=hw(Am{KcjINjN9l>P*2{aSO(oI?bYtTRoaT?lFyi0l5F0krWZ=zYxLw8`ZVP(A0}G`T~hu2h(C%9pJC({6*pZ+k(R%IMDepPhpQNr)E2``05Rs`ULh5*Z7BtszCfOERU*Il6lbn$Ik=&3BSya`SjgkhhM|`GE5cte=vU4kZag)Ejs6N{qahuJ}fU0t!u=@Nv*M`=l4WnVSe%?kiSiW^82|}lluz3l3v9~J)P;j%zq*fKj@$TfqeT}o0gpGG7#QiBvP&LMZOOgauC^BzFe!$iGnlad(UiVY)^upzj*@H6?rPKUIp+usG;~yn7>s^S}ugvADG_>e%}yaMtJHHe8J`Zi#5_ss&h|K(D@n@Y73r^fEAFs&x`uGe@Z<g9$X*tB%bU8<zN1&&hf%Q{J>*q{ngvV2@;K=`cDA#S#|TB<F=SR%EDHAZWXkDZ5dDIT#ID+ok<QLF}fUiA3pQ{b%yejYNg5A?KuWS!fOXsul{_KUi7ktpHH>YKwRG-qoRL_^E!%u@H!Z)PW-uz=rKh9c~NSL+y&L=vJmL+c~jFP{}X<9Ya80_3TA$oEdx4#p!k~85T*4OxZ4H%S1LXcxoV+xJiwP|*B6%gGK$i})16O1-<UeyuuyS-9gKe?%KB!8<&#?agArBAybmmHy?i+op9&SXzVv*taa?D7anz&vAiqJu{!3@^(D`dxsjVOEbokmcS^f&0KgEPiQSAi)pWzDTx76$(Ono-)UqK+eofuY1QUB`)!jB90y(79+Q(`=$KJ#~~#5cWGaW*a9r^T;E!u&Fcj=!?i{Cd~t_1k~aSA9R|Kh_f`EQ8+P8mV@^Bwwa*@XHY1j^=pg{)BOY^M8EP6I-B9_Y_6Y>W9PnH$(K1+E!DySq;H|`)1511}5+G$Ff>L|3#~R)4>V5$%s~1PpJq7&*$^_@N*keRz;7Km>Zu4`3oM-Pqg)+m45$w%r<=D(;QC>0`JGJ-$gp$1^hEwfWHOfbAJo=b63eZmxs@+V10xk_0<9lPhISe8q_COA$G(3ysdI4%xCytJ$~+3FlmUtvu7$4pAflPe2{dn@_4~m>CH)t=IQa{n)O+R`7_VQ_Bhaw)#|sEif`M5BCB=r1MqXJlt(`iq52f)8y1nPBh8`ua|IstG%oA{^=|(f>2BqbPb}F7OPGKC)o1hXo^aCc_#=&4eQ(%5iR}Z$XX+@=PdXESGU`sOr+)nyUwa%ge0`d0_&NS)^IT2;cs^DgUi2Q04}rS%m&#+=^^H@Oje+$c9N_#C-v52f9p6f#Qg_1po7Fq9=^v3ke<R2HWC?GsVTd;#2q20<{brfj8&0qChw6Jm4>>{TU{(b58xZT0F+_IvY#BV?3K`131O5{dA1MACp<#c(n!+{2U6IFMqZePn#SQxJh<{8DKoWb%qDrv;mVS0VuOtZ5GyI8mt<e6%)E2H{r$@p2&j{MT%+nrER?^m{?xleJ$=^!4dq130YX$t5GchrIXOBks`ETFH=fd%o+|s&;usbZT8|`t06*Hp0a+K22uhUPSI|RScAfwTqIg0XOd}P(kXUC?vHJZmsoY7^XYKIwo^=@|p9lpN<|4IM;Vz|i;tv~n@-gq|PKT@Fj%-4vJJI=G$=<c&fb~^CSgzgXauTnP0vVC#@e*t{1^`}4llxdL`rk^iwOZLW#yT*HzBCf;w+T}l^#24vtTysnbKRc2Vv_4r5tv@GW8L3mFf0R6=zpu-G$=pN8>s?B+8u<Tl>+wkn=P~{C>X{Rfmw>+C8%I$Y74)wwmz8&;!mbcwhUrHjPLe4fhSzUATZ;mp+tBmfzSo^P`2JS2cPu*DXrTCDxkzRO?e9G+2|jAzPf@AkCxxAVPvipsWUYUgIDNBx&gb#{E+bkn-Xd9A59*(XGBm4$?0p!2vwaPFl=z+|L!)2Xg_g>6_1EG$d<@STdrGm>0ju!`taRp{#6j^@4Eyhx0{rOb@x2s#?`4$Ue-qR{L-e=DX+GEBPe1op|4iQn_y@;H?BV$<_cMPzJ^p^2#i`&Y@wC7kD1Hv%*FfKI3)N5lQfoZ?|1dRwQn_DuP4d`CsqG&xJ-qnjUA=z7Q2&HvWK-)Z>DFZ>11MiL?2kAA>&NZS@ujj~ji>!;d_8X=H9h9=JBIk89Q6N6MfcYR>#pBLs%>9LR4;+zZ%_?Af;Y);+Yg@{0?2><f$?XzI@3zfcOJ)ZQkFhzV|vwMVqpD{tz)6{d8Y^Wn^)uJRw6U6Dk<v4MO`RDJ3X2@7I`u#L)X8dbB}=dX;LLnKN?5aHbdio`SyEU!1`<tzPR2|de-Xt%SGZUx4bShMU6aYsint&>~^eVX?jWkj+ko_bHHb4eXHwl`)q6QGDQIWc4T9FIHfAStROfcO|FtU`;|iRg|;?5#}~^O&Tkp5KQAw%UIY3=L-dzEE^BZwb4$ze=MuW@!YaM)wJyS{my{nf*7wH&KYCy2ELPhD;NR96P2B?U9iTn~`hujKA)kZ(zJk7WS@CPpiaJIjcZmNHk?>|#SP3%o+#o;c1L$Az&MB(LhYHe@!+`!H;HLxro8Wi{D@^Sa!<&w*P~_<K&w2TlcV4bCh2qyUmf|Kw6$IBW8vYy+@%O~AL!?fy{{j9lqLDFQ;eaajtsc@JKSa9Mzh=U2WnQ<)RBf?HIuUtt-ji5{c(cym?Rrlzz#jm7_b`1_{w#I}l%E^keX)R$9=#9LzZ(9aq+x-%X8(iwVu=0>>`xB!KPBv%x=5O7XI$hdle;fsq*tx7K2S)y=c{6SLiHsP=p#K5ZOrp#?~6G9&XmxHNf6pv^fCt)V8!cyGUPg6jzhPGY&vbP_b;ZX9Lhw^P=1--zzC$ihUyEiffvyhTO*%UQ{+(o95UN)v$6-)7eisGJ^v>E-{WmcdhMvxuYZQyb+hHbUqNv@mLWWo5<oz9O%mwxlTRq$;rJ*SmHft4d6opdUrtI=@h8r_DnTUA23_jg5JwYk$dLQN{#GuvFC*DEmll7Z2VG^@kyU`7Dh(Zi&uIC$ki8@6*)5!~3J3C&;rKGm`&*y%>@4W7#&E}@%gDDE;EgXeAi0RH34*i8J3Y#v_2DPq`y#e3*X<wAgUOos@Osd{y-}~<cJF%=H_*Sc>$a92CA9$l?6h}!{%u(EN`_Bb$_n6523`Lse-3r~!o%(6gnmXOPDLzMJb>z(y}x)lk$YSPhrPOb5-6LNRFsJ3G+|bUj%O5lw?^3W_OEwG5P*Lx@_KJLQ~ks4_9>!^W-*?wa|hfX#<GR!DKbmjmn@CGX;9Nw14l$gJA9p1F}^vV_ZN6NDY()F+Mg4)Dv!28>(??O6skXEw**+t_ZLkToJU><=SO(aYkS^xn<%jZDmnO0gt_syq3h41Y87<;dDU9R%+d6Jk%F8pJS?hjDrLZ{rbmh09ai*7Lbzz00P8F6bYSyxGThBjEv|w>((XJZXZ=#>d}8S5XDpy!4eK*P@u5Q-9~U<<65Pfcmyz!)sl5FF|Ijsw_qV};>K_nltE?`%;yMYc-x*~-HIXddUJbv;{}Aco^Kg^hKfE|9@~Gz|aLvu2`X$y>2<vzM5+^JrLFbc6B{<*MYEHCZHdOzD{AU}KU;Dgq4BCo+sPDf(&&M2d!MEAL6R|!8Wkl$6l;-gdT#?#VdThG)_2M^<eBh5Os9uQ?)VH9K>=Uqm$+6XJpufUV)KC(+^Nr66Ggfni8~5@2$!}*2>7UYqs%;_!lcp5-)I;CDtxkv_zb1=MQCi+jpzlz2KG*I)&kJGqtdYX>-N3&pR*xTeO$@$b9M3f$Qy8MT-o(xK2>$yW-?TRR!~WWS)Ay5?%f^ZtQH@H5XCt&fe1X29*MnC|Y(`|o*<jClrjuE`2#T*?W5v4;2FT(3!ticuf;4N@vzM%}`k=@VE97a9GzT&8w?<2PzTxE~8;{%00PDvk=&I9dPiOq89~vTXrZtVL(WF<7v<*%<$8GJmN92EEvDM$jgigm73LmLNh=OEyB;%Jj-YHDYu~qC{%3n^30Dn7Zwo!rT-ZaUW2fxz|c%=!n65~5BR(n)g|MDBj@Uou^)e2iY?@k04@t_(*B6m22okyhR%?Q}BvbVrkqhH9Ykll)vgzjkYM4FzM8FrRbS840t^!2&7frM+EgrM<;Pnp{s7^0kPb1toIlKc$$?wc6SeXFiA5@HuW!c>JR@wuloVbxrgFvUINWMyMA`{P+DwjVCIvv>PWXReX;nq<rlz|=MPnW8%!JwK7}wT9y|W;{E`b8GRo_Hr;Q7v5gTMKoW5u0OfjyKo+Kz9DWbIn+f^G<aE~RFZDL-yH&oS(`Bg(qlWzHouL>UBq=xpN<3)nl=1C@}KKKd=)apt>a`B<kUPn%SPwoGAdThTqJS!E)xEs<Rb1>Ntpax2g!NTp0_GOS}YVFFnj!6sAKVk{N{CHK~}~bEbD0^t<7iKUy0l*)$w=c(wd-fsk22%NSXsbD5Dx<so_WL?NM4l@2^`l=aD>8YHjh>_s$9qbpK3}>2GnO3KQTzefgU=&j`WU-f;d;tA_qx=5B8S{ahTBpS1KZq-R9-7SP4@m>AxC#tGS@NUB$T0|Q(iRDr2IwwApq`p_pnVVD0mrYiIWpZk$i+@@?fmD!z0YYo2k@f&Hj27gBWmO70%AcxiuE;CDj4$NJNJYw-9lz(lFFDnt5UuH(mwZpYD>r^IQsXvjpp1G@OPv&0xXzTmH>X)ZX-bQSU!hQ@?pG@%~)-{MN;q~iN-?aw2-Rg9YDEK;QIm;E9r$}?~rTqQ}cz%;4mB!aAZ9{*ID5@kP4$9*d*7&!A=15E5oNE}N>`Vgf0{Z%saM}%M{Te8)d088N&&)?;Cus2dvJPnf;P3R=j>)nr=%UFknJx0LHhapvwUFs{xr!4aEm=EeK(wu7yzkAg|AyZ0ALa=HTl!m{hp|LaCiMO8Z@<O$Qla<@o&RqOybKx*_3QiIRcQU3N}!!IzTT?B-nV-H0Y_*uk5^3cE1vhKYOeXCKMd!(osBW-5bpkUqHpsg{rWE!Uw1%;*6ejB8ojpTKlgg{T!naGl{<ju)iPJJoQzKLn<H?nniL6=+8He_CEa?gqCK$6>q3RplAJ^~7KP%vX%fP{)VWe|`#5R-oSK(Q+0gG_F!VVH<-fDd%6xV#ripX1JtgAPGXi@lcb|uIs+OL3MxpQXoyJ_NctPFn9ANt3Aw5|BTb%c)F%MtHSm>Ug*-TP9vr5w+_D8>(X<CV{=^4k|sQmdgSbv{=|I2aG(s`NBl-M-o(R`|+9<xZc+^-vvy@uhrJ<H2T@_3v_zHwtEc>lll!{;k~EcU#j9^C&<Z!_kbMA{q0*7oVF=INUFl_VT*dX}FC?Y{^5_1~+cRINH)KvPtkC*V}RzsVoOS$Nkq@J(5L(Qc*qKVPl!sG9n&ED+|;&BvY=-iO}L{;WU~#BXta8hq-_h>CWp5L#a$;|<GvvX>(f+p}aOM%y>0y#{w4L;ElK_y;~=H-8C#h2JUJt%bzE`UYmG(T6y6uV~|6iPAdg|Ix)QK}kFZ=2PbNb&MeW`n}&1BT8FvyaPNRfFC_AyE0AUqdw@4Bb>06RT$mAV9QEbaO4$AQAdi#sZgb&W|awUYqBp2^hf><*;2BIo#ycDxTnD%p3~9ce*c(k{Ekm+cwo+@zM3dGEYCc;*m6V6FE0ZLm(5k&`J6K0{U~UCT&D}P@ue>ush;ty+}mOYZj~wAe;&)`ZOjgZ`MuA*nqI`PA6T91B8X~9Q8<<CB^2NM%(FH_@%5F9u#~)~U&-0Dth_{o*rU6i5s<paOCoM{l;$I^L;rvK%BSzyK^M)FaH`M&vl~eg!k?*gx#*|1!GDLOA9r?dba;O*fW1dB)pCVju14SZp&ylXVus`}>E3g&|BBksZq=OCI2H0Fl%H^Ln+|#-EPjg<pEA1rWHrz)D-m%oSwvV2uFrdaaQL1@tMMP^Wp+eUwl95K5Q5CMh@QJFXh71ij?LQ-?N8|a@G4B|TWzsv5yx}gQJVs$<HIFgV|LC8rd+DV7&2eFGJi(aKbdcO-)f+YH!MEizlaJk`j7zk_s4P63-aGlc(vv#oXW67)I3!Zw0W;T9G{<vq4+hYA+ZEH|E`-w3uk*5%kD**3ZVEY&|Od8syxxoCtPKyxVCit{vmfo^U95Hbtp~LAifPfKLb*K3P7SyO!hoA2FBNY^>-yfd}*#V&mMDuls-#Dx&MeGlb(t~eDKqpZ|^H5WA@ISY8W2cGiLWV55%VIP!s{$KToJtd8?>fl|==pkUuzf$W>mi$E>&VquhQ(_xC=#00-p<{fpSUCYN;)q;+^_>YA_<+zk#Gx9xk~ainu`s4i;N1zU2;(i3e=6E%Oj*LQy1%<Z!<(wa-=T#QCvw@^vAk#zVIU93j0q}oC8X~$ZkEFF6O-bHJ{`Pmjt+da9mn-g*a<4j!^3hn=RTEO~b5;yqdQt?@X<O}e8H{XDJg_JnghJMN*`+H1Kdh#43sxyIBiLC8WVQ(xs*F}@ou$-ws@Lu@+K2_qsIXMu^I$<lxC*6Jat+WX|{{W3XUytn0SimpDFwBOne=l&pi)~OPK4}gz`kxsrgMi=SWM!C^WAnA=+it<M!SjtZ^!^r8w<i_9`}}-m_`8AlZ*=#0G!);vD%{XJdEvVAF(+Fh5tl3l_YeBJlaF_BLTbFM#kPipid$3R_Z!IRw4Pf|O3iZ)X`Bw#uiT4_1eUYW34`pJ(DP04HiPO*&ohSiif8yYI((>fXM_0s1FsvmTetqAJu0YB{^YC6pG+bcg&y@vFZ;VKfFF=Fs~hBh-cWs5N|4@`&kuEA6rrK|T)4fC3eVrV$JF=QGPj18zxO5mVHP2o<kQ-0RVWF~1pWuGe%J56P2g-=(Fga}W(&r%2c-2Xte~k*jwHRdmX`81{1I)kJN{@fn(&udj11`K{-q)cYwlpC5MED|mQrf+Lh0!XDh4Rrhw{gzul-(QwmD4Y{j_5q0hden==Od1a-BC^zv6BL%v@|^S<L)r4ThiklN?WY=}If3WL}M?ZBUkV5=Hxk3(-qpd=4+DW+xAc>RC=H!_@Xi%N}_accBRTEoKG)|Gz<h6W?N6<AKoo{nH#ahC}s{?{#BqXnhSx8yC<7sXqmBUHZQj^iH|=Jerzr^}1l9+m(6N^KJbu_%uWHO&T~KI-O|w#!!5Le;-_*Ky}0y`87myp#9}-%zinU(L1pzFPyeJvaE~7t2K$y)yFlv-OUKO*1TSHZI2T0`;Ur(YUtL1HkJd@hY=FDv=nbHl>gGoNWkBAfBgA(q7~Q8qe5-{ev;KIsh*pYHT*5uKa{d*!I1*0xY|64p5S@H5RRX4eY`?gM#$`lqGv4m>li^?&xs3l^=Z}C$7B@yUvVPneD3>Bwky8!m>;eQ7a>s@pO)QR>xoRu@Ix~WB_&lD--gcjDq-<UBDab(U${K@jqeQ=)$%TsU$Al~$xcyf&e`Kr7QHxw=T<T2DJId{C^y$I0vm6lq3=)9;tw819sWlotmY(oCi+16i<1{8Gu0O-Zk-r>h@#GqqNhgwe9SMRmZb`Dwk%d;hjE12S#!{V7b1B_&`sr2Om>7HEuhJ-;1jX&><hs;-y*gBpQ+e?DA(F!ydOFiwT&^;)|aSzk!FaE2YrdC%2>||;(_7Uqb^9A=Z9Jz&5%(EZ{i{~{h|A_I^P=x)o^Ef&cvQ%KAO)EWZp6%lV8UgAEVU%6Gg~K`n6Q%(a2F@5<JU=HQ#FcOBbBN^1L2ASDIwZeDRLuoi_Y>GxB3cS&!uJ7crKbmgaR62(6suLY4nO{GD(P>u!sTM1GlsJw(0NHMqZSbK=QMh(-K|>u_sxvOLk4!TS$hue@+Z+g}KVe&2x=usKDh2zfKktw*xHZzVn5s<4CN(d0fh)B#flJs*2F^-ejB{N@|lt}ze$RVEoT{*{MzyF!|2;>x@r%8n<yWu{QvkZltwuQ=NNUB8bdc>ha+--O*+?FHw*zQxe}NlwB2sectpIqCqXq_N0~plp8@m``%2^}BjhU~2Nli5|iI+x_%7Hx(RTJduDuKzal86;tz8Tcn0RF6Xj$^QJM^NIIz7Y<$h3^VNX)#z_F>Cude7s+Qz;a71deD3JsAHE!ojH}W5snc(~~`~d1J?E1*Ed{ody$_mfrP<*(N<blY_@JB)W%d|ISGn8M|Pa9hQ4W2*duf}_PqSOzlJgUC>`vVTEwp<iyLx0LVINRT|xrQhe1AO9~d(Xoy(q}w-P7JGOB$&eWG1wnt&i1wDvOG)YJOJ-6`usbhNX>~4nT;+o$aeMjt;z60iBH?m4kH_1#=!Vpq_mn~9WoYQ%+Fp%6YX#CM}z)XuVG7DG*)c|{Mpr<C0;hjll;2D`Qn90Xn$_dJm1$GFSTWSh%4g>{m+$D+{SD#D!FUC;4p84wm;|-q$Vc_?Lt1f-;ZYmoPqA&4vMemSO@af(04@_fAS@Lu!s+_MtmGxe+Gz`(Q`}Cck-ugTDL2pV2bFXe7RKRP$IrRpMyA-!9%k;>^!@D@0Dx&AGj;>g*;o_6Z+M`@9%e!{ld%af%0?EKUn++Awn|IXE46&^D}#I!a+|XQDP%5Ua0aMNV>L?%wNAB6Cl1kQPw;D-g6ageR$b>AImFTxc)`$iY10LYV;4VZ|CgE3nQi^J^LMcKC|XfnMS43W(OB9psyvq>>}v3z6;{d<foeTZ!!saeDMB|>=Vw43gUzIRqRWy+WGNkpSy<To3w!Y-yRfITdAJ4f@@<~64LNJ7Ew@+`Hl(R&-lAt3km9_C%Q%9cNxnRwwyK!6hADr^Iz<d!TsIE;eh%;w>}y$Q#oDEv{Te;FQE9YDsBh<HHlPL{DqKuC03BO1zO*)#tP1Q)xLuA)96D5K7y>TR`6~8w#w=k&;n~yFg7!DF_QB}^^aFusI9UFIJ_!12hkE<o8;EFy8d;e@Jc3BWu1=yrHw*pCnQ4ue}MG&I$B^(g9?p$z5x4=;f6dX=)~yzgTlRPoJeJ2PeRXc?gHSS%>I`nZ67@U-@df9R3^xhNAPSl_;d3=TP$IH`t`{Bcjry7T7LKwo6uw&&RQAT9dgsbjGwwQfQ#;Q_J;QN<B6WBOZ#;5vsq=94wHk||EWOYa-I3-jq3WNX`5CTzZL~uHCyEA>X#{QSV-p8ob)v#ymSga?3dX9^f5PmFl4JaDuHTTnfSKDB!1?GKmwtjx%wkGe|7UuaQ<&o+?bC*<YZ$^4c_SWPqp()s)NOV?DjI8&xU<KpUg#Y$f)k|BHY$UF#o^GQHgC)1AyOw*tsv%RQ$q@cgUpW=fU;888;K|&!<?keX?t<N8~q`%@;xW_eVo*|J2dogCi{&eP^)$PVoNc5Os~Do7t<xdmKy-;!fyu5tNd4=gp!2xbWFEiti@5o7B|;^gpMB*IZ%>d1qFL4@<Q3nQB(pRZ0xc9zU?Qd969(M#DN2a-Z|^BT#;3?Nep@soaC1=1)P-7rY*`?Q5p6QQO}p-pV}dGN;LE{Qyp^c8Umv-ak7#4CD5DL#!Di*Cp(XS#2NS{}sO*BfcmYy1#Vs`?m?K?NKMsti^4H`-30pIePsQa&O4qym{FDRtLJ#VkrMu!L}I?K5$@x`L2<{8%N;~{YMyI1N?oPln6vqgEvw3)X}39bF<jqK2Nai%2$iqC(nsRJ8b~`0OX~IGAg=jhUGASG_x2O|MYMTac%OxpyB+b5%U4?|Exog7+>#!?k@rOKQw*mb5_cd;tIDB{8HMPb;>fMn!N9%so~|_T*ECE-;J>~g!!F58&iP3Kfnj>eH;V)L2|YIQI9_IJtd33eV>7wL7xM&i#JlA0_azt+2@I51N=UJi2kEf-~#rP{mQp)p_rQNP;SW0*@2~AUF}hW`J;Tc)EZMFyA?|e+<Gb$4d(M7$F%fL)9K@kCldnRjnt24ZjC(NZqK_eccnTTB`fMw#DL#Z<OKHH2#b#<ci*b8*Ct&Wss9A#L!KJ_lMJVGPtm+>qw9+d@(+R<DU*4&0H0yQ;%{gPz>~Ws@_I(+S8M&7mizZiywNkCx=VSg%RqXaG#01Aef+*zWy0IvAS4ia9HnPn?)?=$VN2x6exT3m4%J6xqUy1eC0YBxe9_MPh)I2i66h1>S$II#&lz1m9^k`$|BXNFhNbzPfWMp|wVF~E@-UM8W&L`eLUGPC$*PS91CXp1S4sNl_XqRCQT?{_N{wpszm;YzD|k#4){m~A2kZMD`oxf@d0B@!qfbX^`2}3&8=!A_?@g3xWo$(!o&DwipORG3MUz~E>VH?Cr_2tt<lpGq|NPaL_4T#$?>J&Wx>o<M2jA2iZmM=V{2cvn{7?1z{5DYi3H!tBum}e8mwTi8V}9<R^ZDmLjQac$qwD9bA#97xA22Z8?LQecf?qxopAW?+pkJ!dUxM`srJEK%%k?tYGuPVi2U*|f{Mrr{@DHSqH~dY!Coc5ziWQiz;PnaXtEg4S+vtRggZQafiQpjYFXq6lG`R@lYb&1Gi?2cT)BhcRJ3;7*KMDI|4&~RZp;kubb#dgI<YR-N`Y`HYEPHKQmX~qJxj2x&-B)seegsoC(qF()b_h8-{x~f=(1`FR%Iy@n3Cf?Y#k^>S<2TiG`d()9Iuri>1_K7*w`%wel?(D;69cw-SqA`p3xJQ@TZb6N&nbRO6E|Y4mwsnl<_Gv8H5oGQDE_ITHm2tkw`}lk`+suBkqR6rDM+ASRuy#^s;}xT7gA?ni$!-LELk<10xUzc{*K`Kt^zL$^`wMAmCLU9SGx7@9GXw<d=+i7+v=}^A^zoIQ<BPy!yP6x0e-;{{X6_(?#w9#zRl|-?3y9|;Gy503EKDP#H9W(M{4|#_lN3s_1;Ro*SBi8ep&1r>7=#gr&oV%eS@(S;1lfi{1Z<rixW{d7MO@@Zeg&jz6i-7;LpWQU-9_Z#5FyW=S3r(w}A7HeEWBkIr5Fe__y=war44#7=_G-5o|<ej+|uI?<_bB``2WsDn8h|LG>wa*!u5t;Xfatk5C!{|9*-m)#$agc*On${8R^y|K=>7KfP;$;3M|N^EHGW;bosh(rdUyJZHaMOW*iR5v6T#Cz0Q{j^GE_(Mv+Il@zzsgD5<^+mQkKleUCyiTUpg2+yVjE~Vr1`6Kq1<*xX=0^+<Ylz6%o@{}TDF+-5v;Ep$X<>Jw6-*e4>26R3rkH)W!6I?*oKOg-5D$;!EBz&>&*%9$?+maInzVPoOEKl?AtYHXq?wjD*9~_0F@OMIPF0?_OOY_4JT3uoP>{YnbxZ>vqBk}`!&tz54*y}GMW#>m(U-4f}zXh$YVe@Beg39HDEc<JuV8aH<EQ20L&tD{?=r4w2y-MnSFbx6tY|`EPDsqbQ=j0LmKLcjRH?-GYf7SA47BBnx6UXg}*>a0`>}h`UI;tD+ZwML5Pw;Y}7e?Kf&+t(<P`J)Ds3mF8`?0dT<aX`@OIm|jEVQ;5SgFA`1)xN^$gp0{gZ3zjdMT{`ig2V(F)HxM2K++cU(i0zvzJrzcr||0g5rLWcP(ZibsDJOBeCMW4ems7>p1DJ`0LM9oT`}ocL1Ld!E>Gh_+3W$n$!L$pbxOy`0kS^Ht@G1hF#<&;8etO(ueaWx^3UP!i@cLtRL7vD=8_;qsK=2`x&*lcx*MReHI1nKlNpoq#mfgiUjj*ffhdx@PA`k+LXAhN&B7{%&VSjO$PX|A^4ub=M$0t+SK9-W_gIyn0`OdKgl}ii)D>`en4N2{BR}CZQ}t0u>O_hq{ioCNAS}qf~^mIsfe~oioZdBbnc50`f=A9V&Ttwed;?_jkq4;wtvG4EEV`$4zB;)V1R!H_yOqoa00hygt|#{CkXP*?zVm>JH^}o=hqQEP<#UTyksY0V0M-qErZVAQPwwnf2liV{-{n@rB+|Z7CPU7{}!}<3(3t9!}8aW>r+YPuHPF#KovPkON<{r4%Xz)^hSW6KvwvU<QIbYVK2RkpBysDELp=JyszWe0DNbBc^jPnF;zYn_|+<w?}mL|RDP~QSS7NlJ(Arr?}Y{*M;~uo6rJNVlHZ^A-h9~mgYIvL|IFb32l&hZ-@26;z|Z;Gxrt?Y2wVGCFmd~milZWrYnUamGmVP*I~_oM=uJaZu0nqd-kGN~se<dHyQAy7_NlOYBg=q)rP*@sSVsTo{!Q<R+}lw8FxKdt@b-ADe@^NO8miNU)k|sYSvg?`R6maHUkUI#D(uZA#q9(TA1$mH=jP|kG2w5hOX7>~4dV08J3Q+|hiu^_#=2S*3vVwRO@C&%zqfIGF?Yf(%a~pp7~coi?^`JIJyqC3{=;~JKgd6cUC!R8NDp2?`!^}S0MEN_6C-m#p7tJP|12&3gy7c5R}SiDuxjdLfFA~(uMb`+Y3Y$a1AZttUjhDVD1U4)z8w{jE&==uwmj?!z}MH2xTID)*;e$!)?mt}#Yg&w#Xnxg&Hxf3*DSCEd95cLs*jGp7l}vKe-kBV5H0-^*}InJzmo^U^_5?_0_bb(--3bp_0PR7KVBxQ*8AIP^<z_i;+xKEkNv~{FUvf^%wo5ctD>bZzTvI2n0PS$U)-sP-_FKPnEYp4M1?%_(_sG9EMH5tv^+nzIUevIwfJXN=6hRvbqwsk1oyWGyt4gfxTQ73qKLWZu=A#=c}pyQ4F9>2BD!c3udqf8)u$One-_ps6CtX1x*=IF9c6%j3_m}B9~|n>xWRiCjIZ<q{=pk;-WH(5mu=z%Q2dzpNJU<|d9VL0M%Q>bbp4Zs^sQmXUjzL$)x59u_+1pcXGU<oQQiGG4gL(ohq>eFr(k~XW!?G${B=G4*3qaW2+GgaLiwpFx+9Uc5C5P?0Q|EHri4AT(&z6R5BTC(ofCEb*%zL2ghTbQhw!gjzm=XytY~9}T_FH|QYtgqVJcs}PtPCM`6FxA=ji^7aQ^V0_?>|sV=YQ)T76?K_0{;GGIAq~57+to_!amyL`dASQoW)4Z2}a(GCQKl+msar6yaU-L}>q<4$fXl6Ky;oF=fAW<$dHG$k)YBW*pDe0@mk6G&LB2{vPnp?pHClFD=seYe3Jpi2o#l;h$cI0QDcGCvb1y8tkUT$9jBV@WZt@SRWax&n-_H-+diUOA9OOrYY{yHTc4M6;|VabqMyihVsvwODf)R+_vfUIk;*2LXGX(XUi&GKzyy5`RrxzoXeC1PmO<w5n{(dU!ule=lA@H(EB_5L9WN&tz!hk{yd#7%Jb;P$I$z;EqKb30sZvZ_zLl@SdG6NwQZuTl&rzWwid9s>aekv3mAnych=0+^XKr7fPdxEBaI}_YQj8;1G)^(Z}(>?W(~RC>TtV=o(A%72cS<5^sCk)8U2pJUMtX_xHReQu>6qamUb|JU<dH)us+JL@7Lw;gxA(Vz2tjugSGxO06)KcSpQ&BaHUC0e=sdYRSe~icR5M1L*{?F^{1j_ME(!I&umyHL7vax(Fh%J34s4@uRH&NKVX@UMjsEO5I-I#Ifrk05{w1-00Qv0w}>~s5L~Y`(da9Fj{nu*AEEuh<geck)lV%hf)eBFtr~w|wD_(`oY)qAzu@_;Mx*~_Eh-&)y#_z}rR#YQ331x>0bfrdv|0yO;-UXPq`q;+7W1F1B>DsWWZJ87@-oby_o4k6U-nw3ujErL0OzX-UwmkoKTPlkN;Eam@4UDnni#mXI228N<s#Jh_oT+>w{pTR0slO&0s4^hN0a~a^!k_P_*1ew^CeJy3j7nSrDt5OKVC@P6$SL6w}ok+FI=B!e_vN0g%H|}mrLiPO2kdyV-PUDJs0@5Wwt6!QzDMPClan2Cvt7jWj@(!O!(Wfc<4cWAQfWAqQlQQylNvTzh)FE?&;z;w7!6UD0^G@;SP8{tMxC`_}BjD{w4hTol54G$fK`A0sdX&z$jzh3CHmFZ@?H4`p7!}yMkVOw;Sdvp}A3URC74PCvC*}5Bzbhu`1It{*!o9K~A<O8r@>c*XXZQ#+Nn1^_K<gkNA~#{lfa?Bm0*?zw2O%oJ)S`L@P0`>CvnY_<C~G+)@3j;PX-KZY_3U6wc4lJb%|=_umcUuc^kQ3dIfJA2QN^3)HtWb@gpM#-7+Y!MlRg(zVc_D*AjEN|Xcq$Jl^h#1>^8bVmSx-Lv?bzm%pw#y<PV;oYF9sOv(Dm=6}1AaV`_a8ZC?Fo>^jBM_kaj5`iL;0xlj_I%RSw})Sf!meYi!yFh;e!5PppMHq!S!x9MkL#7?A1J)5<QUI*kI(SqK%Z*DuE@e}Chr41&T}TVP}-=(Lh)Z{sk?vL_T~FNp$VDt=n!W-sE>jJ*Q*WY$oi~9ODVPOk;X&%vu0X<mtqezE_XTYSKj4*m1U)}sGmRQDmg-8jfe8Hq3e&_(iTiuZ*{z#pzBXPiRMUZvb?yc&WS-E!Tw;UC+*Yu*A)%#e?jp%hPp4T;=PEY(N|6OX^sc_3I15rTRV>uvz9&qN6Qbki4{(nHh{{W?K4t8@w5I}q7dUU^QzgZA8lV&c~AdM4(1!s`6Gk*gAR;<{rh}TxLl{OL)3dc3yJC|C_V_QNXtW~`28ln<sb{y@FS+uDlnO!77|kyAMK`p?vFjxzjV<54F}a1!GJ%%OaK2{fj<1;`8D1Q*5B|xljRS+-${y7n5M^3vinwrPbgtEjQBaa^_RuxqB|V`KXBOo0Q|TNfeCLT;BR(V^NyfvJLa=9LW{KgUUNj52hf*MXDenQdi4FP!Y=yaKRAg%|5gn9Gwt&t&pTui^P|g$E1@$hMF*~e{`W$zGqcEGmo>xZ>UwW1wKE#5KUkmY@OuN!RdO7CI=)!iJU<x9PfYauFX(*R*F_KkeNyQA<vGit{ax&bM0HN3pQ6?mK=~gOUntzooM=JBAiqG*f7RXJ2DupMN3OoHMzZMOW`M7;6kMR*X<x(E#ea8)DS&?_Vb|Orwts=XN~SuP@9`aeAok&W8eiRD#+~rij<!>izgTT~$_%bGTP&R9HqdO9H!kq(Ps8=memVA)_==e|dz$wAgZ&|n#l)TG4XbbG#(!H9c*}til$Gs{Lv%y=qt~MstEJa<{DWwXKDlahiX4s3rF#^Z)c36cpMNry*W#B$pO^Y($I}A0WrgCQ^En90pH3_>*$wJfUM&&2p7*1uH6nDlznYA2P=*jKxo#e-ur?h~Hpg)h7wd%tLOVI^ENj=j7}+p=3wh4R&QsA1k)~9b|CpNRJg3fTLpM@TXSSMZX;G|bUMWHx2l|OscKiXa4=+}kZeQG9;F9>BG+ZCo{80HZx3<hHi{ScfT2M7ZC2*h*u(K5$|J0wrd?hjNJm}v{NQo+HL~yGSVG@Gj$6@j5SKf=qD=GV}o-}_Q(ea)462^oBgls52UOX8)dFmf%PA|IYAJAWa_K8Kf#!&%(2aksDO@KZHlt0*clo>Y_>hl+SeSA*wB-#Od1eE_+4eM|GMpx{tL*%E;MT_h0WEI9um9{gq{!xmRJX>6{@LqyO9}?XS<#z^m`)$W$M3(&n)dvWTzQ)zHI7wQTjEcz}C++2E_#+i<3~{r-nmnxk*&e(6>==N5g6gYors#^9GZn0#Cn~n*nY2(dOi^4^DfP}jw$l#>Zn@=5s5ghsXTu6by^a3;YV`p${5JfGP-n&fI(xZZpZ$&3rb4}btGm=1SL#y->mOhY*>9XZdimF&_^e)92JUYX>|e`#5ycQ^o|cfrRrHt-^D^6je=op?1AQUOiCe+>s?&GV_><_?kHXHcLRLSYBRm89TMgI8yvs<0>X)MVIfMQVhk(BmtS<)o2a5;wm-me5&p^+ogUJ1o|MyzDhW|2R{?t1=ti%+mUyQdZi{JakrMUusisBG3pZIN`48iGi;#MMoKHrh>qtA)*G^>&Gn<LQqq{3?bN!){ZE}#AWhhhEexVb8NneVmvI6+CB0?faIk5CUZYw{1e^fqIjM*r0*2=J>3gr3>5d`esXT4G94d6%JEnw6$L(()7Mh+mHL=*2hXS;;aYkA4F2HBn(@3H)Kc;QtA~|Mm2n;aFrTl;6VVC#*l0p(@V>{>L#qjlQc0k(nc#1@xhZtRHhVe=^n7vQP}x$Hs<5U_MIQVcgUfj@=dx>RYwQZvkS027mB-)*Pa^)lOE5dDy;Mx@qx+HUlw?e~`VE)<?4ZYJP?JbF>|U{5dGTt1VV=osCYK57qyK`L)uN#YHfGGftv{^W)F`)iRd-{0SYG2J>4#0)JdszZvF#!~La^{uepfE70^dYuRh~^O62nnVSB&3GiPyEIpif?kOj%o){x>_WMbEJB}#au+Lv2e(x+eOsMZr8CHc?6gYdfFs!2-P$i=5@w)TfVwCyuApa58uO43i4m<yc^#3kf{r$5j;<{yA$XLHqikoX0UI3p-?1JhWQl@tO0{_}XFI(eM`JH$P_s0w`9N~4G+bK%sn^o-f*dhM1(nb|EF#RA#;RF14Oj@3-rf;)(*2NU5b^Vu#KHG<{pQXj`5%PMxl<bT@4fHwut4|F2-wyio0DXkT7DM!@P}1C)!CQeolDI12d>c*n!7RpWEV9fuIXHBICO(4x+Kb1l0RD4;E>4?kO~wQK&iv3HhVUDohg()HIMl@qt0Guq6a7B&uSep<>B%N={;u<%Xyk~7*B_y1RR2VeL$eO_tR?JDDt;Hd2+H4K{i>Tvs^^&v3M`_}(R1sV#$tW{1@xDSLT(BGKKe8LnX^u$4o&|E%(s@Nr_3=Sbj+5O0)L<BDT@oc>7;l1{Ee3e<yTt&iM;Q4RW^hA8S#D>ME8d14}6|~&Bhl6*002_sy^tBv*>gRJI{NX_nkB&^5>VKF#ZJar<-GmfoF08h^V&7g1?9AyUexrv|=O!{Yia)0(s}<VyRYN6xQ!86gI7-`BgXg;)uC={{7+C{OO<RH_;e<&Z-_#{p&T<EjD`!e4+Y0ey&Ep0_T&w!Q0rbV}j+-=f6pwD07ALCw+gr)TF-6mbo$fXgg63`wv*01^y?3|Ni&u`c?GxOJ3X^?vJ3=kMIQN-w^!_ppWWXw|3%i{Q&k>pf9Y^XY+f4&UVu16NJG20(yObTKeby70%pBQq3cKtU9Ww&4Bby?yAX;*Kz{4L-jqe!`efq-vj0MwYWH;wFPwkTS){PH2l{g^|@9*P8<JQ-&wnhf1fBhiN2G!3aa0J?lw@===IZutv`8F+3i~Wczu1wgYw^H4J(P>sXJkQu1>$REO*}Y6aNP*k$T<"))
-    exec(bytes(_v ^ _dk[_i % len(_dk)] for _i, _v in enumerate(_d)).decode("utf-8"), globals())
-except Exception as _e:
-    _s.stderr.write(f"\n🛑 [LICENSE ERROR] Invalid enterprise license key: {_e}\n\n")
-    _s.exit(1)
+logger = logging.getLogger("OmnichannelNotifications")
+
+
+@lru_cache(maxsize=1024)
+def _normalize_e164(to_phone: str) -> tuple[str, str]:
+    """Normalize a phone string into (digits, '+digits') E.164 form."""
+    digits = "".join(filter(str.isdigit, to_phone))
+    if len(digits) == 10:
+        digits = f"1{digits}"
+    elif len(digits) == 11 and digits[:2] == "01":
+        digits = f"88{digits}"
+    return digits, (f"+{digits}" if digits else "")
+
+
+def _resolve_telnyx_cfg(tenant_id: Optional[str] = None) -> Dict[str, str]:
+    try:
+        from backend.tenant_provider_keys import resolve_tenant_telnyx_credentials
+
+        return resolve_tenant_telnyx_credentials(tenant_id)
+    except Exception:
+        return {
+            "api_key": os.getenv("TELNYX_API_KEY", "").strip(),
+            "phone_number": os.getenv("TELNYX_PHONE_NUMBER", "").strip(),
+            "connection_id": os.getenv("TELNYX_CONNECTION_ID", "").strip(),
+            "messaging_profile_id": os.getenv("TELNYX_MESSAGING_PROFILE_ID", "").strip(),
+            "source": "platform_default",
+        }
+
+
+def _resolve_vapi_cfg(tenant_id: Optional[str] = None) -> Dict[str, str]:
+    try:
+        from backend.tenant_provider_keys import resolve_tenant_vapi_credentials
+
+        return resolve_tenant_vapi_credentials(tenant_id)
+    except Exception:
+        return {
+            "api_key": (os.getenv("VAPI_PRIVATE_API_KEY") or os.getenv("VAPI_API_KEY") or "").strip(),
+            "public_key": (os.getenv("VAPI_PUBLIC_API_KEY") or os.getenv("VAPI_PUBLIC_KEY") or "").strip(),
+            "assistant_id": (os.getenv("VAPI_ASSISTANT_ID") or "").strip(),
+            "phone_number_id": (os.getenv("VAPI_PHONE_NUMBER_ID") or "").strip(),
+            "squad_id": (os.getenv("VAPI_SQUAD_ID") or "").strip(),
+            "source": "platform_default",
+        }
+
+
+class NotificationDispatcher:
+    """Enterprise multi-channel notification engine."""
+
+    def __init__(self):
+        # Twilio Credentials & Phone Numbers
+        self.twilio_account_sid = os.getenv("TWILIO_ACCOUNT_SID", "")
+        self.twilio_auth_token = os.getenv("TWILIO_AUTH_TOKEN", "")
+        self.vapi_phone_number = os.getenv("VAPI_PHONE_NUMBER", "")
+        self.twilio_from_phone = os.getenv("TWILIO_PHONE_NUMBER") or self.vapi_phone_number or "+19124999633"
+        self.twilio_whatsapp_from = os.getenv("TWILIO_WHATSAPP_NUMBER", "+14155238886")
+
+        # Meta Cloud APIs (WhatsApp, Messenger, Instagram)
+        self.meta_access_token = (
+            os.getenv("META_PERMANENT_ACCESS_TOKEN")
+            or os.getenv("META_ACCESS_TOKEN")
+            or os.getenv("WHATSAPP_TOKEN")
+            or ""
+        ).strip()
+        self.whatsapp_phone_number_id = os.getenv("WHATSAPP_PHONE_NUMBER_ID", "")
+        self.meta_page_id = os.getenv("META_PAGE_ID", "")
+
+        # Telegram Bot
+        self.telegram_bot_token = os.getenv("TELEGRAM_BOT_TOKEN", "")
+
+        # Twitter / X API
+        self.twitter_bearer_token = os.getenv("TWITTER_BEARER_TOKEN", "")
+
+        # LinkedIn Messaging
+        self.linkedin_access_token = os.getenv("LINKEDIN_ACCESS_TOKEN", "")
+
+        # TikTok Direct Messaging
+        self.tiktok_access_token = os.getenv("TIKTOK_ACCESS_TOKEN", "")
+
+        # Slack Webhook URL
+        self.slack_webhook_url = os.getenv("SLACK_WEBHOOK_URL", "")
+
+    def is_twilio_configured(self) -> bool:
+        return bool(self.twilio_account_sid and self.twilio_auth_token and not self.twilio_account_sid.startswith("your_"))
+
+    def is_meta_configured(self) -> bool:
+        return bool(self.meta_access_token and not self.meta_access_token.startswith("your_"))
+
+    def send_slack_alert(
+        self,
+        channel: Optional[str] = None,
+        message: str = "",
+        title: Optional[str] = None,
+        blocks: Optional[List[Dict[str, Any]]] = None
+    ) -> Dict[str, Any]:
+        """
+        Dispatches an instant alert to Slack via official Slack Bot API (chat.postMessage)
+        or incoming Webhook URL.
+        Supports rich block kit formatting, user DMs (e.g. U0A57CPCBRC), and channels.
+        """
+        target_channel = channel or os.getenv("SLACK_ESCALATION_CHANNEL") or os.getenv("SLACK_ESCALATION_USER_ID") or "U0A57CPCBRC"
+        token = os.getenv("SLACK_BOT_TOKEN", "").strip()
+
+        # 1. Prefer official Slack Bot token if configured
+        if token and not token.startswith("your_") and not os.getenv("TESTING"):
+            try:
+                import httpx
+                headers = {
+                    "Authorization": f"Bearer {token}",
+                    "Content-Type": "application/json"
+                }
+                body = {
+                    "channel": target_channel,
+                    "text": message or (title or "Omnichannel Voice Receptionist Alert")
+                }
+                if blocks:
+                    body["blocks"] = blocks
+                elif title:
+                    body["blocks"] = [
+                        {
+                            "type": "header",
+                            "text": {"type": "plain_text", "text": title, "emoji": True}
+                        },
+                        {
+                            "type": "section",
+                            "text": {"type": "mrkdwn", "text": message}
+                        }
+                    ]
+
+                resp = httpx.post("https://slack.com/api/chat.postMessage", json=body, headers=headers, timeout=6.0)
+                res_data = resp.json()
+                if resp.status_code == 200 and res_data.get("ok"):
+                    logger.info(f"✅ Slack Bot alert successfully dispatched to {target_channel} (ts: {res_data.get('ts')})")
+                    return {
+                        "status": "sent",
+                        "provider": "slack_bot",
+                        "channel": target_channel,
+                        "ts": res_data.get("ts"),
+                        "title": title
+                    }
+                else:
+                    logger.warning(f"Slack Bot API warning: {res_data.get('error') or resp.text}")
+            except Exception as e:
+                logger.error(f"Slack Bot delivery error: {e}")
+
+        # 2. Fallback to Slack Webhook URL
+        if self.slack_webhook_url and not self.slack_webhook_url.startswith("your_") and not os.getenv("TESTING"):
+            try:
+                import httpx
+                payload = {
+                    "channel": target_channel,
+                    "text": f"*{title or 'Omnichannel Voice Receptionist Alert'}*\n{message}"
+                }
+                if blocks:
+                    payload["blocks"] = blocks
+                resp = httpx.post(self.slack_webhook_url, json=payload, timeout=5.0)
+                if resp.status_code == 200:
+                    logger.info(f"✅ Slack notification dispatched to {target_channel} via webhook")
+                    return {"status": "sent", "provider": "slack_webhook", "channel": target_channel, "title": title}
+            except Exception as e:
+                logger.error(f"Slack webhook delivery error: {e}")
+
+        # 3. Resilient simulation for test suites & offline environments
+        logger.info(f"💬 [SIMULATION SLACK] Channel: {target_channel} | Title: {title} | Content: {message}")
+        return {
+            "status": "simulated",
+            "provider": "slack_simulator",
+            "channel": target_channel,
+            "title": title,
+            "content": message,
+            "blocks": blocks
+        }
+
+    def send_retention_cold_email(
+        self,
+        to_email: str,
+        customer_name: str = "Valued Guest",
+        days_since_visit: int = 30,
+        salon_name: str = "Luxe Hair & Wellness Salon",
+        booking_link: Optional[str] = None
+    ) -> Dict[str, Any]:
+        """
+        Dispatches 30-day post-call/visit client retention cold email via Resend or SMTP.
+        Matches node 8 of the n8n post-call escalation engine.
+        """
+        if not to_email:
+            return {"status": "skipped", "reason": "No recipient email"}
+
+        subject = f"Time for a touch-up, {customer_name}? ✨"
+        book_url = booking_link or os.getenv("APP_BASE_URL", "https://luxesalon.com") + "/book"
+        html_content = f"""
+        <div style="font-family: 'Helvetica Neue', Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 24px; color: #1a1a1a;">
+            <div style="text-align: center; margin-bottom: 24px;">
+                <h1 style="color: #b89758; font-size: 24px; letter-spacing: 2px; text-transform: uppercase;">{salon_name}</h1>
+                <p style="color: #666; font-size: 13px; margin: 0;">Newbury Street • Boston, MA</p>
+            </div>
+            <div style="background-color: #faf7f2; border: 1px solid #e8e0d5; border-radius: 8px; padding: 24px; margin-bottom: 24px;">
+                <h2 style="font-size: 18px; color: #1a1a1a; margin-top: 0;">Hi {customer_name},</h2>
+                <p style="line-height: 1.6; font-size: 15px; color: #444;">
+                    It has been {days_since_visit} days since your last salon appointment with us!
+                    To keep your hair vibrant, healthy, and perfectly styled, we recommend booking your seasonal touch-up with Marcus Vance or your favorite specialist.
+                </p>
+                <div style="text-align: center; margin: 30px 0 20px;">
+                    <a href="{book_url}" style="background-color: #b89758; color: #ffffff; padding: 12px 28px; text-decoration: none; border-radius: 6px; font-weight: bold; font-size: 14px; display: inline-block;">
+                        Book Your Touch-Up Online
+                    </a>
+                </div>
+            </div>
+            <p style="color: #999; font-size: 12px; text-align: center;">
+                Warm regards,<br>
+                <strong>Marcus Vance & The Luxe Salon Concierge Team</strong><br>
+                450 Newbury Street, Boston, MA | +1 (617) 271-8180
+            </p>
+        </div>
+        """
+
+        resend_api_key = os.getenv("RESEND_API_KEY", "").strip()
+        from_email = (os.getenv("SMTP_FROM") or "Marcus <onboarding@resend.dev>").strip('"\'')
+
+        if resend_api_key and not resend_api_key.startswith("your_") and not os.getenv("TESTING"):
+            try:
+                import httpx
+                payload = {
+                    "from": from_email,
+                    "to": [to_email],
+                    "subject": subject,
+                    "html": html_content
+                }
+                res = httpx.post(
+                    "https://api.resend.com/emails",
+                    headers={"Authorization": f"Bearer {resend_api_key}", "Content-Type": "application/json"},
+                    json=payload,
+                    timeout=10.0
+                )
+                if res.status_code in (200, 201):
+                    logger.info(f"✅ 30-Day Retention Cold Email dispatched via Resend to {to_email}")
+                    return {"status": "sent", "channel": "resend", "recipient": to_email, "subject": subject}
+                else:
+                    logger.warning(f"Resend retention email warning ({res.status_code}): {res.text}")
+            except Exception as e:
+                logger.warning(f"Resend retention email error: {e}")
+
+        logger.info(f"📧 [SIMULATION RETENTION EMAIL] To: {to_email} | Subject: {subject}")
+        return {"status": "simulated", "channel": "resend", "recipient": to_email, "subject": subject}
+
+    def send_post_call_review_whatsapp(
+        self,
+        to_phone: str,
+        customer_name: str = "Valued Guest",
+        review_url: str = "https://g.page/r/YOUR_PLACE_ID/review"
+    ) -> Dict[str, Any]:
+        """
+        Dispatches automated post-call WhatsApp review request.
+        Matches node 6 of the n8n post-call escalation engine.
+        """
+        if not to_phone:
+            return {"status": "skipped", "reason": "No recipient phone"}
+
+        message_body = (
+            f"Hi {customer_name}, thank you for calling Luxe Salon & Spa on Newbury Street! "
+            f"We would love your feedback: {review_url}"
+        )
+        # Leverage existing omnichannel WhatsApp delivery engine
+        return self.send_whatsapp(to_phone=to_phone, text=message_body)
+
+    def send_sms(self, to_phone: str, text: str) -> Dict[str, Any]:
+        """Dispatches an SMS message via Telnyx first with Twilio fallback."""
+        if not to_phone:
+            return {"status": "skipped", "reason": "No recipient phone"}
+
+        # Format phone to E.164 (+prefix)
+        digits, e164_phone = _normalize_e164(to_phone)
+
+        if os.getenv("TELNYX_API_KEY", "").strip():
+            telnyx_res = self.send_telnyx_sms(to_phone=e164_phone, text=text)
+            if telnyx_res.get("status") == "sent":
+                return telnyx_res
+
+        if self.is_twilio_configured():
+            try:
+                from twilio.rest import Client
+                client = Client(self.twilio_account_sid, self.twilio_auth_token)
+                msg = client.messages.create(body=text, from_=self.twilio_from_phone, to=e164_phone)
+                logger.info(f"✅ Twilio SMS dispatched to {e164_phone} (SID: {msg.sid})")
+                return {"status": "sent", "channel": "sms", "sid": msg.sid, "recipient": e164_phone}
+            except Exception as e:
+                logger.error(f"Twilio SMS delivery failed: {e}")
+
+        logger.info(f"📱 [SIMULATION SMS] To: {e164_phone} | Content: {text}")
+        return {"status": "simulated", "channel": "sms", "recipient": e164_phone, "content": text}
+
+    def send_telnyx_sms(self, to_phone: str, text: str, tenant_id: Optional[str] = None) -> Dict[str, Any]:
+        """Dispatches an SMS/MMS message using Telnyx API."""
+        telnyx_cfg = _resolve_telnyx_cfg(tenant_id)
+        telnyx_key = telnyx_cfg.get("api_key", "") or os.getenv("TELNYX_API_KEY", "")
+        telnyx_from = telnyx_cfg.get("phone_number", "") or os.getenv("TELNYX_PHONE_NUMBER", "+16172718180")
+        if telnyx_key and not telnyx_key.startswith("your_"):
+            try:
+                import httpx
+                headers = {
+                    "Authorization": f"Bearer {telnyx_key}",
+                    "Content-Type": "application/json"
+                }
+                payload = {
+                    "from": telnyx_from,
+                    "to": to_phone if to_phone.startswith("+") else f"+{to_phone}",
+                    "text": text
+                }
+                resp = httpx.post("https://api.telnyx.com/v2/messages", json=payload, headers=headers, timeout=10.0)
+                data = resp.json()
+                if resp.status_code in (200, 201, 202):
+                    msg_id = data.get("data", {}).get("id", "telnyx_msg")
+                    logger.info(f"✅ Dispatched Telnyx SMS to {to_phone} (ID: {msg_id})")
+                    return {"status": "sent", "provider": "telnyx", "message_id": msg_id, "to": to_phone}
+                else:
+                    logger.error(f"Telnyx SMS error {resp.status_code}: {resp.text}")
+            except Exception as e:
+                logger.error(f"Error sending Telnyx SMS: {e}")
+
+        logger.info(f"📱 [SIMULATION TELNYX SMS] To: {to_phone} | Content: {text}")
+        return {"status": "simulated", "provider": "telnyx", "to": to_phone, "content": text}
+
+    def trigger_outbound_call(self, to_phone: str, twiml_url: Optional[str] = None, twiml_say: Optional[str] = None) -> Dict[str, Any]:
+        """Triggers an outbound voice phone call via Twilio."""
+        if self.is_twilio_configured():
+            try:
+                from twilio.rest import Client
+                client = Client(self.twilio_account_sid, self.twilio_auth_token)
+                if twiml_url:
+                    call = client.calls.create(to=to_phone, from_=self.twilio_from_phone, url=twiml_url)
+                else:
+                    say_text = twiml_say or "Hello! This is an automated reminder regarding your upcoming appointment."
+                    twiml_block = f"<Response><Say voice='Polly.Danielle' language='en-US'>{say_text}</Say></Response>"
+                    call = client.calls.create(to=to_phone, from_=self.twilio_from_phone, twiml=twiml_block)
+                logger.info(f"📞 Twilio outbound voice call initiated to {to_phone} (SID: {call.sid})")
+                return {"status": "initiated", "call_sid": call.sid, "to": to_phone}
+            except Exception as e:
+                logger.error(f"Twilio voice call initiation failed: {e}")
+
+        logger.info(f"📞 [SIMULATION CALL] Calling phone: {to_phone} | Message: {twiml_say}")
+        return {"status": "simulated", "channel": "voice_call", "to": to_phone, "message": twiml_say}
+
+    def trigger_vapi_outbound_call(
+        self,
+        to_phone: str,
+        customer_name: str = "Valued Guest",
+        tenant_name: str = "Luxe Salon & Spa",
+        first_message: Optional[str] = None,
+        tenant_id: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Initiates an automated outbound phone call via Vapi REST API."""
+        vapi_cfg = _resolve_vapi_cfg(tenant_id)
+        vapi_key = (vapi_cfg.get("api_key") or os.getenv("VAPI_PRIVATE_API_KEY") or os.getenv("VAPI_API_KEY") or "").strip()
+        asst_id = (vapi_cfg.get("assistant_id") or os.getenv("VAPI_ASSISTANT_ID") or "b9242970-fbef-4991-8e94-4e59ebd4ab47").strip()
+        phone_id = (vapi_cfg.get("phone_number_id") or os.getenv("VAPI_PHONE_NUMBER_ID") or "c3cc95f8-6517-4870-8f82-bc3ea758b205").strip()
+        squad_id = (vapi_cfg.get("squad_id") or os.getenv("VAPI_SQUAD_ID") or "816b5fbf-8eb1-4e26-805b-3cc6caade9ce").strip()
+
+        clean_digits, normalized_phone = _normalize_e164(to_phone)
+        clean_phone = normalized_phone if clean_digits else to_phone
+
+        if vapi_key and (squad_id or asst_id) and phone_id and not vapi_key.startswith("your_"):
+            try:
+                import httpx
+                payload = {
+                    "phoneNumberId": phone_id,
+                    "customer": {
+                        "number": clean_phone,
+                        "name": customer_name
+                    }
+                }
+                if squad_id:
+                    payload["squadId"] = squad_id
+                else:
+                    payload["assistantId"] = asst_id
+
+                if first_message:
+                    payload["assistantOverrides"] = {
+                        "firstMessage": first_message
+                    }
+                with httpx.Client(timeout=10.0) as client:
+                    resp = client.post(
+                        "https://api.vapi.ai/call/phone",
+                        headers={"Authorization": f"Bearer {vapi_key}", "Content-Type": "application/json"},
+                        json=payload
+                    )
+                    if resp.status_code in (200, 201):
+                        data = resp.json()
+                        logger.info(f"🚀 [VAPI CALL] Outbound call placed to {clean_phone} (ID: {data.get('id')})")
+                        return {"status": "success", "call_id": data.get("id"), "to": clean_phone, "provider": "vapi"}
+                    else:
+                        logger.warning(f"Vapi API call error {resp.status_code}: {resp.text}")
+            except Exception as e:
+                logger.error(f"Vapi outbound call failed: {e}")
+
+        logger.info(f"📞 [SIMULATED VAPI CALL] Calling {clean_phone} for {customer_name} at {tenant_name}")
+        return {"status": "simulated", "to": clean_phone, "provider": "vapi_simulation"}
+
+    @staticmethod
+    def _normalize_e164(phone: str) -> str:
+        """Normalize a phone number string to E.164 format."""
+        digits = "".join(filter(str.isdigit, phone or ""))
+        if len(digits) == 10:
+            digits = "1" + digits
+        return f"+{digits}" if digits else (phone or "")
+
+    @staticmethod
+    def _is_test_env() -> bool:
+        """Return True when running under pytest or explicit test mode to avoid live calls/SMS."""
+        return bool(os.getenv("PYTEST_CURRENT_TEST") or os.getenv("TESTING"))
+
+    def trigger_whatsapp_voice_call(
+        self,
+        to_phone: str,
+        customer_name: str = "Valued Guest",
+        tenant_name: str = "Luxe Salon & Spa",
+    ) -> Dict[str, Any]:
+        """Tier 1: Attempt an outbound WhatsApp VoIP call via Meta WhatsApp Calling API."""
+        clean_phone = self._normalize_e164(to_phone)
+        wa_calling_enabled = os.getenv("WHATSAPP_VOICE_CALLING_ENABLED", "").strip().lower() in ("1", "true", "yes")
+
+        if self._is_test_env() or not wa_calling_enabled or not self.is_meta_configured() or not self.whatsapp_phone_number_id:
+            return {
+                "status": "failed",
+                "provider": "whatsapp_unreachable",
+                "recipient": clean_phone,
+                "reason": "Recipient device not connected to active WhatsApp VoIP session.",
+            }
+
+        try:
+            import httpx
+            url = f"https://graph.facebook.com/v20.0/{self.whatsapp_phone_number_id}/calls"
+            headers = {
+                "Authorization": f"Bearer {self.meta_access_token}",
+                "Content-Type": "application/json",
+            }
+            payload = {
+                "messaging_product": "whatsapp",
+                "to": clean_phone.lstrip("+"),
+                "action": "connect",
+            }
+            with httpx.Client(timeout=5.0) as client:
+                resp = client.post(url, headers=headers, json=payload)
+                if resp.status_code in (200, 201):
+                    data = resp.json()
+                    return {
+                        "status": "initiated",
+                        "provider": "meta_whatsapp_calling",
+                        "recipient": clean_phone,
+                        "call_id": data.get("calls", [{}])[0].get("id") if isinstance(data.get("calls"), list) and data.get("calls") else None,
+                    }
+                return {
+                    "status": "failed",
+                    "provider": "whatsapp_unreachable",
+                    "recipient": clean_phone,
+                    "reason": f"Meta WhatsApp Calling returned HTTP {resp.status_code}",
+                }
+        except Exception as e:
+            logger.warning(f"WhatsApp voice call failed for {clean_phone}: {e}")
+            return {
+                "status": "failed",
+                "provider": "whatsapp_unreachable",
+                "recipient": clean_phone,
+                "reason": str(e),
+            }
+
+    def trigger_telnyx_outbound_call(
+        self,
+        to_phone: str,
+        customer_name: str = "Valued Guest",
+        tenant_name: str = "Luxe Salon & Spa",
+        first_message: Optional[str] = None,
+        tenant_id: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Tier 2: Initiate an outbound PSTN voice call via Telnyx Call Control API."""
+        clean_phone = self._normalize_e164(to_phone)
+        telnyx_cfg = _resolve_telnyx_cfg(tenant_id)
+        telnyx_key = (telnyx_cfg.get("api_key") or os.getenv("TELNYX_API_KEY", "")).strip()
+        telnyx_from = (telnyx_cfg.get("phone_number") or os.getenv("TELNYX_PHONE_NUMBER", "+16172718180")).strip()
+        telnyx_conn_id = (telnyx_cfg.get("connection_id") or os.getenv("TELNYX_CONNECTION_ID", "")).strip()
+
+        if (
+            not self._is_test_env()
+            and telnyx_key
+            and not telnyx_key.startswith("your_")
+            and telnyx_conn_id
+        ):
+            try:
+                import httpx
+                payload = {
+                    "connection_id": telnyx_conn_id,
+                    "to": clean_phone,
+                    "from": telnyx_from,
+                }
+                headers = {
+                    "Authorization": f"Bearer {telnyx_key}",
+                    "Content-Type": "application/json",
+                }
+                with httpx.Client(timeout=8.0) as client:
+                    resp = client.post("https://api.telnyx.com/v2/calls", json=payload, headers=headers)
+                    if resp.status_code in (200, 201):
+                        data = resp.json().get("data", {})
+                        return {
+                            "status": "success",
+                            "provider": "telnyx_direct",
+                            "caller_id": telnyx_from,
+                            "to": clean_phone,
+                            "carrier": "Telnyx",
+                            "call_control_id": data.get("call_control_id"),
+                        }
+                    logger.warning(f"Telnyx outbound call returned HTTP {resp.status_code}: {resp.text}")
+            except Exception as e:
+                logger.error(f"Telnyx outbound call failed: {e}")
+
+        logger.info(f"📞 [SIMULATED TELNYX CALL] Calling {clean_phone} from {telnyx_from} for {customer_name} at {tenant_name}")
+        return {
+            "status": "simulated",
+            "provider": "telnyx_direct",
+            "caller_id": telnyx_from,
+            "to": clean_phone,
+            "carrier": "Telnyx",
+            "customer_name": customer_name,
+            "tenant_name": tenant_name,
+        }
+
+    def dispatch_adaptive_voice_call(
+        self,
+        to_phone: str,
+        customer_name: str = "Valued Guest",
+        tenant_name: str = "Luxe Salon & Spa",
+        prefer_whatsapp: bool = True,
+        first_message: Optional[str] = None,
+        tenant_id: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """
+        Adaptive 2-tier outbound voice dispatcher:
+        - Tier 1: WhatsApp VoIP calling (when prefer_whatsapp=True).
+        - Tier 2: Immediate Telnyx PSTN failover (+16172718180) when WhatsApp is unavailable/fails.
+        """
+        primary_attempt: Optional[Dict[str, Any]] = None
+        if prefer_whatsapp:
+            primary_attempt = self.trigger_whatsapp_voice_call(to_phone, customer_name, tenant_name)
+            if primary_attempt.get("status") in ("initiated", "success", "connected"):
+                return {
+                    "status": "success",
+                    "tier_selected": "whatsapp_call",
+                    "fallback_engaged": False,
+                    "recipient": primary_attempt.get("recipient", to_phone),
+                    "caller_id": primary_attempt.get("caller_id") or os.getenv("WHATSAPP_DISPLAY_NUMBER", "+16172718180"),
+                    "agent": "Sophia",
+                    "provider": primary_attempt.get("provider", "meta_whatsapp_calling"),
+                    "primary_attempt": primary_attempt,
+                }
+
+        telnyx_kwargs: Dict[str, Any] = {"first_message": first_message}
+        if tenant_id is not None:
+            telnyx_kwargs["tenant_id"] = tenant_id
+        telnyx_res = self.trigger_telnyx_outbound_call(
+            to_phone,
+            customer_name,
+            tenant_name,
+            **telnyx_kwargs,
+        )
+        telnyx_ok = telnyx_res.get("status") in ("success", "initiated", "simulated")
+        return {
+            "status": "success" if telnyx_ok else "failed",
+            "tier_selected": "telnyx_pstn",
+            "fallback_engaged": bool(prefer_whatsapp),
+            "recipient": telnyx_res.get("to", to_phone),
+            "caller_id": telnyx_res.get("caller_id") or os.getenv("TELNYX_PHONE_NUMBER", "+16172718180"),
+            "agent": "Sophia",
+            "provider": telnyx_res.get("provider", "telnyx_direct"),
+            "carrier": telnyx_res.get("carrier", "Telnyx"),
+            "primary_attempt": primary_attempt,
+            "fallback_attempt": telnyx_res,
+        }
+
+    def send_whatsapp_template(
+        self,
+        to_phone: str,
+        template_name: str = "3p_direct_integration_test_template",
+        language_code: str = "en_US",
+        components: Optional[List[Dict[str, Any]]] = None
+    ) -> Dict[str, Any]:
+        """
+        Dispatches an approved WhatsApp Business template message via Meta Cloud API.
+        Used for outbound appointment booking notifications to uninitiated threads.
+        """
+        if not to_phone:
+            return {"status": "skipped", "reason": "No recipient phone"}
+
+        digits, e164_phone = _normalize_e164(to_phone)
+
+        if self.whatsapp_phone_number_id and self.meta_access_token:
+            try:
+                url = f"https://graph.facebook.com/v21.0/{self.whatsapp_phone_number_id}/messages"
+                template_obj: Dict[str, Any] = {
+                    "name": template_name,
+                    "language": {"code": language_code}
+                }
+                if components:
+                    template_obj["components"] = components
+
+                payload = {
+                    "messaging_product": "whatsapp",
+                    "to": digits,
+                    "type": "template",
+                    "template": template_obj
+                }
+                data = json.dumps(payload).encode("utf-8")
+                req = urllib.request.Request(
+                    url, data=data,
+                    headers={
+                        "Authorization": f"Bearer {self.meta_access_token}",
+                        "Content-Type": "application/json"
+                    }
+                )
+                with urllib.request.urlopen(req, timeout=8) as resp:
+                    resp_data = json.loads(resp.read().decode())
+                    logger.info(f"✅ Meta WhatsApp Template '{template_name}' dispatched to {digits}: {resp_data}")
+                    return {"status": "sent", "channel": "whatsapp_template", "response": resp_data, "recipient": e164_phone, "template": template_name}
+            except Exception as e:
+                logger.error(f"Meta WhatsApp Template dispatch failed: {e}")
+                return {"status": "failed", "error": str(e), "recipient": e164_phone}
+
+        return {"status": "simulated", "channel": "whatsapp_template", "to": e164_phone, "template": template_name}
+
+    def send_telnyx_whatsapp(self, to_phone: str, text: str, tenant_id: Optional[str] = None) -> Dict[str, Any]:
+        """Dispatches a WhatsApp message via Telnyx WhatsApp BSP API."""
+        telnyx_cfg = _resolve_telnyx_cfg(tenant_id)
+        telnyx_key = (telnyx_cfg.get("api_key") or os.getenv("TELNYX_API_KEY", "")).strip()
+        telnyx_from = (telnyx_cfg.get("phone_number") or os.getenv("TELNYX_PHONE_NUMBER", "+16172718180")).strip()
+        digits, e164_phone = _normalize_e164(to_phone)
+
+        if not telnyx_key or not telnyx_from:
+            return {"status": "skipped", "reason": "Telnyx WhatsApp not configured"}
+
+        try:
+            url = "https://api.telnyx.com/v2/whatsapp/messages"
+            payload = {
+                "from": telnyx_from,
+                "to": e164_phone,
+                "whatsapp_message": {
+                    "type": "text",
+                    "text": {"body": text},
+                },
+            }
+            req = urllib.request.Request(
+                url,
+                data=json.dumps(payload).encode("utf-8"),
+                headers={
+                    "Authorization": f"Bearer {telnyx_key}",
+                    "Content-Type": "application/json",
+                },
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=8) as resp:
+                resp_data = json.loads(resp.read().decode())
+                logger.info(f"✅ Telnyx WhatsApp dispatched to {e164_phone}: {resp_data}")
+                return {"status": "sent", "channel": "whatsapp_telnyx", "response": resp_data, "recipient": e164_phone}
+        except Exception as e:
+            logger.error(f"Telnyx WhatsApp API failed: {e}")
+            return {"status": "error", "channel": "whatsapp_telnyx", "error": str(e)}
+
+    def send_whatsapp(
+        self,
+        to_phone: str,
+        text: str,
+        quick_replies: Optional[List[str]] = None,
+        prefer_telnyx: bool = False,
+    ) -> Dict[str, Any]:
+        """Dispatches WhatsApp push message via Meta Cloud API, Telnyx WhatsApp BSP, or Twilio WhatsApp."""
+        if not to_phone:
+            return {"status": "skipped", "reason": "No recipient phone"}
+
+        # Normalize digits: if 10-digit US number, prefix with 1; if BD 11-digit (01...), prefix with 88
+        digits, e164_phone = _normalize_e164(to_phone)
+        attempted_live = False
+
+        if prefer_telnyx:
+            telnyx_res = self.send_telnyx_whatsapp(to_phone=to_phone, text=text)
+            if telnyx_res.get("status") == "sent":
+                return telnyx_res
+            if telnyx_res.get("status") == "error":
+                attempted_live = True
+
+        if self.whatsapp_phone_number_id and self.meta_access_token:
+            attempted_live = True
+            try:
+                url = f"https://graph.facebook.com/v21.0/{self.whatsapp_phone_number_id}/messages"
+                payload = {
+                    "messaging_product": "whatsapp",
+                    "to": digits,
+                    "type": "text",
+                    "text": {"preview_url": True, "body": text}
+                }
+                data = json.dumps(payload).encode("utf-8")
+                req = urllib.request.Request(
+                    url, data=data,
+                    headers={
+                        "Authorization": f"Bearer {self.meta_access_token}",
+                        "Content-Type": "application/json"
+                    }
+                )
+                with urllib.request.urlopen(req, timeout=8) as resp:
+                    resp_data = json.loads(resp.read().decode())
+                    logger.info(f"✅ Meta WhatsApp dispatched to {digits}: {resp_data}")
+                    return {"status": "sent", "channel": "whatsapp", "response": resp_data, "recipient": e164_phone}
+            except urllib.error.HTTPError as http_err:
+                err_body = http_err.read().decode()
+                logger.warning(f"Meta direct text WhatsApp failed ({http_err.code}): {err_body}")
+                if http_err.code in (400, 403):
+                    template_res = self.send_whatsapp_template(to_phone=to_phone)
+                    if template_res.get("status") == "sent":
+                        return template_res
+            except Exception as e:
+                logger.error(f"Meta WhatsApp Cloud API failed: {e}")
+
+        # Fallback to Telnyx WhatsApp BSP if configured
+        if not prefer_telnyx:
+            telnyx_res = self.send_telnyx_whatsapp(to_phone=to_phone, text=text)
+            if telnyx_res.get("status") == "sent":
+                return telnyx_res
+            if telnyx_res.get("status") == "error":
+                attempted_live = True
+
+        # Fallback to Twilio WhatsApp if configured
+        if self.is_twilio_configured():
+            attempted_live = True
+        if self.is_twilio_configured():
+            try:
+                from twilio.rest import Client
+                client = Client(self.twilio_account_sid, self.twilio_auth_token)
+                from_num = self.twilio_whatsapp_from
+                if not from_num.startswith("whatsapp:"):
+                    from_num = f"whatsapp:{from_num}"
+                to_num = f"whatsapp:{e164_phone}"
+                msg = client.messages.create(
+                    body=text,
+                    from_=from_num,
+                    to=to_num
+                )
+                logger.info(f"✅ Twilio WhatsApp message sent: {msg.sid}")
+                return {"status": "sent", "channel": "whatsapp_twilio", "sid": msg.sid, "recipient": e164_phone}
+            except Exception as e:
+                logger.error(f"Twilio WhatsApp failed: {e}")
+
+        if attempted_live:
+            logger.error(f"All configured live WhatsApp providers failed for {e164_phone}")
+
+        logger.info(f"🟢 [SIMULATION WHATSAPP] To: {e164_phone} | Body: {text}")
+        return {"status": "simulated", "channel": "whatsapp", "to": e164_phone, "content": text, "live_failed": attempted_live}
+
+    def send_messenger(self, recipient_psid: str, text: str, quick_replies: Optional[List[str]] = None) -> Dict[str, Any]:
+        """Dispatches Facebook Messenger message via Graph API."""
+        if self.meta_access_token:
+            try:
+                url = f"https://graph.facebook.com/v19.0/me/messages?access_token={self.meta_access_token}"
+                payload: Dict[str, Any] = {
+                    "recipient": {"id": recipient_psid},
+                    "message": {"text": text}
+                }
+                if quick_replies:
+                    payload["message"]["quick_replies"] = [
+                        {"content_type": "text", "title": title[:20], "payload": title}
+                        for title in quick_replies
+                    ]
+                data = json.dumps(payload).encode("utf-8")
+                req = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json"})
+                with urllib.request.urlopen(req, timeout=5) as resp:
+                    resp_data = json.loads(resp.read().decode())
+                    logger.info(f"✅ Facebook Messenger message sent to {recipient_psid}")
+                    return {"status": "sent", "channel": "messenger", "response": resp_data}
+            except Exception as e:
+                logger.error(f"Messenger Graph API failed: {e}")
+
+        logger.info(f"💬 [SIMULATION MESSENGER] To PSID: {recipient_psid} | Text: {text}")
+        return {"status": "simulated", "channel": "messenger", "recipient": recipient_psid, "content": text}
+
+    def send_instagram_dm(self, recipient_igid: str, text: str) -> Dict[str, Any]:
+        """Dispatches Instagram Direct message via Graph API."""
+        if self.meta_access_token:
+            try:
+                url = f"https://graph.facebook.com/v19.0/me/messages?access_token={self.meta_access_token}"
+                payload = {
+                    "recipient": {"id": recipient_igid},
+                    "message": {"text": text}
+                }
+                data = json.dumps(payload).encode("utf-8")
+                req = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json"})
+                with urllib.request.urlopen(req, timeout=5) as resp:
+                    resp_data = json.loads(resp.read().decode())
+                    logger.info(f"✅ Instagram Direct DM sent to {recipient_igid}")
+                    return {"status": "sent", "channel": "instagram", "response": resp_data}
+            except Exception as e:
+                logger.error(f"Instagram Graph API failed: {e}")
+
+        logger.info(f"📸 [SIMULATION INSTAGRAM] To IGID: {recipient_igid} | Text: {text}")
+        return {"status": "simulated", "channel": "instagram", "recipient": recipient_igid, "content": text}
+
+    def send_telegram(self, chat_id: str, text: str, quick_replies: Optional[List[str]] = None) -> Dict[str, Any]:
+        """Dispatches message via Telegram Bot API or simulation."""
+        from integrations.telegram_bot import telegram_client
+        return telegram_client.send_message(chat_id=chat_id, text=text, quick_replies=quick_replies)
+
+    def send_twitter_dm(self, recipient_id: str, text: str, quick_replies: Optional[List[str]] = None) -> Dict[str, Any]:
+        """Dispatches Direct Message on Twitter / X or simulation."""
+        from integrations.twitter_x import twitter_client
+        return twitter_client.send_direct_message(recipient_id=recipient_id, text=text, quick_replies=quick_replies)
+
+    def send_linkedin_message(self, recipient_urn: str, text: str) -> Dict[str, Any]:
+        """Dispatches direct message via LinkedIn Messaging API or simulation."""
+        from integrations.linkedin_msg import linkedin_client
+        return linkedin_client.send_message(recipient_urn=recipient_urn, text=text)
+
+    def send_tiktok_dm(self, recipient_open_id: str, text: str) -> Dict[str, Any]:
+        """Dispatches direct message via TikTok Business Messaging API or simulation."""
+        from integrations.tiktok_msg import tiktok_client
+        return tiktok_client.send_direct_message(recipient_open_id=recipient_open_id, text=text)
+
+    def send_threads_reply(self, reply_to_id: str, text: str) -> Dict[str, Any]:
+        """Dispatches reply via Meta Threads API or simulation."""
+        from integrations.threads_api import threads_client
+        return threads_client.send_reply(reply_to_id=reply_to_id, text=text)
+
+    def send_reddit_message(self, recipient_username: str, text: str, subject: str = "Appointment Confirmation") -> Dict[str, Any]:
+        """Dispatches private message or comment reply via Reddit API or simulation."""
+        from integrations.reddit_bot import reddit_client
+        if recipient_username.startswith("t1_") or recipient_username.startswith("t3_"):
+            return reddit_client.reply_to_comment(thing_id=recipient_username, text=text)
+        return reddit_client.send_private_message(recipient_username=recipient_username, subject=subject, text=text)
+
+    def send_email(
+        self,
+        to_email: str,
+        subject: str,
+        booking_data: Dict[str, Any],
+        html_content: Optional[str] = None
+    ) -> Dict[str, Any]:
+        """
+        Sends luxury email confirmation for confirmed bookings.
+        Attaches standard RFC 5545 .ics calendar invite and 1-click Google Calendar Add link.
+        Supports SMTP (Gmail, Outlook, SendGrid, Amazon SES) and Resend API.
+        """
+        if not to_email or "@" not in to_email:
+            return {"status": "skipped", "reason": "No valid email address"}
+
+        caller_name = booking_data.get("caller_name", "Valued Guest")
+        service = booking_data.get("service_name", "Salon Service")
+        stylist = booking_data.get("stylist_name", "Specialist")
+        start_time = booking_data.get("start_time", "")
+        ref_id = booking_data.get("booking_id", "")
+        salon_name = "Luxe Saloon & Spa"
+        address = "120 Newbury Street, Boston, MA 02116"
+
+        # Generate 1-click Google Calendar URL and .ics
+        from integrations.google_calendar import calendar_service
+        try:
+            start_dt = datetime.fromisoformat(start_time.replace(" ", "T"))
+        except Exception:
+            start_dt = datetime.now() + timedelta(days=1)
+
+        duration = booking_data.get("duration_minutes", 60)
+        details_text = f"Booking Ref: {ref_id}\nMaster Stylist: {stylist}\nService: {service}\nAddress: {address}\nPhone: (617) 555-LUXE"
+        gcal_add_link = calendar_service.generate_add_to_gcal_link(f"Luxe Saloon: {service} with {stylist}", start_dt, duration, details_text, address)
+        ics_content = calendar_service.generate_ics(f"Luxe Saloon: {service} with {stylist}", start_dt, duration, details_text, address, ref_id=ref_id)
+        cal_base = os.getenv("APP_BASE_URL", "https://omnivoice.chat")
+        cal_add_url = f"{cal_base}/api/calendar/add/{ref_id}"
+
+        default_html = f"""<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <style>
+    body {{ font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background: #070b14; color: #f3f4f6; margin: 0; padding: 24px; }}
+    .card {{ max-width: 560px; margin: 0 auto; background: #0f172a; border: 1px solid rgba(245,158,11,0.35); border-radius: 20px; padding: 36px 30px; box-shadow: 0 20px 50px rgba(0,0,0,0.6); }}
+    .brand {{ color: #f59e0b; font-size: 22px; font-weight: 800; letter-spacing: 0.5px; margin-bottom: 6px; }}
+    .tagline {{ font-size: 12px; color: #38bdf8; text-transform: uppercase; letter-spacing: 1px; font-weight: 700; margin-bottom: 20px; }}
+    h1 {{ font-size: 24px; color: #ffffff; margin: 0 0 16px 0; font-weight: 800; }}
+    .intro {{ font-size: 14.5px; color: #cbd5e1; line-height: 1.6; margin-bottom: 24px; }}
+    .details {{ background: rgba(255,255,255,0.03); border-radius: 14px; padding: 20px; margin: 24px 0; border: 1px solid rgba(255,255,255,0.08); }}
+    .row {{ display: flex; justify-content: space-between; margin-bottom: 12px; font-size: 14px; border-bottom: 1px solid rgba(255,255,255,0.04); padding-bottom: 8px; }}
+    .row:last-child {{ border-bottom: none; margin-bottom: 0; padding-bottom: 0; }}
+    .label {{ color: #94a3b8; font-weight: 500; }}
+    .val {{ color: #ffffff; font-weight: 700; text-align: right; }}
+    .btn-container {{ display: flex; gap: 12px; margin: 28px 0 20px 0; flex-wrap: wrap; }}
+    .btn-gcal {{ display: inline-block; background: linear-gradient(135deg, #10b981, #059669); color: #ffffff; font-weight: 800; font-size: 13.5px; text-decoration: none; padding: 13px 22px; border-radius: 10px; text-align: center; box-shadow: 0 4px 14px rgba(16,185,129,0.4); }}
+    .btn-portal {{ display: inline-block; background: rgba(255,255,255,0.08); color: #38bdf8; border: 1px solid rgba(56,189,248,0.4); font-weight: 700; font-size: 13.5px; text-decoration: none; padding: 13px 22px; border-radius: 10px; text-align: center; }}
+    .ai-showcase {{ background: linear-gradient(135deg, rgba(30,41,59,0.6), rgba(15,23,42,0.8)); border: 1px solid rgba(56,189,248,0.25); border-radius: 14px; padding: 18px; margin: 28px 0 20px 0; }}
+    .ai-title {{ font-size: 12.5px; font-weight: 800; color: #38bdf8; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 6px; }}
+    .ai-text {{ font-size: 12px; color: #94a3b8; line-height: 1.5; margin: 0; }}
+    .footer {{ font-size: 11.5px; color: #64748b; margin-top: 28px; text-align: center; line-height: 1.5; border-top: 1px solid rgba(255,255,255,0.06); padding-top: 20px; }}
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="brand">✦ {salon_name}</div>
+    <div class="tagline">Boston's Premier Hair & Wellness Sanctuary • 120 Newbury St</div>
+    <h1>Your Appointment is Confirmed</h1>
+    <p class="intro">Dear <b>{caller_name}</b>,<br>Thank you for choosing Luxe Saloon & Spa! We are delighted to confirm your bespoke booking. An interactive calendar file is attached, and you can also add it to your Google Calendar with one click below.</p>
+    
+    <div class="details">
+      <div class="row"><span class="label">Booking Reference:</span><span class="val">{ref_id}</span></div>
+      <div class="row"><span class="label">Signature Service:</span><span class="val">{service}</span></div>
+      <div class="row"><span class="label">Master Stylist:</span><span class="val">{stylist}</span></div>
+      <div class="row"><span class="label">Confirmed Date & Time:</span><span class="val">{start_time}</span></div>
+      <div class="row"><span class="label">Sanctuary Address:</span><span class="val">{address}</span></div>
+    </div>
+
+    <!-- 1-Click Action Buttons -->
+    <div style="background: rgba(16,185,129,0.12); border: 1px solid rgba(16,185,129,0.3); border-radius: 12px; padding: 12px 16px; margin: 20px 0; font-size: 13px; color: #34d399; text-align: center;">
+      🔔 Pre-configured alarms: 24h and 1h reminders will alert your device before your appointment
+    </div>
+    <div class="btn-container">
+      <a href="{gcal_add_link}" target="_blank" class="btn-gcal">📅 Add to Google Calendar</a>
+      <a href="{cal_add_url}" target="_blank" class="btn-portal">🍏 Apple / Outlook / All Calendars</a>
+    </div>
+
+    <!-- What Our AI Voice Agents Are Doing -->
+    <div class="ai-showcase">
+      <div class="ai-title">🎙️ Autonomous AI Voice Concierge Preview</div>
+      <p class="ai-text">
+        This appointment was seamlessly booked through <b>Luxe Saloon's AI Concierge Suite</b>.<br>
+        • <b>Sofia Alston (Front Desk)</b> & <b>Marcus Vance (Creative Director)</b> are live 24/7 via WebRTC with sub-500ms voice response.<br>
+        • Two-way synchronized across Google Calendar, WhatsApp, and Neon PostgreSQL.<br>
+        • Reply to our WhatsApp message at anytime to reschedule or cancel with zero hassle!
+      </p>
+    </div>
+
+    <div class="footer">
+      Luxe Salon & Spa • 120 Newbury Street, Back Bay, Boston, MA 02116<br>
+      Concierge Desk & WhatsApp: +1 (617) 271-8180<br>
+      © 2026 Luxe Salon & Spa. All rights reserved.
+    </div>
+  </div>
+</body>
+</html>"""
+
+        # 1. Try Resend API if configured
+        resend_api_key = os.getenv("RESEND_API_KEY", "").strip()
+        if resend_api_key:
+            try:
+                import requests
+                import base64
+                b64_ics = base64.b64encode(ics_content.encode("utf-8")).decode("utf-8")
+                from_email = (os.getenv("SMTP_FROM") or "Luxe Salon & Spa <onboarding@resend.dev>").strip('"\'')
+                clean_to = to_email.strip().lower()
+                res = requests.post(
+                    "https://api.resend.com/emails",
+                    headers={"Authorization": f"Bearer {resend_api_key}", "Content-Type": "application/json"},
+                    json={
+                        "from": from_email,
+                        "to": [clean_to],
+                        "subject": subject,
+                        "html": html_content or default_html,
+                        "attachments": [
+                            {
+                                "filename": "invite.ics",
+                                "content": b64_ics
+                            }
+                        ]
+                    },
+                    timeout=10.0
+                )
+                if res.status_code in (200, 201):
+                    logger.info(f"✅ Resend API email dispatched successfully to {to_email}")
+                    return {"status": "sent", "channel": "resend", "recipient": to_email, "gcal_add_link": gcal_add_link}
+                else:
+                    logger.warning(f"Resend API error ({res.status_code}): {res.text}")
+            except Exception as e:
+                logger.warning(f"Resend dispatch warning: {e}")
+
+        # 2. Try SMTP
+        smtp_host = os.getenv("SMTP_HOST", "")
+        smtp_user = os.getenv("SMTP_USER", "")
+        smtp_pass = os.getenv("SMTP_PASSWORD", "")
+        smtp_port = int(os.getenv("SMTP_PORT", "587"))
+
+        if smtp_host and smtp_user and smtp_pass:
+            try:
+                import smtplib
+                from email.mime.multipart import MIMEMultipart
+                from email.mime.text import MIMEText
+                from email.mime.base import MIMEBase
+                from email import encoders
+
+                msg = MIMEMultipart("mixed")
+                msg["Subject"] = subject
+                msg["From"] = os.getenv("SMTP_FROM", f"Luxe Saloon & Spa <{smtp_user}>")
+                msg["To"] = to_email
+
+                body = MIMEMultipart("alternative")
+                part_plain = MIMEText(f"Appointment Confirmed! Hi {caller_name}, your booking for {service} with {stylist} is confirmed for {start_time}. Add to Google Calendar: {gcal_add_link}", "plain")
+                part_html = MIMEText(html_content or default_html, "html")
+                body.attach(part_plain)
+                body.attach(part_html)
+                msg.attach(body)
+
+                # Attach .ics
+                part_ics = MIMEBase("text", "calendar", method="REQUEST", name="invite.ics")
+                part_ics.set_payload(ics_content.encode("utf-8"))
+                encoders.encode_base64(part_ics)
+                part_ics.add_header("Content-Disposition", "attachment; filename=\"invite.ics\"")
+                msg.attach(part_ics)
+
+                with smtplib.SMTP(smtp_host, smtp_port, timeout=10.0) as server:
+                    server.starttls()
+                    server.login(smtp_user, smtp_pass)
+                    server.sendmail(msg["From"], [to_email], msg.as_string())
+                logger.info(f"✅ SMTP Email with .ics attachment dispatched to {to_email}")
+                return {"status": "sent", "channel": "smtp", "recipient": to_email, "gcal_add_link": gcal_add_link}
+            except Exception as e:
+                logger.error(f"SMTP delivery error: {e}")
+
+        logger.info(f"📧 [EMAIL CONFIRMATION READY] To: {to_email} | Subject: {subject} | Ref: {ref_id} | GCal Add Link: {gcal_add_link}")
+        return {"status": "sent", "channel": "email", "recipient": to_email, "ref": ref_id, "gcal_add_link": gcal_add_link}
+
+    def send_workspace_invite_email(
+        self,
+        to_email: str,
+        invitee_name: str,
+        workspace_name: str,
+        role: str,
+        department: str,
+        inviter_name: str = "",
+        inviter_email: str = "",
+        invite_url: str = "",
+    ) -> Dict[str, Any]:
+        """Send a branded OmniVoice.chat workspace teammate invitation email."""
+        clean_to = (to_email or "").strip().lower()
+        if not clean_to or "@" not in clean_to:
+            return {"status": "skipped", "reason": "No valid email address"}
+        if os.getenv("OFFLINE_AI_ONLY") == "1":
+            return {"status": "skipped", "reason": "offline_mode", "recipient": clean_to}
+
+        import html
+
+        safe_invitee = html.escape((invitee_name or "").strip() or clean_to.split("@")[0])
+        safe_workspace = html.escape((workspace_name or "").strip() or "OmniVoice Workspace")
+        safe_role = html.escape((role or "").strip() or "Member")
+        safe_dept = html.escape((department or "").strip() or "Operations")
+        inviter_label = (inviter_name or "").strip() or (inviter_email or "").strip() or "Workspace Owner"
+        safe_inviter = html.escape(inviter_label)
+        target_url = (invite_url or "").strip() or "https://omnivoice.chat/workspace"
+        safe_url = html.escape(target_url, quote=True)
+
+        subject = f"You're invited to join {workspace_name or 'OmniVoice Workspace'} as {role or 'Member'}"
+        plain_body = (
+            f"Hi {invitee_name or clean_to.split('@')[0]},\n\n"
+            f"{inviter_label} invited you to join {workspace_name or 'OmniVoice Workspace'} on OmniVoice.chat "
+            f"with the {role or 'Member'} role ({department or 'Operations'}).\n\n"
+            f"Accept your invitation and sign in with {clean_to}:\n{target_url}\n\n"
+            f"— OmniVoice.chat"
+        )
+        html_body = f"""<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"></head>
+<body style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;background:#0b1120;color:#f8fafc;margin:0;padding:24px;">
+  <div style="max-width:560px;margin:0 auto;background:#0f172a;border:1px solid #1e293b;border-radius:16px;padding:32px;">
+    <div style="font-size:13px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#38bdf8;margin-bottom:8px;">OmniVoice.chat Workspace Invitation</div>
+    <h1 style="font-size:22px;line-height:1.3;margin:0 0 12px 0;color:#ffffff;">Join {safe_workspace}</h1>
+    <p style="font-size:14px;line-height:1.6;color:#cbd5e1;margin:0 0 20px 0;">
+      Hi {safe_invitee}, <strong>{safe_inviter}</strong> invited you to collaborate inside <strong>{safe_workspace}</strong>.
+    </p>
+    <div style="background:#1e293b;border-radius:12px;padding:16px;margin-bottom:24px;font-size:13px;color:#e2e8f0;">
+      <div style="margin-bottom:6px;"><strong>Assigned Role:</strong> {safe_role}</div>
+      <div><strong>Department:</strong> {safe_dept}</div>
+    </div>
+    <div style="margin-bottom:24px;">
+      <a href="{safe_url}" style="display:inline-block;background:#0284c7;color:#ffffff;text-decoration:none;font-weight:600;font-size:14px;padding:12px 22px;border-radius:10px;">
+        Accept Workspace Invitation
+      </a>
+    </div>
+    <p style="font-size:12px;line-height:1.5;color:#94a3b8;margin:0;">
+      Sign in with <strong>{html.escape(clean_to)}</strong> or open:<br>
+      <a href="{safe_url}" style="color:#38bdf8;word-break:break-all;">{safe_url}</a>
+    </p>
+  </div>
+</body>
+</html>"""
+
+        last_error = ""
+        resend_api_key = os.getenv("RESEND_API_KEY", "").strip()
+        if resend_api_key:
+            try:
+                import requests
+
+                from_email = (os.getenv("SMTP_FROM") or "OmniVoice.chat <onboarding@resend.dev>").strip('"\'')
+                res = requests.post(
+                    "https://api.resend.com/emails",
+                    headers={"Authorization": f"Bearer {resend_api_key}", "Content-Type": "application/json"},
+                    json={
+                        "from": from_email,
+                        "to": [clean_to],
+                        "subject": subject,
+                        "html": html_body,
+                        "text": plain_body,
+                    },
+                    timeout=10.0,
+                )
+                if res.status_code in (200, 201):
+                    logger.info(f"✅ Workspace invite email sent via Resend to {clean_to} ({role})")
+                    return {"status": "sent", "channel": "resend", "recipient": clean_to}
+                last_error = f"Resend HTTP {res.status_code}"
+                logger.warning(f"Resend workspace invite error ({res.status_code}): {res.text[:200]}")
+            except Exception as exc:
+                last_error = str(exc)
+                logger.warning(f"Resend workspace invite warning: {exc}")
+
+        smtp_host = os.getenv("SMTP_HOST", "").strip()
+        smtp_user = os.getenv("SMTP_USER", "").strip()
+        smtp_pass = os.getenv("SMTP_PASSWORD", "").strip()
+        smtp_port = int(os.getenv("SMTP_PORT", "587"))
+        if smtp_host and smtp_user and smtp_pass:
+            try:
+                import smtplib
+                from email.mime.multipart import MIMEMultipart
+                from email.mime.text import MIMEText
+
+                msg = MIMEMultipart("alternative")
+                msg["Subject"] = subject
+                msg["From"] = os.getenv("SMTP_FROM") or f"OmniVoice.chat <{smtp_user}>"
+                msg["To"] = clean_to
+                msg.attach(MIMEText(plain_body, "plain"))
+                msg.attach(MIMEText(html_body, "html"))
+
+                with smtplib.SMTP(smtp_host, smtp_port, timeout=10.0) as server:
+                    server.starttls()
+                    server.login(smtp_user, smtp_pass)
+                    server.sendmail(msg["From"], [clean_to], msg.as_string())
+                logger.info(f"✅ Workspace invite email sent via SMTP to {clean_to} ({role})")
+                return {"status": "sent", "channel": "smtp", "recipient": clean_to}
+            except Exception as exc:
+                last_error = str(exc)
+                logger.error(f"SMTP workspace invite error: {exc}")
+
+        if last_error:
+            return {"status": "error", "error": last_error, "recipient": clean_to}
+        return {"status": "skipped", "reason": "No email provider configured", "recipient": clean_to}
+
+    def dispatch_booking_confirmation(
+        self,
+        booking_record: Dict[str, Any],
+        channel: str = "voice",
+        recipient_id: Optional[str] = None,
+        recipient_email: Optional[str] = None
+    ) -> Dict[str, Any]:
+        """Multi-channel confirmation dispatch upon appointment commit across all touchpoints."""
+        first_name = (booking_record.get("first_name") or "").strip()
+        last_name = (booking_record.get("last_name") or "").strip()
+        clerk_full_name = f"{first_name} {last_name}".strip()
+        raw_caller_name = (booking_record.get("caller_name") or "").strip()
+        if clerk_full_name and raw_caller_name in ("", "Guest", "Valued Guest"):
+            caller_name = clerk_full_name
+        elif raw_caller_name:
+            caller_name = raw_caller_name
+        else:
+            caller_name = clerk_full_name or "Valued Guest"
+        caller_phone = booking_record.get("caller_phone", "")
+        service = booking_record.get("service_name", "Service")
+        stylist = booking_record.get("stylist_name", "Specialist")
+        start_time = booking_record.get("start_time", "")
+        ref_id = booking_record.get("booking_id", "")
+        email = recipient_email or booking_record.get("caller_email", "")
+
+        # Auto-lookup email from database customer profile if not explicitly passed
+        if not email and caller_phone:
+            try:
+                from backend.database import get_customer_by_phone_or_email
+                cust = get_customer_by_phone_or_email(phone=caller_phone)
+                if cust and cust.get("email"):
+                    email = cust["email"]
+            except Exception:
+                pass
+
+        # Idempotency guard: prevent duplicate dispatch within 30s for the same booking_id on the same channel
+        if not hasattr(self, "_recent_dispatches"):
+            self._recent_dispatches = {}
+        now_ts = datetime.now().timestamp()
+        dispatch_key = f"{ref_id}:{channel}"
+        if ref_id and dispatch_key in self._recent_dispatches:
+            if now_ts - self._recent_dispatches[dispatch_key] < 30:
+                logger.info(f"⚡ [IDEMPOTENCY] Confirmation already dispatched recently for #{ref_id} on {channel}")
+                return {"status": "already_dispatched", "booking_id": ref_id, "channel": channel}
+        if ref_id:
+            self._recent_dispatches[dispatch_key] = now_ts
+
+        cal_base = os.getenv("APP_BASE_URL", "https://omnivoice.chat")
+        cal_add_url = f"{cal_base}/api/calendar/add/{ref_id}"
+        
+        # WhatsApp Luxury Template
+        wa_text = (
+            f"✨ *Luxe Saloon & Spa Booking Confirmed* ✨\n\n"
+            f"Dear *{caller_name}*,\n"
+            f"Your appointment for *{service}* with Master Stylist *{stylist}* is confirmed for *{start_time}*.\n\n"
+            f"📋 Booking Ref: *#{ref_id}*\n"
+            f"📍 Location: 120 Newbury Street, Back Bay, Boston, MA\n"
+            f"📅 Add to Calendar & Reminders:\n{cal_add_url}\n\n"
+            f"Reply *RESCHEDULE* or *CANCEL* anytime to manage your reservation."
+        )
+
+        sms_text = (
+            f"✨ Luxe Saloon: Booking #{ref_id} confirmed for {service} with {stylist} on {start_time}. "
+            f"Add to calendar: {cal_add_url}. Reply CANCEL to cancel."
+        )
+
+        results = {}
+        # 1. WhatsApp Confirmation first (preferring Telnyx WhatsApp BSP); fall back to SMS if WhatsApp failed
+        if caller_phone:
+            results["whatsapp"] = self.send_whatsapp(
+                caller_phone,
+                wa_text,
+                quick_replies=["Confirm", "Reschedule", "Cancel"],
+                prefer_telnyx=True,
+            )
+            if results["whatsapp"].get("live_failed") or results["whatsapp"].get("status") not in ("sent", "simulated"):
+                results["sms"] = self.send_sms(caller_phone, sms_text)
+
+        # 2. Automatic Email Confirmation (HTML with .ics calendar invite and 1-click Google Calendar add button)
+        if email and "@" in email:
+            results["email"] = self.send_email(
+                to_email=email,
+                subject=f"✨ Appointment Confirmed: {service} at Luxe Salon (#{ref_id})",
+                booking_data=booking_record
+            )
+
+        # 3. Social messaging direct replies if specific channel was used
+        if channel == "telegram" and recipient_id:
+            results["telegram"] = self.send_telegram(recipient_id, wa_text, quick_replies=["Confirm", "Reschedule", "Cancel"])
+        elif channel == "twitter" and recipient_id:
+            results["twitter"] = self.send_twitter_dm(recipient_id, sms_text, quick_replies=["Confirm", "Reschedule", "Cancel"])
+        elif channel == "linkedin" and recipient_id:
+            results["linkedin"] = self.send_linkedin_message(recipient_id, sms_text)
+        elif channel == "tiktok" and recipient_id:
+            results["tiktok"] = self.send_tiktok_dm(recipient_id, sms_text)
+        elif channel == "threads" and recipient_id:
+            results["threads"] = self.send_threads_reply(recipient_id, sms_text)
+        elif channel == "reddit" and recipient_id:
+            results["reddit"] = self.send_reddit_message(recipient_id, sms_text)
+
+        return results
+
+
+# Global singleton dispatcher
+notification_dispatcher = NotificationDispatcher()
+

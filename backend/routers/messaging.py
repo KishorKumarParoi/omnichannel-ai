@@ -1,36 +1,2542 @@
-# -*- coding: utf-8 -*-
-# ==============================================================================
-# 🛡️ PROTECTED BY LEARN-WITH-KKP ENTERPRISE AI GUARD
-# Copyright (c) 2026 Kishor Kumar Paroi (Learn-with-KKP). All Rights Reserved.
-# Proprietary & Confidential.
-# Unauthorized reproduction, decompilation, redistribution, reverse engineering,
-# or commercial exploitation is strictly prohibited under international copyright laws.
-# ==============================================================================
-import os as _o, sys as _s, zlib as _z, base64 as _b, hashlib as _h
+"""
+Omnichannel Messaging Router:
+- Meta WhatsApp Cloud API & Twilio WhatsApp
+- Meta Facebook Messenger Graph API
+- Meta Instagram Direct Messaging API
+Provides Webhook verification (hub challenge) and bidirectional auto-response.
+"""
 
-_k = _o.getenv("KKP_ENTERPRISE_LICENSE_KEY", "").strip()
-if not _k:
-    _s.stderr.write(
-        "\n"
-        "================================================================================\n"
-        "🛑 [LICENSE VERIFICATION FAILED] UNAUTHORIZED EXECUTION BLOCKED\n"
-        "--------------------------------------------------------------------------------\n"
-        "This proprietary codebase is protected under Learn-With-KKP Enterprise Shield.\n"
-        "A cryptographically valid KKP_ENTERPRISE_LICENSE_KEY is required to\n"
-        "execute, evaluate, or deploy this software.\n\n"
-        "Unauthorized copying, reverse engineering, redistribution, or deployment\n"
-        "is strictly prohibited under international copyright laws.\n\n"
-        "To request an authorized commercial or research license key, contact:\n"
-        "📧 contact@kishor.tech | https://kishor.tech\n"
-        "================================================================================\n\n"
-    )
-    _s.exit(1)
+import inspect
+import os
+import json
+import logging
+import re
+import threading
+import uuid
+from datetime import datetime, timezone
+from typing import Annotated, Dict, Any, Optional
+from fastapi import APIRouter, Request, Response, HTTPException, Query, Header
+from starlette.concurrency import run_in_threadpool
+from pydantic import BaseModel, Field
+
+from core.blueprint.schema import OmniChannelType
+from core.blueprint.tenant_manager import tenant_registry
+from core.engine.orchestrator import universal_orchestrator
+from core.notifications import notification_dispatcher
+from backend.database import DBConnectionContext, init_db, lookup_tenant_by_integration_id
+from backend.tenant_provider_keys import resolve_tenant_telnyx_credentials
+from backend.webhook_access import split_ingress_enabled
+from core.message_safety import safe_text, should_block
+from integrations import meta_messaging
 
 try:
-    _salt = b"KKP_OMNICHANNEL_AI_SHIELD_2026_ENTERPRISE_KEY"
-    _dk = _h.sha256(_k.encode("utf-8") + _salt).digest()
-    _d = _z.decompress(_b.b85decode(b"c-p+Zd011|*EUQHkU#<%$UK06h(Li({t9&fLV$n*k`PEpNRTl|0CB*g6#<Q?Rh$co2wD|osAJIrDpK1rIe;>$SQP{WEFw=qZIy4IlMq1Y^E~hOz1R2mxz5QxXRp21eXn(|71?Z(r`3hP`w4hg)e&D~;T;EV0qT!|7}F|2;h2uF)f3HBT9^AhvUl{}u~lNJ_d0IPb%R?^ZJf^WdP@Q$o5%@rOP_80M=6-F+zbnUaKHNn&ktQISQ!b0PXjkr;gSRvM&-ObA4AvN!)QyZdN;<fUB{3@d?vBt139>rok&3=OXZJKM9Qpm36j`vwQShBw*hIhFX37zUf3cP3LIvg6SmkJa}VYEVJMw0vPyJL>2hp_dGRx{w3e<6uyG%g+=~^tXMFF5$3KOxx4*EV9b8*js4r~6#*18VL!ah5hS)vL^&m1{xlk*~7X~5?cCW51GIg&bqUGj{bG%x6lHbmQZdl?ri;y1->V|AED$I{>n4v2422U&9D~$VLXum^S(Q{c(U6{kxE&o`F&n8uNGG#aM=w*xbE-)S{F~S`gZXDL&0?{#I&Q0;B7ZR?1AaJ%zmkAb`m3!Bki&kf)i;S2<4$NVPfkyGdobb|jI^sH_1BGo?&bx^+6>P~z6A+!wk}_h$6Klrq#Nsi1P8D&vzY=-Dr)d)waVXPs5o>_tUP0>UiZ|Gua3YP!sUui;&NsdmSR2ViWaNvCP$O|`FOWNGqS>nWYV~!YC9RzF$8sZXZkihwQQ{O>fo$%w!S6~ce4~T!BPiv#S=R#ZDM)MgW%w#gUd;&^)@vPA24}=y9n|GC5R++6xbu>GDb`DO9P!q}zlxJxqqL506d#B@)z9F*GmZ(cq8E>^AHjI#KrcfB`(fQqD1X5cwxCxAJL#2<e?Ka-e-Zx}x&1{DWnXx~Ad1_{P8Kf?`<d4iCgN;K^Igh(=_30H_poates^L;5j(WmWF<$bd(Q8E9D%cAtD6zC!%<d1X&+iaP_3>W(3jUp!-5?V<$>*%EZ6+~K1ltZ@%8Nl_J?qNhmH~1>lR1-vBsLG+Ul!^g6*egAb$1M)rCEQ{F`R60t@3I-?l`&-<Ct`kd&vu{yiIeQz-k^_P*7XHlRc07DlD=+o{%E)qWpie79S`F@xrlD=7OSyL$-kE$k?P3H_S1Ed??D{ka!(Iv#9f<*e;0LW$}O68I+Qi^9jztGo{7d2m<*F8oWR_MtFJ)~eo4x@(<rGQ}KMEO{2j=I8A9$1tC}Eh;44xQ-N8nfFe4KeX?Tt$s$RL6YbPa*oD+O+0QIN5|SD(|BzgNusCO%Mke2F4V)An!XK2Cs&t0*Ec*XwV)`mrNX=R4A*Uke6fU*1(FNI$9)?}*AuS14HVa4<GD^gmHf5@lhhr#>+ty3)_yxt_g_RCtD<`QQTS?u2=2W3*96Ztu>&%{vry1qezL5Llyk*~ygT}ACnNYfW(-G1?@DOfre(-e*%AWjxrO-Bm#wchvi4a%P1Bd(MaOWJ!DAa<a&7&NZuP~7zINvSgsZw@CuuOR>^E`Gv7WubhF&6h5J~Z@J&RCm+UCgr$+M>`Z0?@0t8WQ`z`i^d>Yev)v%-S!?@6)kcQhI%H;h_|55$%ak^|q7qp?b0e|znj-aC$XqUcxRxP_#>C+B!o`Ca+Ime;cr;?c-TzwT75;P<9jEcOqIQM+f(NgGME<>5gck5-~Zu##Tnb88d${<&UQ;cHvJ>jv#lZSY&o&lIsdYS>DOCHuVmjy>Krr%8m=8FCN|TMwPwz}gdkY!HS2#bhPLX;ztcUJ722wSVc-;DXpi!{GS|*!0yUMcyBMKOG8wz*b!7-1v0T`prCj#u#~#rU+G@ltUb~^|;LY<H^Q=>aY{tOs^{1Y=&}isejuXj$M5dnj<_ON4;+F$1^47w&K(Pla_gOSJn?r%NX5DKSNyK?~Y>pmxIT!`K_)E?5pOvW4f-b^dt`(<1tB13Ke@OTV#wqK1V$4UVk!?vd_HonZEEQ&BesUr&xYZNfEZRN?gUq=gBXiTb@J-tJW60Aq3p8jN^xCu3ySsx?~ghedzswe_VU@4Fmr;8Q2%JetQw3zR3{yFBeV$H{+xoZM*DBKf)bazo+&(Sbu@7Y$v7t)q2(z%hyG-Id|y}3zd_u2S2q8x{B_2Vdq{IUeM2wRpCFnK4R%nhI;fMj9tB;_XCSl#g2}(G9La^`+TszA!0|rf_gx9?9U)WmFE24j}6p*KWP1S7*$xsa|SVA8s%<Js~|m4U=3>1e3AMut;l1ZhetNjw#H<CAWN!D)(95Qzb3AYH0IVm)K!e%Zv)O}A9S4<D*hT*3j9k5v;JTx64f2Gtc<v)a3k%z$WzTs&nn~4!1=rp%H{F(jk!Vhk1CB0u0B=twY;8=UdV9VwfgTs>$N9-j{ih>Jx){r?LRAP-ILSKYljwvh8Z}0|7{ollZ1lH(O`dKMc2@c-OFiNiKX4(E19k1+RQH&wkRm652~21(rxVIe8+zt$QNGVW!<xj?EA{=8#AA0jNeeu@26T@*Bd45{CxEG(ytmYy+wieOp`>BmBD4ny$H7NrF36}ZH0s0Py7d0oxHdF=gc*Z;Cs`rf;S4vXXTr(g4XZK7_^d|Gj8vXVeOPv3{pK>>7g7;;Gdo?^dZ(hwt&7bxf0Vdu!4}DcxsTA*hpF_us1G=stq^cs!Hk0JPX`>+LafcD$S~r%AZq(Ex1sLjp?<hy9x|{$3b5oN}sLxD)Rmr8`|dZ!Z8qE$k7ZX9r!<mVQR+rx*SB$7w+$*7ohL2__2r~Z<GRjVO-987Rf?vNkd~9BXP0<TnpI0tnkv~I>HXL1I5L()Fdz55I$ef{qKSQ2s5ae*ZW)_-$IIapKY8bY7A%k{Ib=TfhbN|G`_#(uzx^9_U+vk!QvijB6DaxE<rmn9V6>$nTk^{LpW8q_>ix0Y3l0_mKc%-toYY`a=KP9cCR`0!A^Wb2;VPwXpiBlzW2oo`<<wH1}#s%SPlF;`2H$sg4hn=qy6jY0#&Z3UTDFrWmgUAApEto^aB}RWf&uJ^7&bK$KJ?4H_eO08nO^wMLs(DiD6Y(@e8I$JsS82&Hh!t8Mp7cCmXT*604!-PuM>qKhGV-Jf2J~K(;(pV)~%p7ylv+4YrzpR#KD7_PCVhOVE31#Vzw|coIX)TASU8XQ^;8qItl+q5HQT_Qo=MtWAe;^(SK}2h6uVX9)AP=iiW<pBaLM{R8pVXpFeS{Aw2)*nd*+?D^+-kE7W9{4{S0<5iT`F@uLs)*D_AFYKBnY{f-ztn|)D)qZ2>|BH70w?>qh>&nu%sDNs^3&)07Ovy`C`)A<)4b|(vt|&Pb$gLtqh@9q^$<k8T{yUCH7qPlywEG9}p{$;sfI*_p3qC~A{Z-lA|6pG`m}%^HURN6Q{h{?&N*b551(z~hjhH>j+%oi|CmZH&kLv9t;(sGWh%9gy8EK!2kVg)CQ}jC*cnx`Wyjahw@-OTnu;BRW-VFJtrCD3O7twm0xEBzO{RzSQBTxNl$Em_5_(y8?=l3RW1m)%8asQw2!yseI_s!Ywhq4`U@Gtahc(s9AVOc(?D}5xBn?;2+f7-4vMS%TB;D?+P*N_ceK?dpHoOn(S+-0^R*h05FXs<nle-I-0`|Grh+OV?LmJbJt>!s1bPMD$4wv=VatRqr9wjhSOZNXkOzJTn597%Ch<3B{p9klDLK3n$!RLx&@?tL2jg!fn4v`NI-yx&s~f80VmjBFX&pmRIA^n;WLeIGkq32m>v<+s%}7M#ic5!~;26TeOX;=j0AN%72j<c~rW#kyTEy!FIRShfDAA5zDkKknZF{+h$NN(A@}*w3|onnx8sO5ntKAKaEg_t>%38~DFZecq|#V^RUIzjwrS5(oJEg&5V}HJpe~<L}3a=PFU<-nW%z-1=Nk4zkmlQ>MOOV_!+6FrO_k2fkW`m>eH8_q$i&V}wq~bAfrEg8hZ~NsrpUhfxnimiJS+4TdqKD4%n@yktGQ8Sck7(${mq`x7ruiceG47nmq;p<fGavoz!8KQN@=-?@<Ad4m0$l{c^ZC4sw37ABr&^4{cM?+5rJl3pIvmVo7LIijzJABiBJH)$A(re0rN`i|zEDYOtT_Br8oK=XXoh&6x6|H8!mQ@_6v>UadV%&?;y!r$uOPmsHqs_|v*L+HBp`>#FrfhNpU`!`13)b*7hXL^1{h!F*x58ywC6mxe)R=gz#R|PJY+3TK{H=2uFx9#<!GDk?V%RV{1O2hqOX9q)qtI)P2TiUtc{5imXWiO*hw~fEQD!yXS@9W9W-<21_!T*<oxX`n)Uv2;D`^|AB-j7xg{CD2f<v9EiuEu|p*Een-chD$gkCpp-M8}Z1M6*7b9mSG1=2nIJ`1@~<>Fr{2RfHH17t9s;{uONDFL&JtwmtLYmE1|^>wo|L23cEt0YCeMU+8yuRLR($bZn5p{b>I%go1G9wDnK_{+jDj;XS&N6K+)QchFHCe}aqSM8`aTc{4jWGqUn{kobnojxqlJzaI3Zgci8)i;0IzX0PtU^cRWQ+oVF7y=lpYTN_2;nR%i5!e5xF!=H8ZET`;VQ2|{~Mkg=UEAngG6y%w;RmU~tF9%_TLF=D$jkkqWz9qXh%j_1;!~M*tR~YhkeYcLx?sVZ^pwv7_Wo5(`J~yMm{&QB5=vf%mBdZ2&uQvkX8|wb!^+x-oy_W-*-=(kgkDPNZunpKpX0A7ZS76CG&ui|BXH{$b_X>B1`IY=f%Sl|-L0^&Z)&lo(gO;u+i~VcMTLX<$_Ui<TO-9!=MX-(P_j56%p=5G}$%A5mPvTDuGNAoc<I^Z3_e)!R@vN@T6@>=(p2WCM@CSe&V!-)dc{DqO8QL&MTn6HM6h3{`U#D3fzw-e;ME>mlEQRWmbp-ey4SukbRKxN6H7SDQVt3XjFNE#BInT>LIJ8(;pjS7LVzfQsR1t`O<Vd+ArdZGv5rnM03;R#mPo8&Q#m(K7P%;>3lp~$(;fyX3--%>!Yn!~WgyRwNQ@TCFO3e0{^UXT)+jJ$xN_R~8kK1Qamrlfgy6`4Zk!dqr<z-uyP!9OZ@0OF-hnDk>vsa}%es~mQf7WN$%}_Nzgx-HS)pKWd$WqpTz36Xl2z{rxG_tZkFy<CJ*~5r&mQkl*cyGyb=OBBW0YC3}YGZgXym%1h{)<6E$b9Z3|Mbei{S>L?q=dCUsjv$r++`Loa>AYWOM|}eURNajPY3ZOWKQ1(akXVv5nXtL91-hea#o(^h~@6ziXzfGEyNoCwE9dZN~roWD4gY3C~n&b`8ORkzi@sC_P=BPo1aDa8}#I0EB$A*e#pLZmmm@SfZyn}4@3ce@iZ;<>l^e)iV3nL>amjKdnw;{5yZc*688)#5eF9ZzSZIElscl7=ySqGwf}bwE}-)ZP3rn>?DwrHEn)|$*wFXADy)fMA-2N&)`5C~d~d|YXj^1&{UUrTeYs$vX_@d|Bt}@j)r+I|r)^-FXZy)bl<ncAMbv;={3oOY9*hrsx2Sya`0hBvVSulajG+AqBJSiTh!@~Wi3ec+5`sdEI*W%<E&rHn@!=}jVoZrVFOq`D%#))~J&sy@^CQ5o&7_sVF1RtlJ^N+IZTq>#!a)a!zx)-&N?)b^eSi;nrGk4aK>Py!FZj8ITbXC`6B}Ap_?d1Ral3T3=N!HB^1LuMQjH(O7qu%NJxLT_Pb_>x52z)7BQRlH7T!}>dt@ARqv#hckXNERuG<(MSpBp}Y^=g1bCbg+@E_QJdV$G<(hZVIkG@lZ#LQ(D>gNOeU3*u{?+4b;-JN`DP(QJm6fd&jK=~i*fX#WHDF5S5?#KLdPJboNNGR-9`*)as^U>a0j`(tT$LDY%|E#2bZ`0R4|J%OLLsOV@4lAC8ewuLdvZ0@_Al7so-&bq!jfGw@qiH>bd#F@o$QW>#@c(ZJ+`Gm~iXrBrcN_fu{qT%IlAs*XIJ6$%kL)fcr-q#%{|_$Br#YO$z4X1C9&5zO>?cxdZ;-*Zgj0i|lh()L?aY-D0Dn^e{NAe|Z{JYbtShP`#>CD;UJ=x$F7rEb#20V-+7jURy}Kv)g+-vH-bLcWP1L2D=Tk4BADxUg&WbE=#*3@T$sS6~d0AeZq2Jchr5Iwr3->+1zw3>+uPr#v^s1+?)I8r3`=FZWA}w}X)IO`D(`N3ju=Bly#9M47e>N^n{;Pr+n4c>{*>*Z{%gGI0F-F&u3;K23Z(>)O!v0T-pOdHs#JV%u{FCJ>nWb*IP9Bs$f$d{1zkuBSOgZ;J<hc)i_!jg^wg1%QkKz6EfzNMJ`5;l)YMCsUt$T`-Y0vQ6auh8W-n5kzAP?-GExzT_`>QUu!9*E6`?FlZ;}lE44|F+S4t%~MOU>^r`%ce=@<*Ed3sq2`y$nSeb&;J!9_(6gxP4V+KZC2XTM_I;Kk9SKp6RzWANa?iIQL4=JAE67`;*SRASAXJ#BpqVUNPDtu-ro#AsGE06899Y;fb}R+7h-8vjl;?Zkk`)S}dZaNe2h;b<ibb59A-r3*P|y6@KF3L@V<-I0yC*7?a~xqC(GyFO;+_S>+&>`!W9!Lh(Tf+1Jj5>x25j8&VgFqkg&M9v|{=`o@gE96bJ3`!_{JGrWJ4B%d_FZ9X+fl^wE3uMgbs_joj#bREXGJCk92CI59JiMK6Rx`^^}ZV0fC5gTrmP4#&E=UouqOTqi@Yx1TN`dz5UkWl`w+J55tHUIWVEaFf$l%I^9zz?T&IdzOU4s2fuRDS;5iTs8g1H{K7n!Fk}DSvZUVu<f?;STHFeX@c$`S~UMHU$>&Ltlhx!36*6dq?)J0r*2nFABb^G!$v_1JLsem6$!|6=U?!o5mYRVPO;bBi&J3!7#ATjoAH`>iBL4=YQ1a*ByoZYmUcda?TZ-04+Zu*_%}eY8@x?J42Y({*8p4-}If*@(bFnO;oRpt%iPDejwSLQ1Ky%rHy}%hTObtPbz-$`d^TxwGcn&P2`t?hb;MJ#QH)jt$&{Fv5;0SX-~y-v!*;>l~Ozi{HxYJLIQSt=Ye8Q`TlI#J(D=0&E)6zIC~BGXz@9*fw)FsVS0{tbMpJ?wf08h_pdtkoH6<N{KJ{v`oTZCjpIMdlbsBYM*8Ia^CID2Es~WH4xiEDQ`t(vLcLNyO@2qspK$dLln7OL_6ufc4e%dR_{*PjT+2uuPpu6Pgq43lc{QL{m?n6XbJ`L@&`-zlr$ODxC`xu@`5@l31s%b4qMsJjMgji0!x!OS5U%~c;Cuzt>)8s;jiLBO@;j0pf+8HZ2l(`1Z@hSWV(%c<wU)eG?liwrcsGphzdIeFwa;iwmCdoYcJd}-3>UUvB}MehAvuRN5GSc5bc`z5RWacCk|t@KNU3)^ux*pIPu6#GBUHDO={xv**24L(28M;m(sT@*Kejk)?>YoyaBk4mSsA;>@pUUb*?qC@7=$0~;P>lt7G3jv(6xf7N-Q}+kTud*dM-wm$e*Pe@$$3L7~1PO9)+HJwD<o;iV<4Rzvgo*oZz3I5AgjEiCcl}7+NpX+HZi3X`1}bM(cn>d43o~hpqTBz&GoSuCKb<Ll0=xo5+9e%$6?F>-;>V4BhZx18Z~Sv47aIYRe>dbJR87O>-@O1^l#USYfbTR`E9?;D%)q$KJHadoLW{)ZY(^UpCD2@E-;lf!|@`xz_ZvlE(^b{?S}1O4vWwtCG}k@*Avb_4#H3ugYv4$BI=R^(Ym?%h~D;4moUJ1Bv4F#Pi3^@C`(Z5KDGBuPs*OwIvO0AndoI{>`m_sbn2k1;zgsQjEZfH_XUSMML><0=vh-eaHu#f5hg<6Q@Jz6aEu?pKMPGh@a#F<BlgA4X=k63{oYT+UpqatZX>G238;+{uxBulT_Hr;6nbzWj^eG_`huR#gYbG6y>uHoD8FGj=%aRA+g#dJ^;i&?`8#Cm~-b_yiQN}r2L+)^bv?pUz(1g@~o!t|4uu>#n{q89e0(>3V|bHjQAUTz9r6l;D4^@w)Tb3-4j;%Oc38DoVUV4jqk?q4;b3wWNl-&JGtUq;1c-#>08+KN)m5(X^7FRA?1o6y?+^5&Qh(dXcTbk&=Dafv~#|<ZLOsBTfB`~-Erh8{Eji(^eg&hd0Pr*eZ%)|1j;K1uM6mh{{&&c^Gj`fRkSz{M_RehqX;H1D;=?zS>QG~KM<68G~<BM8M<Gz8se8aJxSD2wt9c|m+HtH*$J_WacAWBzG0_s1K(f&B!&8q=k}kR-EV*K<LEqD=9K)tpKJE47t{j=t<R!ZRs4cM0=LD}!q;V1xg6jR{hfJUdh{NReao&oo*mSoW#E#7oy<zud+p_cszaVevj&u=KXSGHjSl-?+(p4dd%FL=2kz6(uZpasMDor`Zicb_^CA4&Z{=2rdkE!^EU)w%0ek@A+Y-M!k!Wu1Lrwk*dVhS@+R`o^Jm62B_9hqP_fmj;=X)Sgf5&R~AKVYFM+uzfYo1>kf}-?TxRs;-c(5M3OL^vv5v`G~47M;$6SU9K+J{FO<^DfGMyiy`B5(YzkG_w*$=2^0vSrA|P8D9-IZIs6w1{#>U69;a!{4a7J0(9B)2H~aeX36)<nxw|x!qDC);DB$V+bAdM5oXV#{+e%YzBsO10GphdD<f@qV6b+xvEUxMU);Z_X4-)C+CVAKYMd7WY#YTyP56J2Kc8=MsU6~1-$<j_ALd)BjbqwA~^r(_WX@az|HmG{o^vQF`{|M^P$f+v4gXYgraPpI*1F&`E52qRiC~o_cP6AY%;^^zMoQG`H35%S1kT9va-lJpw>i5VPQ@QYf?CfJKIG_Y`ann{LhGjygM-)#Q!>j<XA_*|A2iXZZ^^R9#^9DeqtWh`p2E{_bU&&A188EeWwHakLw0^o@`)kf%(mC$bWO*1OEu+_uQ~hex{OiqtHrR9bVW&7q{Tz#1^oBF$%~%>W0!U2seG99JhZq@Xtyp|3+)ugig)L^uUo`eLiu%2K8N4ZvT`2wdL68UJI<{6Fes8*Hg%cVEhN}H=R=7>WXE5|7Gt<NAbn56VDm=K5Puv9^!|o|FZuJR*GHdV~Vy7Z2zO#L{7k42ag{X<v-g%*}p3L4Z*XDxK3bVP###DD*v{=11<2lkVJo~^J{yIWNLmkfAG!b`cqyM(w}i_D#;BaUx;t6FMXpMmw}Gw*z2c>n^LheobSM;s?TFM%CAd>4<oV6`W68S^%{@Aifnk0g4rE&?1P=4ikR#X_th9VZy}G+_=us4er)xzf4bjLGq(C3Sbu(A2vgXo6J8+A`2g@;$Y3V}tUp=2*d)!nCXDQQ=sTQ?!$}uWA?p5v^~8g#23rmAAN!Zk+jCrp=Qs4NAU-g^2=?cLBu?}-u%D()i1GcyXD!Nq5p8^ZRpoQ4<egc(yM^hSn5sD;T70CA@2dD?12Db_RU*$b8pCniL)l9?CNG_-SD^f0K=rDh$H;+zpOVax=lyFHA?Qi@>wy>}RU&l0GYum=t>%|3sZp|0LHwiW3{ChCIKBdWZ-*<6s#l_Um(s;lQa6cPh-!GXK0u?77_aX_@0SVXj{*ND*S=D)D=e=<`9I6g^yl$1wC4-evp`bh4Ce<H_8y;-ANQ(lOGWDS$E~?wc>iPw`e0Z|k#tFm(YoMypS=;*D-2yTkFHbaN8FwlZ^R#nFFhXWyE8~8N(h^rAG9Zb*3CG{V;oRi8w^aUhT<piKaC2CLC)q-B%xgyQigf(WP{=F(x?C8|DOasIw>_wk1hrA?Jh1Nz~-|zeoZNK-%I&!Se+3E?td-#^<*SI%lym>eR&Jc!q*wfZwJYRTef-|+dj3GTnGMTjd*j|iEh;N{Xg|7rvUZG6Ta*~LS;WK@i&ts&J6ZnVyDI5YJSkR9K&tYp3jc=O2+lorEdd`R7Oz#Zzld*1L6Z&)(F?PfAnwLgkWtu>WgG{K>5!DCpGm;qf89MF9CjY4A9zFIlAFV475LkSmAG$D+Ml}y%*d|f#TCzEk1?x0q2{c`lAI#i7S*p<{NTz&KPR*pYZk5HebW>?_cyS-ERr98<uOK{Hx^F#%0>ypU6LmwE6GbN>lD7sD4@G%>Tjg2CP4MI>CQ@?kG$Ff0Cl;1E2f<NvV61$l3?|7ftp^SB)>H<e%6R`~%>3jx+tePM#xLuw}0=LBGe5Jf`)pL4sRsrN~AfT-We_u{J+n9aaqGPi0P&1nB+0!SeF5*CF+XEWr6_84ALvl1>ay=3i?37knj7c9q!Czi|Q|lhpYYvTOccR}`TjiCRwX=}V=mR!`LL-mB{qHE6Ydh1l_4bHDG|iTrfHmUO94aOpz+d1HXzg0f@Jd_V;>V`rOr+LnU&#TNXU;YC0c#nMh7AH0mFeCJTngCg!sj_{bTTgiaxZ=3gf>H~b^T7ha9Q5fuz9qXdXYskugNLu-l8U;q!*t8y{JL<qK^jGtTzSBYQ{+Qw_<@YzR`SrP;fL~aMFL@5WR2c1dz48wDCz?eR!g(yXEfwRsGh4!e^;fVy?uYooF+9HOlO<67A)zjk#M|-+_D?bD`l)JFuSS2QG`-Ag`o_$=zR(kc>~ZE^FwCjjz}Oa9@j*YJ(PSmXUblkL9*GIqv2}?dekd-m5`7z-@AS2RKL*rF0sqrKMS}U=T|-wGKj{Jf%*tAu{lUn!3i!9hIB-5vvAE6I-un1gPV`I2hEhAm?!?ML26r2JgQpD?e>LX=zTYF~lC}6!^098Vd?G(X71SS#`b>Cpj>k36-ntO`@%r=Z;DwBfg2zfIzl&ms{#xkzL8o;zGVtK)6N3yv9W92R;8PZumq3N>!*=9zuQI9DK7;Cv6DdhP*L)wr`3*4@KjcFH$)K*+e3{mM<Q4|!g6~I|rEX34=kOqYiTVDS(x}FA$8)?l<o^@gwfG5Ra@<K?X>$K*5OZfj@l&a|-Yi~XrF$jnZmJo2!oNWFy)UwIOkbu#&GvA@6#L(H<REHu{jrQ!4uT=3c72?im{3?Bm}YP4cPL+7pF0T7FN9zFChDJnf8rp0B~tG-h!5O5kbQ(*dFMxj@b6;G=_n{asO8r>b$yX@v(}vKC2#=#;M%j(q<6x}I7r_^dg@>{M7Z0v(J(#f%DEtxN;Z2U{v7qvBlbAc%h8Yf%q15hiwD`BRWyt61;~qnCVMhBC*4~Q5BRw@zIPJw4Y*LZIhbPaM;p<I9Y>aOZ2O%Q=TP@w1d&w0{&j@)Xxqu(cZvVD$@M2F{~XG-p#y#uK^0~ka6^!w`i}FXf%OLIYm1)|INt&OvJg`&ZsyZHc4SC_{gPmO9|Yx}j!&x(Qy3j^{`pEGX16lC3laJ|edSbr5p2J=MmAD*MV2=+0&3_kBnIZ9Kj5d)N3$iAN%@g+`_SM!itE;Fva9px7yRM*?JuIKRo1=jx&fKXrqwsSjv*gE*)Vt9f4GD%HY=x0sn1TWuX1fni+K0!k<;qKeQ$LF8V!<2$v*GBYZ92?`%lUrY4bCh`XFRqDpw?8$kyuz=Z4o|<n0NQ@>}EUb0xw0*TdIsB<WFS-sy<%(L;sy`WK^WHxZ!v4)C87`K@vMm|$G)_b8IY2mTX5`qNr*3|W6>O8t`Bti>m+t~gnNv(`SR)L)_ejxFG)*UfUS{2%9^Cx1U~eODAE%W}fMYw-b;pBJBk@QJYR<N7C0wbu*B8u&zUjr_-%Y4ul4eBu=>lwTm$ccmCyUwgfiCa#lB)t5=9*e^RsMPDy)oL?%xwH$%SNQd=BDNy}m+VeNDg-6poIrw)DfjdbZe?{r^VaBg7#1wf0`(xFYdSh%~+j0t!k3js_)W>8=!L#+w)Arg!`q_0@ok1J^F`t~mR6_dNihf<!cj&e9*~oJ=NFSJyuC1S*RFd~c_MS$Cwpb>+S?QMv^C$SJ>?hBfu5S%hQN5ige7#9BWtQG~dFGV*wOSw4`;P3<LXTdk{r-6&2zHN?`!Q6*0I>gsy<-euKPx=|e-PeDz;ko9h9D6yo#{W2TDz5o`(?$?8L++w(nmZ?F%qaAOyM_cDhBlvYv@TH_D1EX`w>jPt+}3hwu4T~Ch!CFeUbz&bij`QziK%UVnpk(;#|}17@f$kLf==bKa>X#*-C(YPu*XQzNY1>2bOh1tse~4*%R5_u`p@K(LI{wQzp%e#H5bvcZQMoN0j2T%2S<RiEa{=g4v5t`LtQuDX%=9vVN#OCTvyLKTvRe=13@x+T*M}KToyxIraH3ro5k0?1cPT6W`Y9vxXJ~73$r6vO%p6@`CEC_KdT{NzZ2vliNGh^%beS)og{p#k5pX8%gy)cQ*v3_vh#2EdRY){#=Dm5+qN-_g11p+~a{2v;&I5F1x@6+^S$FgUj+emQekF9f39!0qK_?#9((tl)e$+TiB5T6Vq}|trb<U?XWKa@yZsepFg%!<Fojk6Z#H8*49uw^Z2La0%H5nw}#aVfc<&=W)|b&0>yvL`2zTje8RYWXgzIDQuYU=xRxAGQX+q5+)uR*+Pq&%AiZ8dEi<ftVk6nFtZ3HpYQV>d6Eyy%rirms*y13$YF2ep2HAhTuB&QsK(tb?l<`V|b*(=M`9DLiA3Xnl5slqqzWu=>{Gg-nH|qM8p=csLKkC{@1NPgG3}`?D|H~|r-%bfyl9T7@Bi*L;{}#Ph$fl}!F(DQvg^a!^x-jRWh$yV0#SDMaU*{#>6L!9v8E|7FKj~GUE5R^_T!OCZb(F@_4uq-oF_6CMy~$pC7H`{D1cx->NFAcI{}V+?kLoL8%T%-oj{RrvWsg$m$g-*WsK{#oKfQzSlg~3oyAtbq?(R|~qBC}dT7RNiSK6hM*r>Nkkl;B+n{>XR`~Ont>`XZGC*U`epRd+ed0jBO-=|<#+xHF`(9cfxpW6Ni;GZ@6F-X51$*U0DQ80xWd7hBIl>Bar{l+a*8kh0Z`XWd_5Gy)Ge9-qTb&DmWpUh;$iR|^uT-#zp5E)0*`k9@?8-FR?r}^g@?1vp(Z?aM_53(O9zqNH81^e28{KB(iSV=t~s~px9wk1!Azq+WGa}_@rxArT=9Z>#GTE~v20sc+Qhw7tubvedk;c9#e^CLUiT|$^(@g#gY{{2&F*At4KfbWNm@Sm-BO{UiG$PGy&PC-9V4xfSaS8DtdCvq{p7Wi1PEMUiXTqBZ3-#hM~GldS6dB{q?1NLm+oNP25Jtcl1+^dX3A^jr2f6J!D|0(NFVT<$cA`~C%yXuTB-0bI{6SYp#hmB3>cldR*4Wy{BkM%#Tqc+Crvcg_d(`tIMX#(;*;6HQ@6n}$%j9dDnzZ(A*jp=afhyb54F1qKNi$cDCsK%#-xP})>NiF7MebJUQG?~;fNBFZ^|D`zffxx+GmMs4o_nwlMtcO<Xhpc4<#GX;50aSkrT+$}|B*4aWlvW#w_05|3{YX>u6XEm%V%<PWKrN<v^6!KAw=2yHr>>vpbj7gM@deh`LG>SiFYD7?jdcEWRGc?#?G6t(xT^Gx9k)t1*(`b5_qpGfU<&wkCnKmXaP}q*enni*=3=q$;=&+)$1~Vt`E(loaMKlbSa5ghwZDj(yDKuglfkVbCYu68&3gvz-$UZG_k-?t#9Rz|wh8dRI}m=b2q@Qs`#)qQoha9v=;bmS+K}viDjMRqi%8wJUWK^ZPl9l}6~%*gf}8k+>G){;`5%~S{Y3DDenPx$`tPgP&kW4j>V?C<B8e|xI<D9`rpI3$#N(eC#CSOIrt0UX>KEbsci^KiHmmkpC<A|-7IfX91<G$GojEP~`rq_tDHv4@`2OSZ4fSG^5%>2uGw2sJ`J0dL-@rPsro1a~$=QF?w@LP|J@WzKp6O{pT1Y!52K<@3`>yVc-ygbv=J-UA*6XdGRDb?>eL(@gp`rZpb4I?B<(j+IjfC%*7j)gQXJ`XHGrIH*A#etMpsl}_4C(|l;30eu>5HueS?M#c@3U#YugPD%qj>{<7i*3=C2He?^?%Pr+4g+FKWEY~u!(g&tl}-(y^*ctn6NKPYE$U}xeqL6_`Vh-7tBTBJ;%Tq^{KxY$4k`uo|&)T#l>)8d|*DKK30?ec}A;);^%%5(RKum--T20+xYv5@c1qVkDbJh7cn|H3y-`(2)8GHyuabo_=y#E4B`)|>i!iA?l8J_$mXlviKXXKXVO1<l)?IQRZ8g#wf=hA`BC?unEzE|7tmn2Dj1w!8FW5#^E?UoqFC+)!`6Pl&tuA;)79q-#NUtKZ}znJ1Nb1ro2uXANG&Jl^hX=P`f$S;?U&Rs^eraKT-_ft&3;7306tuAv@Z<mF9iGVZh<@_zmrP$y)=Q(`!)pcSzY*o;ND`nTx`KA=iOH0ON!1bE3+B(q2FM*he|zA`a`zM$|SJ9er@S%9oCHNBX^9f$L~(e?!+7YPxhg$k9``#-*MCnI|ILlo)782{j-je?P&uRYbsDJ{YvtsZ>|i6#JpS-6lL`FZpw`MW=MZQUm3e_*15p8PhoyUWWTiHPvsBL^GBxnuNcY!#gCoTfJSn>$i%qJ`<4>R*_<7+RKLecuyZ^=a(qVnf$?z)0od268Lw;m`<^`47u=#JaTde+O-m$fp9K`t>Fa~;M+>qJ_~JG8b0rjWFmgJ-ogN=G`UAK8RIF=$ro`3%c&w&>LKOwo*ERhKv`qVuaeS>PMBeXTiKzazdIo-KT;Sw>fp}}g&b`X=*h_}Il^#tB^Lek?A48FF5<f2OW_WkVHcjxuM)WdjN!<D}V*3O>cS#UC8$<nlqPQzpqqXY~Gpky4rJK!tM^*+b#+7(KQ&3#DANAD_oz!0gz28ktgxtxe)F1Fa|4Un4@%T<huS$dar74)*;iYd;fIlV&n=r1qH-^(aes9v|&kL=@Tf!>)L#M=_L)lU)Y9MaukVZfBx+uuC)nqx~m*ukjm8-P&TZV2JT?z1GNxx2j8vm9D)^0)|e{Wh%NB<G7>|AhRvVRMJ^H&Or@X&W^d<6B6B(U~db`?1;X*0Kr|Mn|w{*Xlab1{Edk^}W;MVG!+>(9T2@=uO|h&{U}_BWEXf7O|n1b1-0UG4RYH2QJP`6L7UX>oO4^<;jj?hi%jUzu{gLR*-jVh0_tzVYkr8&*uM&#e@j&p*p=ieMvJnmh=^3H%26H%R~a5q`7~7b5GrRv2wxS6bwaufavdTB3ha_s8XWQt+>A10j5(?%#m&w{ad;x+Q*(BADD?@+Eq<FKt5A{AGJ$<)A(kKV5BjBb2;Y0w@0=8bu#+pq^$<$&b0a;7X%v6*@wIk9?-(zX(YICVE$wslSgDWi%4Y9A^JoVr{Bg`{Xo5enW3keshxkXi|TM8eb<G3G?$j7s2&4?tzo5bZcRKLMA$nGaENUe+6ZqIh5aQWiN;HFY5O{>PA3x!1Wbif4Sd2Jz*kj44loeGQBAOh@V00hxNTv{Odz~z^^U5{+^m2g!Qq{B8-+^%3aFg9bXi5-K3*9fpx&9uZO_B3Gq9?Uw&H|fZLfZ^$CXYZ%_ZXq>RY&W_I95`D=CjBe%ZT#M&aO9ApI4L-i;9bHbKy(5d;^o=D~hNm%6E*uRmLx%v!LpRtVNNAgZX{rj%D8EXH!6Md^Uj<pZ!pJb`9E5sJKw7{A$Yu@gM7E}Dwv4Oy#R+B`vf3~Ol?`{eu0DS3QX4-I4LEU10>bcI;{<=&F3I*5KX6TQYqCX$%UqRWWIQ24cV--4r!kl%@@Agu3K<&e6_y+1<le^4^@zv6-Qa3CD@Xx<Z>Yr?Y^CzJ*$6s}SD2V^S<{<n;D-XS&iWTgG_%m4FRaDE6IYzaruzQy9hGnwA0(0K)0BR<D_<udWJ^uWm=(&4h0e<)&<1frF%u4*4!q|dKN4#<P>#@tB{;GI!;hNI7I>hPtYW#jpeVP~{u?be^*M5cWpE-U*_Xixx_5=Gj9v?b{<zs}I@x#phMdSQ`(Z4(&QJXGBB1WA6|3CcK2Fm8hinsqgzSi{jLHTpvW+j%tBSW+Z>d%~{pZvd)AJ?w$dtVBv-<mrl&FNN<cgo5KQ8T|k^TO_r?{8bn=3GkiCDQ+nGaPnq?pn!I$qM=zfwlBd!I!v7f2hCs(tZhn1?88BJ+GJ34y-!!PM7vC_;Dnf{C#9ev)X=V<}c8E13TASCQ8A~*R}kZF(bcZYzsTpMUdvm#_P}4P=BNAbbdLVzm@CcJV|10mcjZu5FeoWcAh)cKdWX&exj+5!1_zLe%n3`KdJjuL3~(5>L+<!0Ovb??!L&1cT8Ce-4>j`b3yeAmd3xuOs<dPwe@>GnVY|VhW<cu<amCbm(%2FggCAT{A<SUnf70UFVw%kdRl(V@6cXXl>UfwP$90h--cVY=2R!#-x^|~S1N8+V1$SEON~$^3p^_I0KT5PIpNel1WpS(S#GJD=2x?cV(@gP^KFnMSUmrN{B|ncGwY7lzn+<~zbxICpx-}7yc73GT_1bLlGlIKUqAl*jjXINxIfu#rNBk+;?lNQYhl(AZ!F^f2mC&bpSU+q!|&f<w}=1GtS@ZF#|d0~o-vv>F}<_WrFhuCs`1OJt1nH2E$A4&3H_q5HZ=rYpBKV$C_sy@>NJi<N*c`j+6eBykz)AH`sK8}_95Xrjx0gZ3n<ghw}oD@;9(@wH6Q9P?zZ6mfNJPo&f4c#F~|sfH*P;xllX^ceODq2=1;Ub<K;3NdNJ=&3c*ix#t^pOp#^)-*q{$8il4&#Q*J|lwxlMK=>wnteh2P5<wSkB3cZeN;d6p^JB2PhnhxP_jeW4TSpEd#zZgG9+*!Xoo(?Aq#1F<mTu_1Mr1}#+KEMuFN^09==y&LWp*dsJS^)E7gMA55f7V3(9qqdBs27qjNq-IEw>$X0924aE&^rnY{}MPq)IS{rfBR3h|HYUx?>75S*Iqv!&!F_c{dJ}5jnda%eQO8R=P@ZEF9E(|3wPvl<-zLtK~KhizkwJ<vBi`HwZ(${f$BTQ9X{%>xA0A%7fWit!5|x(3{j|8b37n@a6Ick*s<;)LzT>5-5+bO(Vsx`fi(SHKc%I9y;bVST<&v7@>s#}+j0o)h#zv|Uqy6`+Bm2p3Z641EztF_=Jj{Njf7cgYW)5WLEXRD1L-HA`9U;*|6<u*^_u>_YsmT$B{dV^E2QvuQoPuj1LG_2qkGoj7~Kv=!!|Wg{x0l9BZ}K<4)E22BKe&)%M!O7@%0mSTFWkwRfWs38IC8P<As?*_4#Z5hLO7Mu(vV2$7)%bG^Y;k|Ldp4wV+qVDTBx2Y7~Z|Un;$@_#fkfuH)KAzLacRQ*?qVx`|JK<|ok(sPiv|I!{P$Wu(T=m2=_#aYNM?tDydQNn;T3FK5wm;l0KDV`h8mqp2$U-hP_+CeDR4$LuOe(|<`}yl{Z}>q^w~2ZD&1Uq=XS(9nFP`P`gzUo5f5nYu--e=)BZqqzTO9Onu5KW|_QwD^X1xKORXVh5>6>jF(s=VWd69<2Ji5-N3Qo=3TEN1+WZE2{VSwEja3^Y~2jDbDex^<RoR7WO{+EPUW=Ni5Ckz^37UoquxlqVkh#;<iMpUs_WX;7?G0Vckhhe<}VReWlzMSuV><HR5c`mJm!vttCag!xR0<#xWdc+IhyH0u!+1hy)e-bPnJ@Ekj=t4n}0ZU;%s=BeKJd3Gdj40DkC!BJ|rT3e9Ssd?|tOrNp(C9VgP@Z^4dS2})RJ7O~l~s#|FQ)!(G<jqGH1fKP?(3J>zb8@e0<z$fK~szNzypEf_C#9k9LDp<(sHx`QdujX(7|0+(Q><9ct;#Fn3LTrh61?hvJ{#JZ&v0G4qSxdJKTNTp_@Xrl=Of1yj+!kTRJp}MC<>g%2Rm7fACHi1w#Rot9D1Eg%@J}Y{`mdpDaFes>9Aw{yRf<zDn4!@5G{jWO{|Kl0)L)16T~^S1A5H%?3V)LrO<9aP8+2cRLFDCnb3T7%>s8_Tw%Ikf+OiM!Ps!Z*%e4GMpEP1i{nNAkwE}+toNqmkDqJ#cF8y5K!726W`oE&^2V}>(OgL4zq*xo>Ya;Oe1|Q822)o|T=BkX>iGY8Ks*N(_?)YA0#P~B}e13$o^aDAunY|&z5>r9Rb0m-3FL?~E|4pr5+)-cy4;?|%g8{xOG^sEALR_8j!)XI;{@`J_Ap)L{0L?d;)jp(9*H?t~=#~Bno@2|OOtL>{ebD@z(tilDMo6EGJMVXAjk^C?JO2U1pZ%>f@DE_0myvZ3!q||0a29yJx;}DSLGj2+GxQU_{g0`JKS%XVpO1jYKeg~G2lg3+hw_(@J~&y;Z#S_y85wSHf6)X#o{=A_=g%1Kj=wgDPgLjc0DoBy&QGRj5#Ub{{_I&f7vk?GoSRVodw!Yhpd*Bz))7h19TerW4xh2XsKSrEV}tdF%I8ggzQ%q6jZ}1~e@Q)mLeoF1u3t^dpBnMA($+!sEnq**V1Lu2OEvu3hFA>6Z|Ho?!2i~H*wEDddyqZ}%I}qtp!pH$i6!uSm?`rWF!~)1ffWXaOJM&5_3z_Wh@JH-qW)M;<)l5(;;WJ`X3Sr6jfl@3Jl^A4I->)sdE@5?F@FALsBis``VZq64@><s@^-#@zLoemh+nfhM#28t_nxK;TX2y7DW%QKKY{<nM!37+Dj4@uMgCj1qCc6^-}>?T(|n=)F!cx2tq~==Z|3<APc8Wc#5#EXTJPmRk9soj-}Gxi&%zBko3kYpRHuvR7_VkDnxR@%(M*-s8^&;5;QXgGlwX{lzxjWYe}?Wi1kdke%HENqF)q0CvbIguyxosy<PXsOer*wS|NK%necmevZl&REzz@{?_TTyM=GZe`3}LOCufzg*g#Rdl!p%GtK*X2muS%Q$zTR))1<XwI6{IuP*M9WBpI`#lCs;jBz<ygtR}fUID&LTy{#Nz*Of>@hQbNIZlepIn8b<7vLHQv^Vvk9DsM7ANPg5jCxE0dB{uoEzW8BdlE<T-b^$m*nX2$im^lij%RTTF_^8-WqR`j!y+5|lJ&?5<o*-Z*5BiBEPF;%U80_leV{<bn6o}>?+<8jWoV`L)+)_=xj8pn9fHhCX&z+ANKXzmgNSignq82NGvejWMr<Np3tlj?7li1%Lbb<O;_?@b>*QO`FZyQ}C<TK<ul=dXu<6~#YBY8^F~{E%?98xQM~H1#_KG(QeM@CpBz=ba~Ugx$bDPvm#+$BFp4N8Kp40RJ5W@hb@Mm!fV$;4Y!l6n=y1wBVL`zG@7$Ihj&C2=^D8x|m+`t4X!yZ28_-?s_4GIXtUlNP*wEu<v(`ewI-xd<^h!#u0yxNvDORY!>hjX8RIO77@PwZ{kN}`5Pt&@~`u7#ghBWLzwk<qty28sW~5=j9?WbLOvT;L90Tova4y*^A{bTB`zSgKifdtWxlghU-%o^Vz~|aval%{gZS+aJ;kPKXVEEQ$EezWYvaG*UMkjgXPP$-#D77VPL5{&16$UDjtE$cxe%q9&!9ek#<zNcNV}s-&joI3hWt0?;_}-mhTj7I{Dn@Bv)|wITKkp4s<0ECWcM7|3U>$Y1%OXN(CYfECFi{J!<P#3&d5_Q3IA(+`8bO1o0;ti=||Q5tq^_!{I-FyA=XLnlKkFRqJ&&X-`;7h1pcKB@Z)7y2lc&oeGb>xB#n`De#>1~Dz#)0{}}G^KS4&jSCn=I(a&o3H{UTtp-Pt`iLY!!hAkRLm5c-CD!?ypGUG&cKBwh>L_zpZhC=n*%g(|2wcD0`r{VZ1xAnQ~{|BG!w>ulwuW(Q4)^~5fXGHcD0sJJjl{ur+mbPsoc<n2d8kzQ3QOnUe_jvQqcw|q;pEAJjo51=yCa({g&k?xV)bdcoGx1j|eyp6-e+JD*9Mm^$AV!KKd5cat*?;Drv(;M<)j5}{(U+TF8`Ky7LXP1p=|y75{&r<@jj<)MrXSBIFvXSlG(}*zzwGsb^P7J{`^(rCcA}dgtENNqVcvuINapU&^<ISddjbDXF4RAAC+S2#Tc(-M!+R8o;ntUb`yZ>{zX&X&K;NfkRb{`92UI_thkItcYjGfAceWJC`ZJlVLe>o=;y0`7j~e?u0PMFo&5MfYai;%ZP!I6Qo#fJ9mb{K?FSh{v?ZGDc(%Od>Nd3R90*9gb0|XF%y9tR6#3YWrQK{rEpWweO&jZ7J9^p|&z4c_h(F60tYJ8~CXM`YYkE`e7l#z1=Vi>!X03YH9#_zXZ$UBt1gd!YN^UL*cd?$M}nmBT8fR)^f#o%i18p82cJ3kZh&rtr{=NaSCdO9z^DMYQ$=QWLh_n)V&k0F0%+}=pyf%t(Xg7{J3+|jRK?u;xs{t<rLFGsRQ;yg~Fdj?|Ws^>R0o5Y7iYW&Bgd|wKwV?j`nVQW{su*&jS7m9n6xiZ+CHw^2$s{bebc%HlKgnno%hz|f?8gGE+yFmIbb^agh|1mRledzU+`k^VXPhS##zy-43Cox9*zESJb)cEIqgc(%da*<w{mf!KP(XEi*;S)Tj&Od_mi3G^M`F`fE#%~$l&yYVejuBch%Ao#A-tH!{dj66+KeM{@1>3cOuH*px>{c~LjgMK~0H1OXm&~A_<!?DELlHFjci<o50e|yo*5u!xB_dKYj!02NwLTHx=bDM{JO7&aakvp2|3UopDAQ~FD~tutucJ@H7aIEk&xiGQ>iVB1zoyoYP0J5y^*!+XKM3Dz>N6h*yhfP=C4o07K5F|<x0+vlOW?di$M`w<TnlX1%>T3PcZBDAK=boX!v0HBpNhn!X6<z~3NDTdx;hKi53DM9j*#B43=6R|xJ0Z;WeYBSG@o$t_iGF{^UO-q$1uC*m<>6$bVrl6C!Q@@G#(!qZ(S$#=TE+0gCEoEtz9!p)$>hvk~&6GC|RpYkLwFtOcGpejMLQk>M<I`XGi`qcz#{A;?!H6fNJ9i$qf8LGoMj6;4TjMH)ILpUN{zU5}NPwulgj-{0ucdo-zNrB@OCdaq+l7Z0!60Hec}L-v{`7leK2PTQd0lI`#bCw11ngRS%vI@J%y2FlS<Z-@n#pH1m^ryYGac^j})LmCfoIQc}|sD^LAv{YNw3(|c15F>dV~%=y5!<)4Uhv-Ry3G@2zJ`0{PdjQQV(GvZ^BrD>V;egYlRcP=9IJ9%9oK76Uf++J1Mg`eb~SxbKb{F%_>4EN8kr)`bQhU_~qp6fWP+`D!Ye7|!rtnWYEHhbBGzI`#S*#Az1C}dLorY~HQ2Vbw!h2|rTZTdBV9RTH5g`G~+N&P$0I%bq$F}Iv|C*07W_PiIB-W?~dB<5)9KY=Orxa43v+O^=k_3HUq0RK#~FO+L7IXTu!_X-c-$JDGN-a7OiN3(a*sr?uB$P#&;$0utmF2nd#R*Bv-vXORR4a8q=&|Q$<ihzGsU|lngl3ktD=li5ae*pDwFSAEpl(#zu!1_aBkM{RhmwrHS>ZK_pHNJ%KpD!Nu63RaueyTJ|SDZNQhtK>>Js&P_qoE&^e_{=MLj4KV_(I99{<b<T)kGEG$W$&a4{BRs=(@FO6N=h5M|6dpb9zo-A7<Mdrbi=vrP@DO;JDildl{LQy6~?f{}@$}s^?YLspl)J=eq^F=H{Zv_$QX4N~7!{C0P|+-cKj)Oy+Pc&5GrB)cn_%^xA?3<u?_kz(1VS5!TY9xb~=5n)%njzjr$X4C6aS!_1)mW||N>-zMyGQFA!e=NFB>afo}kQS*HKYkHW>QtuL@SwZ*BKa3`#UfS^Aa}O6HC*hZ`cqM+1QjDPf5?96x$p6<r*?`*~UJ8Amc`+e2aC~=Ezu$2>{~WRr;M;1zf1&xr8%W7M-|=b`dUj9WDDaF?7e3&hed~>CEPLJ)__qLmiZIoDKfu2~%AW-^lkMHq_&QjabrhQaJ(v7W`DQd4dmys>gs!{=ZA*&4oE7ZT&fku7FEi|b@VUeFL5ir(B$gBvcFp@{1QXyRKMuRoN^l*T52Sv7aDJAH&5`Fr4{l;FgZhj7!TOJz0DdK`()O1o`|R<7^!q!Gt|lN}Q2;+Y4EM+P{h;ojN#Lpb>wnH(f@1xb19$lIju%SPePJhy{v&UcuJfFSDVE>1U#9U-PSn3V8~da1S&_ZH2yUZ^64sagp=A2hZw>|c*Ma+v2irgQ+#nU$PZGsZ?>xY_7`VPc`ZEsZZ%}>y%$SaRn|i*s?6$ozZ%5O&D0<H)9v3h<zk~SWn)6G@l=bDO1x(;um>)s?^--Gs_Mq|at2l4aa59XvC!zd9Ah!x11M`!|%L!c7R;_<}sxV47|Eq}Xb(5T|?JrDE_riuwobRMFZ&2|3Bq!WOIfO4S?d4(szM=nssvA+x-JV$doDR-ssQW_WYkqB3@ch%s`XkN#5u$lMXC-%1*&dVU8_t~n5g}0^{%wQtbG7v8RDB_5^L}VPR-EB5rG0cgYfDJq3swNMzX@MWiGSMo(R(@2^`>!>VBTl%q5KrG?9H_LtL!ErhLWUN-?_VR{t43O76wkOF9tQOFa!MF4Qui;B48rE&(@sZF{u9!u?N;ySOr}}{(91U*5=qVP<;<!hgA~b_$JKSAvFX3a|(WFX0L<hgQN2JblxSkei7>b`YW2cKk~^3g6t*{_*Y{%|E<yY#RUuz|2Vx0@Q+Fm|Joq@GwJ+&qz`euX#n2er_3AHXG8Uk>G)Gq|3$kVP50H`GzA|pIlqx&Je+9P{O*TS5G_riSa3c(3Q+eSL}NC`mcG^D+(gH7!^iPA;74%(D})c`Li%CpG<`C_Hy)b#&5?hNq2T#sUz$$WKd)!O^OX`CXfDeVOs`OXOTfEA_!2#XK42ogOHs^DEBBqaN6>sC%Zh%Qyk0iF{;HWjyfCweA?{Y|_Y!VyWaF-1j<o*#uHpLW`a#WnVp!j?m|I5b=~s|cQ}R=QpG{u>e|?MJydwJz0mR1`4`uM!ME_R*9I*!9uQ~gY;ND1&j&;#L=XV>#w=HRC=in+3e>~s*l|tE`SlI*k2eiL7m*tP6MX_5lLkPitOxZtK9Xf8Al>xjzsk?I}MAFDSc^T>Z5hZntHhw_!kD>V)zc)#cCOvR|wRB?t;=~r8Y5KR%BK(BIi)H7G;Qj$c>058NyX57eCbV*&#z;1QQvO#nKOHxzKb`7RyBogFFV^e$Yol13|Do8^$0qf^S&J?qI!3Ko`&Jjekp^WtujE?Np!rjua5J<0@ua~x*D~F^ebMmz2?OHJkLSC+jaAQgkUTK&8`S628AJ1DD&)0Ff-e-`{vAI+@e9KdosFhu5*mj#vi6zx6n%p4GFvWo)-7iIlYr&r<w}|V>-nli*^0^!fS(CJy56}!rmb&&K#CgyJ^=W9YW)*cGccE=T2;|+0@i2GS%54C_Xh`M?Qt~%@!1rfABa<}J~m*K*ocYaI01b7coWlLTiTLEh?leZSO2^EWpTLn{}o_<J#Vet$+VoOoqu|RzGm3!ZdVjpm3US&zgL~#VDX{(ndX04xP$n8(#P(HiT`);f#!#aVozO+^PgL1sMozLXC%xtD-7^w;dk)<yr<=B=QqOh13>(S>Tf91@%8^|Pgt6p7eWz^ER+=zJ4S;Tz`nY4zSii=1DjGroI`un_0fs`J^g?NTnt5b@pmiUtYvcH{8f=!KO4l@9aVbSRp;O`3%-r%H9_O2A<B$&3BV6=fyeZEhN6iosK1f}{5uD(FKgy2=)ayLE<kFoUk>Cpk(0soG%>Jm|NKWwjA*YHyO%jX99=P?ZxJpwNb_roX8Wu22O9guXT=mA4{CCL3-xb9`zK0P?_b=SbSsEI?2Iq%G7+jY@x3ip#6P-s2}*y+o^##sMzNi`KVGXpxTC3m+K$YTmO=U`jB3@D=M48M%Ve=N?!4D!)T-r&@<J(iz^^LF4W)KL*^x!hnDX0#WH&2QfG-^bKF$w?UFp>3Fa7EwvB3TSz8ueQ8th(Gc|6GMCN_?)ozL7MC9_5VzVn{Q|K7xH5IOo($RFBk`X9#k51$oY*u$1p2d-5Azs^^p)mZ@l=#Ruu3z02Qf3c!udj8W@ztdWDb$mYaX^lS9sa)I^Y0S-O`d0n>p8pJNU~OL8JDwkg=3}K`;QA72)J60`&5xrhPQdtJe7>vj(03F4Kal>W7wQjUu7vwzZ(Cx6GPX)VeEx!34*x$()!OTwI@~JbP~mK3d0?&9KRE^!qH?a-(6YmheE|Dov`*k+I<)L|IK^Nhe^k@80qXCaW<M}~QIw+}_C?~eqO<>`({8YngD3R8Zn}V9djNh7<G(BY`tDUUO@EdGaDj(tBvZ}5MwU|!#+Nixq;+PorVBBp-fgj#NNE0c@W=DBwftAas?YGo1N@*IB6sx1tM#MtQ}Qob{U_XixVmBxAD0Q`M|c@i^CyO_&k|Vs9FKJo<-24{M2>nFp!v0HkK{^${l%?5%H6wr3jf9ZEQR_L^Rm}bW=-UeH1QY8|CWIGflbXg;*W>s=a-?|d!krdY@QYoq%Cv{?R+OlKcwj|-u=I>-_awN*%%ZH>J`?)Bc<y2Kj!(kaHH|9^^krD?5}(t^*treQM3OAQ}as=3=2<tvl4l`J%L|;#ESyY50y^SFY?-;{%Xzt&rH?FP2uMp-f>&k3%G`p8?afjV_kOKTgEZL^BCuZjaJk2$^WPNG^1(xBN#tv>Z_k>>$lVAlhez+Zv*}V^>3RLxVU~`*FTA2t5#=s;(ce(ce;c9>EAead(>Zp#Gop;zc9_OZoED^Eq|n$kMQYNOI5jX>i^&P{Kj9(;7dX2k7utPO`h6cF(rTbH$way74Cl&w55XmoznlV{(plOgQx%-da=BnkMZ5IRpKf=KF4Et(c#~r{QdTKy7C5MvcyIgu1_Z&%3T8df9zEKJ$r4imFXC-Cc>JhDwP_ddTjrn+P*y=>U{s79n3H^7jrj5s1-u(+0N2M8e?1v88ZySkn323(p7Dx%dp*OqteAvn{3K%**)ru%C?<0mlPG%W)BI4l<ll8d#dmI{rP<6hWhRKJ$}Ex=P_e^=6!j-Ua#jR^c&NT$F|J;l}Cnnq3C?QHne3uTk_?>K(Y+-1E9ZyMIrS6jozlsH?e5i<Znbq_RsDCjlT;$P0I8`{0VT?zZ&t4Uf7Axc|d=%Z3(q!jeVMJQc^Jf2BCXQKFFhyFqEGH^=)yMxP8d$uED2qS4SK*`DAwC^8;!Obo@UT{|M@9C2>!B&C#&sFy9K{cVhhwNjrKzJ5ECRS33Cse!JRaRQBL}a6bL(1@sR9^|7ddon)Q3Sf9UMMQZADocW`q=(>4my*XTeFZ>&n=HjBtg%*_lRUh?;3(HV`m_PLq>My{#wvoxtL+{^^D$=d4G+Bc!lHbPukba%Q@3347^)K=}S!}=D8&v)W_-j$!FYOjczE9#jcWNDs<8JjkUg05WC&h=re7FI0{zieX-yPdu!1^bbzg}Q&-R~v`_fNh*F@HtfQxogkmdp4Fe$Qmr64dxBK~_V!*_B4lv+vISl;3E&D%4Z(y`&{;G467Klo<I`ozHhY?Z`tL$xn18dk*Qms15vnmtOi)%!j5i&*FY7TLS9aV^5u<nyD$F({N`J)&2|7&s>GaaZMwCi>ONYpLYQNFV>!at!>FvSRYiG^^C43o(J`LnD=FJnl#<J7pafb^OY^A|3gA8sQ<56X2jT8yjyiE-cpcXE9B1{^bnn<7G2fl54qT!l<Y?JbtWdKkouwA8TGFdbQo*rw@80&aH@B;A<93fJ;sV?VkV2G8fAyKd@l9N+3ZU;JnA4nZ_(Ku%e)wOtOwL5n*9yye?p9;XKq*xwFu)sMMkz;Dy_BmA6nl(mlZvZW$s8g)x*iSLQaMJlz{siiGm;1{!AVi|Kun+q?M=TH*YQ^P-)NHMQ4R~2h$>U$JV@}VEXx!G5^epBs3KWO(a88yr0u=417V~DzE6X3T+W*hI_JW<b8<0z1i6Li+4RWDb#ZotbctB4;4gG$bDowns0L{>e4v=1k}Ii^dFG<L(E(~{x-HhW0^VWT|;46n12yxB!Ll-w{MBLX8wWnZ%Ep|zm$*l58(Oo&+^Io{fB`2;P1ovj#H1F0_BfDe>J0+CQ`Dsrv7d7B}+=(p+2~LYDA9xv7U&9?QEq8;FI9%@y57c+RP?#hbD{8lG?}UC#$21*R#b%`xo)KBMAP0^W{00KFnXytAF+Q!9rEp7tC#|D_`P68tk?A<JN2wD*nkdQ7OH@FNwJ?q2?9B&q#5%sTA+UPsoptt|u)EcP2duZc&(RfcR(p{iEw&0{*}6XJGk3pgw&OHlE)y>Kai+XucQA>(ulIp}$4R26o`q!xQ-bVEI1Te0uQaGhR5WAy-+h&DAc4Sto+GT%VCO_@Vplp_QPSlPW>_b0V%^(Pn=JW5Ctt4a8?3?^GP`rih!V(J~}|PqA2(cX$!_{XKoo2NaDeY*dK9<u1#mk}0H9LDvy|>2fbrKh=9mXML#sjc}MhqQ!GT$FQ>z^17tcCRyknaFG9-f`H%?+DNKMTVJtaE?FfD;z*T#Z5tQ+Hk^$lbDn|vP5AGjWU4B0(?c;<KlF00D2#EJK6HO6%tE(9{#>b>s2tx4^W*GMen7ICU*f0QOE97hI*85+{+W+k{<Cdwc?5Zco)Two_-@0kjXZuy8_M4R_fwf1<&S#9{=6`@#IJ3Qx!?fmuc7gWtLw25G%|Jk<B<MhLfAK?{l6=%zDzIgmI<1fpnmcjo$+QPQ(Uq?auKzEzRigL-9KW((EJy0zp&kLKZ5%1J@q#|g>P?|jrHdZ6j=Z0aUwS_>4W@^#b~}8!hf|y>&Nlu`&6I$N$aekKTsh)#0tT8r784W(#_T+YCSgJxASsjY34_K#(<OTBCh>`Qp5jDU99BR_}xl1+<@kbIYpcmwsfr{=d9WP)=E}SwPP*|*tYShz;n%y$CDjrH0$K64f4F}qXObsvo-4@z+}|P`#9X6Jk{L))cA5$tYp3m?gxB{Oox9g{Ow^ZU8UwnV(ZUIP_)_C+@wEVT!;8GcE*(svZCs#pnik<3*3(%;P1{j8)$~)Q_6myA}9|!Sb_0}ZP4cr>i03PD@?bk=L6X97fI-@inK5o1^bK9F}gnFlIw}rJR8*is9Jo_&fG6M$JbQdzXA1kZ0&PSDER*tD?hp*zPp6Cq2!P^gY%dsKX2UeD3+P)i1BC5L4At&3;xok=`UV%{QGXyzt3SA-}AF~_+mGrS8lP;3%g&`_iHSsfAud;VDPt=EHI}YwUM9uq+{4|-nQkHj}6Eee)2C?GJKi}q8Xg;Jw&C9j=?mu7BnAFJ{h_H8a5hQ>G{t^=<q|?BSE*4%!9HkeJIqUSbna>w$JN&ZLs_Gzv2h`R?(WeVEz}nzp(n)p5S$06U=X!CcQvve-Oso<p}k=J6GxH?_vFk%-6G6donABQT?qusXVA;iquQB5Ap93)S6y<oc8hNwDQL`tlPY$K8};NqV@0hI{Y1YK56)K;Q6j+hl2abBV5DZ{eN&je>+c&pVDt7O%KX$Q@V}q&)0JjLfx#Z7u^w=OMXQC&9(C*$p0i|MozWP2KBL-plH)-us$4R)gSFX<;dNcS*g}H;%dSDD8&^O2rS0<gJb>q2b>2=%7#M)(ExwYe5&bJ2a?THj+H}H38LSfbu#Dynhz2rd6?o|zVK(*-$nGNX#c-DqyfR7WAd?3e=){XHqu{%`UvR+{1JqIe@zMM$9?+x((;!~DOexqd<o#A?J9qw;ZYC%d5_k?FpDpjR}PZB8Z9UAN3m=l+Q{9Ld7{r*>z@^8MpEbJoi=TMt|S&9{HE8i|0Nv9UwF2byGM@kGl&}g$9Vp!H^2w5J`TM*!x~qTW6aj@kBxNlG1T8r<4>>Z%CJ$z)q(o^HDOf>il4^w2i}uk$j)_p-YWb=51(QEMfLl!{q>HM0q%GH6qrx3o*9&TPiSGN;m2J}Jo3sYq!m0LPr<2}n<);G%?F|^tUKKz-w8GKIafuBUkrYKfNvM;>DxrIJqhRfET}If&f4{j;j?cAO(P16y_o~2#Z+)VE<|2eAo?Z#jMvjd-yr;rO_`5$^4l=}3Znn{Q}8Fm&xn5b_M|ikz$c(AvRt|K00EnC>+px@35@xmeh2kS@XqW&ib*HHS4N=z3u(~Dj~m&3Mf(X(w(VA#$b10Q7hS0TVv3t_ZA`YipXD!Yi|~d$cCul?A1MB>Fyc2te>2>f=;BmRAMRfS>VFrXI$}}RSpCQqH=<;FPBaDj%T&`E2i8IT*)T<LnU3gFSEK%}1Pp(+4yH%sfcljp&NU>=75cwp?w%}F=H>YFZ3jF=RUb9|HT;3(_b#I)#=`z6l8<iXgy!RphGF$L>QArcKT`R#e@FAtMP`M|_g46m|81Hqn8p7J>WdAxf4u-_axo?5xY52x;QqD8{Da5xBmc7g3E?*yqxrBUQ_%Izd*P_~OZY{PpQ_1s^NRXXJ6}*eH3(5TCyS>TpAIS3#|H!JB7Q{pdF@dl-mdIAzgtLtm`sz;JVAff|G<8K6O&FS-x_uPH<~Z(V`=(B=$&|T<oj#z54@ky=bz$c0{L%Y;d$8$jLbVRf8mfXS5(|)$Na>0WlXU-pQx+9dWYn@ZApRtf=yP*n*3+2K5VQ$a92#rdS-CZegi`el3%9M^!K+#Wq|trLSn-Tf}kDoM@aC!h;JQK_xCT;mxU_rcBDVi=m+D``PIi;(oa40H`*KQ%0T(cKDhJyBZ-!S(@_1Y%_haMr)28RRfM_btkb~_3UGcF%OJkR=402<d}tEDzr<7CH`Ap)d4&Ws+K`*9+N1f&I_{>#+S}^>zze@SUswo=a;SWV{@MI$dh-cK3suI6hXxtVEO!Qu1N8&!z|)|9n|5>+bA%54S1)1w#>tpJ*fh+4+MTKHZ$J74?60UWxhLs@yv2nsP{H}k2+TLc`d<jYH{RRb_;<fM8wf$FeKJ07(21Elsj*AJD}eri)<}Kk_lAY^w{jw_wEQ$AA3maq0Qn2>`w>Yc2P5&cK6gbGqgBIiK>Dj}tpEO({0G&akM<8#3+&MId4mH#_Yll~oD+70-gz&Uxh1`<hZFvqh_3IwDQwAhEx&6hL;Zf3&%?Rk*P`H}{7{%5EBI<+{{?k_9{OX;#_~rAK}9*Mi4^es5q<@)*8W^C9{ShQD0=#FWd4lgv!e5Z2pV!fCU7U>H$Z*44!;5M@AzE5e~slICop`s-V5@Yi{U#*7vz5TR#B3raDVPW^3w?xR!3*R`4hlj#kLjCq5pic0N@+nTo;_UXn*89nD6}E*!ckG0;u1)hV5;uaoo;1VaMs6-C^qamKfugqWRI-e5kN2Lspp5JA(N4sr&cn`SAa}fA1MlL+*UBmbFu^#XqP03b6jFQ}>jJGF;=R0?uD=L;bANIDP^6|6YWl^Ib_1q92F%_jr6!3;UavN`P-4M3rQb&C&jkUFdg$!g2h|1_i@Q1=q(#biM-hXD}bFotF;tH^%WN)c*Mc6lDwv%@<y|XLH~p+eUWg9=k!k&rgii!(S0~)YhI@4x&%V_=&zu=we+by0bA1_9x~UqW2@}pMMngSHbTieCK~Zm520aqMvw(YjI5@==|4>+QH6@oaMLKQimUb`GXy@uYF4w+#pRhSNfd}DOrlVj<@J`^(_~^dGk3JsjtYFNp?E^s+j%@*Z3ldcr|(8I-LL8#n=Vx5M5WWeTv#*Q2rjwzc9L_<(IQ+;QYjJ_YE0?HtGreBg&Ef`L|MXE?VD0|0X5M?@Gn^tB~JA4QVDPi=aR1Sy!p~m46Xtko(-^<-(D{RL0(nQxzf&|L))M=7OEs{tWJusm!+v_vYg~_N1SGOX2S@PxEo-zoBFLkU)IDTWAdx;3rnWn&Xef;(Csq+{LIi?2gDxkiQSn*NE$g0H1{HLHol(y9D(7g893Me~kR>`1wDpMM(=%-N5Q6HUIAtqEGcv;?6|0#R7cRwiZw6v-5tA@oyes{5>WAv|sT?Uf}i}1PaV2JB=%P97|Q%?in<SsGsDLG?h~$2hVrW<ulO~!zUjz&*D2DB{3V^kmoxc_3s4xAGbX>%8c_2_Mf1>EHAd~DfB-_@{<jU(f(_Yq|}{%#=Ns{J>+lnV)=v6A2f^Xr`ikFcj+?bh$)6|Fn#ER{5RgFl_vmx!u+dZn%D3|CHMIhaKCEx8(94a&&QieI?NY_^)KpA%G$fKwAX~X6YPKGqzgg!QGO=MuLkFL60tt<#9KP*-)UYcxuN4<itKMJe+bTZQT`_<D1V39Ldg>k@O+vdqWU42KcVA~l;cIT>IJ`_P*tY&uU#dF{`R+0Q2zu<&-^eQ{i&Y*3hNJo^S}LJ0=GW)_^=q%cS}=XeXZ{=t?RFuKr=R~liWyP2%Aa+O<+DD%0E@1^BGf@Kuq5U&u??uQ`dmU!k>})3-%xH$es1;XLSBr_G!e$*dw=5ez_&9#{XIzLzH)KLjD!Q$*)qrdlkmNf8j1VLb&?~>`#PW`V%XaKZd{l7yPqz^cyIDUVnaV+Ss>*Td=YQ(dPktY;z_Q;6Ks!uUBjJm5e=Z=U!TcLjAKYKhtT{)8~B9xcdX?KV$k?GtKWmo<B|j^)0~n;C>e5*w+ke`|sfW!P`p$ZQk#HPw{Ej)Tc;3FQ}ib<P*$i#i;*BXHeNg-g4CcafkOcMcDH1s+G>Rdj0X}*?Rr&R&aj(?hy2x+EKRFR22v3pDLR)nJwu|5X^@?l)ZpP8+BE$554|=gVIcxmqUn=jM~f38$$fCE&0(=18Flg5%y<fH&djhB?lLnQ^Ec9hTi;eokhW_BX7B^T*BW{(!C*n(cB;AUvc{q0sd_qLGx3?1pDkK+a!9wi)r1!Gc4LKG$B8uLH_1Ae%;MDb4|YR&W~D0vsi_3rB6+);qwLSPkuMST>bmlfX{!Rv}m@i9i&PS{RdyGPXOn$as=^*zZBK2v%fy1Pj{r&#azphCKP-Xi1crt<D1HK{FNi^EzZSUx95c(D2@!UES=<Y1o1zs53L*~M?if##-H%tet6L&^0Q^kZ*l+BnZGOzh4YW%Rgt2Sf+(g5JpYjU4ek%Jq?MN%nZEcP>zRTm+P*iCZ~SbExSHNHlx$s}e4>XX`3d?1YU)#|g^8M9MpPx9>M^jnZJ8dq1b0T-wlb2?y)V#6^7|CoMUTd=G~TwA`+GQ|MkA;Hdj7b_82X>?T=VELS8|29jA2cxmEX#eidETxILcAGh%=`38h^cQQJDgJ(;EL41<`O@v9Bq2Xu9AXGQZojqOLar)3=TwpMPOfppn6FYDgWe2;3k05^DM=-tAFK1olR7{SZKX?Q6pAP8FTR{rU{{5Bl`#6X*{^AX<&OE=KtS1#UG@$>L^0v>4_~-dN8Jh59pi|LrusHKb$~BJ1l0b!n&z>@RNQ`Q*cV*I_$Q-$8%oiz|-9`by2O*syrf_H6HYkUuc|N#ir6n!km7|7?Fyp8|Zld_Kybh4t^Q%<rN9xT#X$NUYV)?|VGGYr*>X6uyq?>%%>)&q}WA+%IQL@Bhb9P_L|gg7!~cjcdJi{Ouq=S@-=?7kmw?&_!mLcRzTMWOSqAq|K##9ej*_KH?7-U_tqF*;xFX;)2UY=ZlqUe%x+UA9I^0R#`4(q_Z!CwZ%tTG!>eWDc{csJ5IeZuukv%eiz!}!U!s9OR}))AFq!B=WEcdcnd+dzP}&Xzj#3h!fyf3e+|R0cz+~?HcZp{ulAZ)WBsSZ-{KgczL%l<AL7T5ar$|r{=oEM=TaG4*NoQ>$?zs4&>ya~`%{}s%TJY)LT(T~kMIQb#W?+#raqoO5kKku`4-ncj;NV><6$yWm3H{Kkz|LfZzjQhhaNuH_jg~4_$&Q4=UbI!^OGdvUpn9P{oghVh~yEPpqkKpQenC~;rMXW!dyZcZB@X9;D$tI=r3(%XnvVsbJ;p>0qW0)=0~y$mxiGEs}tzY=iAi5`5v4vWBJWZ_b~n~IG@}ZlSyZ&*A;}o&HH8ZO!}vKzYZuWhxNmer+8`!l7Cbk(;@=+AV;Fu_~kTN6}_n}kh~}1<XeaJqpr!m9;8!2dxP1cyo<gj<YBD;WRWjF_rOYCFSPS<XCe3j(`O+0*~t1w{THKQzT?Vk&>yNm;9)ZA@%eLEQ8}pZ(vN?;VfOcPmqvJ4gZg(pQ#4+mgO@b1+<a`=6VIQ@)cR*1*uRzd9w_z+#`VmRzeW8U?YpzdlAjU&P&Sq?wHooyF9YXu7;~?(;;9J>^G`7-_NRpAeHAs+y%p21EWW2V{~1;=Kz-wHE_veVea7?}I6r?_bf|)j@LwDQ(EI>UpTo~*svI6QhdF*5lylvA!?T%Q%dG{-^T9Qs`G*Ut7_F$kF2JviB*;Ik5jRbZTwQT=$-JqJMp^qjMsEn_l!Xp_BaZ2aO7nsE_D=jH(}v?4ojsb26kA+hG%fo0JF)8O%s8mOPnPu&^F0=@+Adp#VEV8ZO0)X8AD({~C~J=z#JooQEguBjUqK7nzRyIRF9iEjS#@WPLhh5(!lwx^eJI+0QP+<ee4yiBMKS1x{oR95f3jTd|BC6u2u+8C{OD45aK0Zr;V3Iml)Ynxw6c?Ei2*fXEea`aSHXfw<UZYeXez&v5-s(>pO3lj#y2c3kP=b<du@FV_D_nPO_lV{#z?EC&Hh&GCr+Vns2yYdi&?0?%}fgRj{y06qXFWj$E=Wcl3kpm$r<l|%6Y;0rGb_P{qEj>PPsd({4_tYvJcZgTc1w6mI(d(2o%F-3v~Qlko@<#di{ZOscVq_K5J)W?OT&H)dIEuc&2mrR|1^Lh{j*vyQY^ezQS9^w?_3prY8zyc=so6qKlaS7_z_YmEN|58ow4D|A336rV*rn-66J6LH_{c{$-2v4+WYt!2Uao=-W4?6}&Rwzl@sCNQeIW>nI@&y7~3q^_g`qH|XKt_u>!a^R2vcHv1E)Lx?_Sg8A#G;)4BznY3Ym&t{C=c68dEaI%LUl{>zF3i$!(^XuV+Zzmx6BXsEh)9|aE3Hf0v<d582&)u1E=65y!<OQ}qseIdhhlmR6!LDQ;#^2KVBV>a5j3Q|@N%)WRAMGf=XR@S$x-Lj*R1y9!g_&VVF~QJaWWMwQuCWYRAIHL|X#QelOpA+;p{h7a)Bg?QZOc42Xb^ghy_5y(vj<tcK-G@L^Gu$)+mxI3|FMLTm+;4Hx_^UZyeLk+K7J!W{-@bD_@5ppv9`Kl^E0&mj3o+De_IbxDXI@wg7Z1#5*wV4ext~IvINOrphcD%_K(KWF3x=Q?S={SvvmBOy>HmS`Su%FpN8gbLiG(8zi-;39u9ez9GrjFuzyGN%gGhs4Ex>auZ5kD*K+IazZ>L5)w6W-(WPY0zwJV+Y0w|EFyYuk3qPIu2Uk*z<uif%DT{R=t$dJd-D(+)`1gLLsSi`2e>lMJ`I)f3uBWcBPWL>x>bZFGhT59s=`%Ww<G!BqrUT}`_0;kW_XN$tuaNbdsplhTem&YB+22D3_fv+C^Q>yQ&gX|#Q|}HX%I?|LJjKsO^8;>c_$9_q!2T8Nf0#wSjy_+yG9+G|56~Gv=JdFUtLV)D|8GtBu7bgD<RwX5*e4S;{`OCue9qyT0lvSw?8I|c%w?9l#((!jwl9v-?IbAwwDaFzfch5G$I;UL@`GEz{ohnTAkm&p7L~*PttnW4y|Dg`k5u9T{#M!uQ2#$X|0J%cT|v)JKVBgskD6=!eVa~4Q@BH}f>Pn#zRwwZGwLb~VpKM(ecX+!Vy?R|#5ubI$tI^#=pzVzLG$n0!Tz30JRa7j<dO~@^ff1A`B7^l@|Qnqb=1{&1b<x;fX9z$@nPLd3w?hF<oh{>owfk?LpbyoXN0t~?P6>>r~MjSYy>5h{*&09)A*&-jz>!3#bu?v97($#|4PVYb-DVK3RPw4+(P+@K32vR(`9^ne2w3O_2eMcep!HV&nL1v{QZ*}|4rEc@jE4JjbrG{&pVO+<0B3K^_{H6g=eLQUon4?Hr`U{RHJj$U)|;eef{+!zSWcY%!{UXyB#@uGwXWUl8z`OzskQD=Hs+2G6+68Lj?Qddj6Nl{Xx{JA6k1HnfWUpq4|0~+Wx2Z{}aiYW{lJdjSl<FG1wRZ_g5&n^JklIue0k+24W80!6Ee}S<(Rgqj2Ew&ycP~=L0U%Bf|D)kUuj1^A}Dc_e@osx4aGNi-MIkM>#%MCDQ@Est(Zik82-TAF(B^a*&hJWSU{F*B^rZeWdnh%H{tBzSZPsL|LHstEw-NyD0<a3vP>o`algn!0@H^`TfLBkC{!X485}<%<ItRKyymP3_6le1or32K1xUvyuXC+puR?&n}goJ-=Y4<YW?`!3H*;ozu-XqyKX+J`u<6=c#h>u^*yFX-{z%;*v&d4yP@L`JwojmQP3}DRz5TU=SO;|9ltiFH380t11VA3{*Qev%%4K?liwH=FX09Myf1JP)K}Kvnoeo+J0^=9O{(GiS5S0=%BS=@$jfkzLrODEzG{N0<G~e=MKd!_oL@hEW+(K|dUa`$(>>c`J$S)eR;t8(=Bc3Tw$fPDj+OHz7gLpa$|?>28R>8OTnM;jhvrX$`kaO47hG2ye`MvCD<Oy+&EG}e$#Rh7eJ!-I=tS!K%E@T|gPJQx&SwQOU)e-p@cL6_RaAgqBh>m}{d`rJ&vp2dM`asz{TEG7%kOLe_s3U(L|nfc^NdZ=$P#Y71j#>$Lh(lda{gv9$<ORWrNZVX%7`D4`$1(BF97S?uXxck1(vTRs}MF1ICAqc&%dOQ3m1K2spJ6sl0cN?9bSl+^i1=q1NFsP?w-|^FIfOTgZmBO$Lm={lA3>q;4|{BW#umo$Q>wu9qS)Nli9;|k~cK;{6+fTD1Jz6R~Ul*>r0XKx_Va=S}L7g$^vt4PS1EaePIgTEeG|_yDwwl2j|$J_20IPie7VdJ|Enlftxo)1vvad$SnS(zu9-r_u`xu=k;A~A*+dQJ28IA0wW2UUvV#vdqB&tu&(sh?~h)4kr>fwJMh3jaGT`LhWh#f6hACtJo%VaCRXz!oyGO!RLC!kY59ZzexKzO?n~FthsC?f_3B$z%|h_~#0S0>5Sgbu(E21C!$0EHg2}>nqB}~i;J_w2JN##)zcI8Nng4{DsW_8YI1($t{ei>Q&ty@B)xk0TgNVLx%;)c2eyrC>(ggKo!goQpVtJtcqKC_>;+R!*SYPZO&rjax&!8P$#rz+7$Dji}KlaqCD1JRDlLhC~d#8l?<b4I|$BGnwxxwD^&Wp$AYkgS|N#^!@D6sx#=A*OX)bajr@cg_F`+M5?0GuDVi49MW<*#Yxp8%hxp!(2{`W<8HOmFJu7YJP}e~{cyiL_|iCRsS)`(geM<fo(j6R6(>@4qxbJ{FQ65rX&+!}{s;`~6Lln1zbt?<f=IN7YfU-b;YzGpG+c*wcN$?-y}<s+q~z-3HOYzqu{yvg-L(Vs_rMaF~R<V;~oOCV&1>{gf%*%_#n~p3wg=fw*C7juhZeM`@ke?)>-o!}B?#a}*b#|1;_@CBH9Df&NQSzfa07j=|$A;+X$1Z7hp}_gCwC|3B299{T@+`V`&|YJX|y?+4G%3<KD|!bvX^mW9vd!28oCXzN}9KK%Xu`-p$NWzRIx8OR?U<1baRo-Ha;`I0H6$p9aB_I*Lzw(<;|FPf)HVSZp+76I4&9)B9;XQLD5e@*=RP76CiYwcS1G0I=ACrt<6zeap_D(=1hH|e-qR;~-iPZ$LF`vd;``2K048ggfM7^@KAdn0sxvrv6zex*Mn{NxAx`5}HQUB>)IFW)3<VWQw%OvBVjBp=Ob$TRW`uCaWwWJ3Q-`2FeSrU3t&qWZ5^%gG$&%wxV?Q|u|~e8pPR_Aab{Lfr}Z&m7brtEAX$p`_nIP%S+8p8P8Wza#tSZxN7x{QmqjXL5nO{H+nVzf*lIjZX%Ag`YT|4cyNW?wst1wiF(&wau4d-1#xg7d@E{?$>ii1#HNVv$y^}@dnI4Y73lX(w~aq=ds_<c)UMU50!j{w^T5dRGD}K?f+9I_HU|;f&NNO+urNXspD_%&OZ(Hg|cSid!9d7za7ukaa6Fr6V#KH!Jp2mlU)b+<3ObV+|Mai@AWsm5oKZ6;{fo}t*+#dEwME(d0Ktqh7gPQu7AHDWDN?U<j3MDYWTTSaTN{V8{$Q*K3$gf#b@a63(k*uj3;iQkzmNb8T<K~^&v0y=orb8HP}}6;U!3aLU{W<`Ep{a`u;8XOv>M$9Z4iVL;O1*rgIA>d_G!#I2Gb=pz>HNaYXo2Qm>-6Kr&umUxfK9eJi^jPYK?6FUaffPdsI35&WE!Q1_Ut{(U(ZKR^fHA^B(I5q7$C78U9*%tH6w!1N_pe%TM2^WhDu&x8885l=Dnmv+|fFWP+L3cueJ&>zVM&wAn!q?6A9_SdTL$$q_@Rt3X!^Wgvsi%zURW7eSM&#L{|;QASyDyg&XSNl_^mIQy2is1jHna*SR_Zoga=?C#;IDaaTSy^?bLjTMs3g*_d%G(A=f5Z~br`9lhe$GbwUyp?YU2Du$nRV~;=OMNCCz<CZKDz4>ucDy-PA%yC=kMg<sX-^z{-vlse5DKLWH7-0hR2St;p6%}<o_W3iu&t5wi4Hq>=sP5J}bGJB^7*m(3fb{n~d<+*D?04tb8Sw-k`(-d|Kh(5JwjrXoLJIcV@Y1(PgiQJqeh<Ma+Eb5xw~srY~P!iTpkZ0((6459CQUmjv>;Pv=OFP@(^hYUPoB^!{~c9oNo>x~7Cyfcj1`X_KO^!bEZl=0ghp;ola&SbIJ|e{6v7DtgKOSbnUmK{*CLVEMAD1$H7A>kDXp64sv_2`GBIVzFj@EcP_6Li<N;biTSiM*Q`LOk%FeT^XM-N3r*NSy=UB`QMOVtK$!g<wsFze>zC3K0@<NA%9?u|Fy0^kT%~B@#lm55dHkl!HUnM^)@N6e}L5w1ft1NCuW(hKjz=Ul9c=!+C6*eDwx0a>F;x_p4)Z|q|;R{kDBSB_10+-4gt{rT|a*|$zr#>4EEQe<}*A=BmQ@kX8bMpB7GdY;t7vu-+w#XsCIhcD@W2RR+jNh#uoV%4>5b+uPY2h-=!k{)Oz?BcPbIw?*RV?K!5ac_oMdw_cx~;b&9A6x(V?k^k24auv{7H$sa}h&$HVWm`m<Xh(B1r#c>4<zY)B2*DuVUL-j=vzmWX5=g4rzze9hoe+?vA?@Sn&*x!!+5B#rPsf_&3;rliIa{#}B^+7TDV~WpNL1CG*nJVu5OP=69)E987#U-{<c>a2g!>6{+AINW~__a=om$;K^6XEv<>%+qEcUmO$zjLtOlYahnlmT*ogZuSCEYx44`D7ykJ$$0~`Q)MbK5&0zj=SF@)%ByIiVE-pZ_~=kx4h_j(Q3Y%(dj^d|NV-JgDmh*oxJ}HF8a<<Rx?4qy&0UJfcxvW7fCd<zck*z`os7ke9&D1@H2RQTju^=1Fs3*FD+*v`YLe0>OUX7`_V`bA1Pi2&C9r0xn%lh*Q~Sld;C!!>2yT6>uzL36De8X&VR~4^YO;{KSkA3o!-+QXs{ivSYS{x?)$MbciWG)hRyiSJNI9+SG=C-n`q-)v~k#;5OnC?7=0s>&m0Z#PwzPVn#h3ptl;}`(yX2Q+{zpeOV?gJn=pO)z0@_ie=q7-G`r02>+3Vp!2QYhB-RDpNs-2F-4`g8ymAdLr`_#a&)q7A`29}Q28Nl<4`Ia-yoi#k1h$%AIu?IS#NViU?Hqd9e3iE+sTS7X(0|%1_~@9=*Uz`6(q2G)v8pVLwM~xZgGQtNwi|e+4V(NYafZPDg8C~oAB?M#FO$umbuy+k-Y{ZJKH6XO-^BPIsQy;}`JNDOXq=Q0J{g=}H`nn(iwYor+)4J__}b`t#;$~#3WxQhLOUcsx_B)`vPJ99Ri^9DrPrU+<7bL3RHjPUKl8u8#6hbsF>O4l&VRgOsq}JWosvQSydR-{zhd0^gyaWe_%sIoKI8qfP67Nt2~t6S_=g_S3m#XWK>z9w=yS07?D+k~7;uU>kGpkFNXt{~K=nCsvp6-hVK3+L`0}shA4&9n|M%rX``?L&`Bun$L~wz=yJsC^7dn4lZ0F-*UW4Q({;cO;QEQLnZ^>h9^z$7(MCF!^gN`3vLj9lR?u>NIe;S_esJ?ge|JncZ|6bo41Mtn`SZ1#6;ioM5eIvUVJHqMUn<;$5-TNh8==nW?zIP*!pLa-(r<DGE-d$x?{{I5AS3|}"))
-    exec(bytes(_v ^ _dk[_i % len(_dk)] for _i, _v in enumerate(_d)).decode("utf-8"), globals())
-except Exception as _e:
-    _s.stderr.write(f"\n🛑 [LICENSE ERROR] Invalid enterprise license key: {_e}\n\n")
-    _s.exit(1)
+    from backend.platform_ops import guard_ai_reply
+except ImportError:
+    from backend.platform_ops import check_ai_reply_allowed as guard_ai_reply
+
+try:
+    from core.personal_agent import (
+        handle_owner_jarvis_message as _jarvis_handle_owner_message,
+        is_tenant_owner_phone as _jarvis_is_tenant_owner_phone,
+        resolve_owner_phone_tenant as _jarvis_resolve_owner_phone_tenant,
+    )
+except ImportError:
+    _jarvis_handle_owner_message = None
+    _jarvis_is_tenant_owner_phone = None
+    _jarvis_resolve_owner_phone_tenant = None
+
+logger = logging.getLogger("MessagingRouter")
+router = APIRouter(prefix="", tags=["Messaging"])
+
+
+def _ai_paused_response(tenant_id: str, thread_id: str, channel: str) -> Optional[Dict[str, Any]]:
+    """Return a suppression payload if a human owner has paused AI replies for this thread."""
+    guard = guard_ai_reply(tenant_id, thread_id)
+    if not guard.get("allowed", True):
+        logger.info("⏸️ [AI Takeover Guard] Suppressed auto-reply on %s for thread=%s tenant=%s", channel, thread_id, tenant_id)
+        return {
+            "status": "ai_paused",
+            "ai_paused": True,
+            "channel": channel,
+            "thread_id": thread_id,
+            "tenant_id": tenant_id,
+            "reason": guard.get("reason", "staff_takeover_active"),
+            "taken_over_by": guard.get("taken_over_by"),
+        }
+    return None
+
+VERIFY_TOKEN = os.getenv("META_VERIFY_TOKEN", "omnichannel_secure_token_123")
+VALID_VERIFY_TOKENS = {
+    VERIFY_TOKEN,
+    "omnichannel_sec_9e2f4b810d7a46c3b5a19e8",
+    "omnichannel_secure_token_123",
+    "omnichannel_threads_token_123"
+}
+
+_FUNNEL_CHANNEL_MAP = {
+    "facebook": "Facebook",
+    "fb": "Facebook",
+    "messenger": "Messenger",
+    "linkedin": "LinkedIn",
+    "li": "LinkedIn",
+    "instagram": "Instagram",
+    "ig": "Instagram",
+    "x": "X",
+    "twitter": "X",
+    "sms": "SMS",
+    "sms_telnyx": "SMS",
+    "telnyx": "SMS",
+    "whatsapp": "WhatsApp",
+    "wa": "WhatsApp",
+    "voice": "Voice",
+    "phone": "Voice",
+    "tiktok": "TikTok",
+    "youtube": "YouTube",
+    "yt": "YouTube",
+    "telegram": "Telegram",
+    "tg": "Telegram",
+    "reddit": "Reddit",
+    "threads": "Threads",
+    "gmail": "Email",
+    "email": "Email",
+    "web": "Web",
+    "gmail": "Gmail",
+    "email": "Gmail",
+    "slack": "Slack",
+    "gohighlevel": "GoHighLevel",
+    "highlevel_location": "GoHighLevel",
+    "reddit": "Reddit",
+}
+
+
+def normalize_funnel_channel(raw: str) -> str:
+    key = (raw or "Web").strip().lower()
+    return _FUNNEL_CHANNEL_MAP.get(key, raw.strip().title() if raw else "Web")
+
+
+def _funnel_now_iso() -> str:
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
+_FUNNEL_DDL_LOCK = threading.Lock()
+
+
+def _exec_ddl_idempotent(db: Any, ddl: str) -> None:
+    """Execute CREATE TABLE IF NOT EXISTS safely under concurrent PostgreSQL calls."""
+    try:
+        db.execute(ddl)
+    except Exception as exc:
+        err_msg = str(exc).lower()
+        if "pg_type_typname_nsp_index" in err_msg or "already exists" in err_msg:
+            try:
+                db.rollback()
+            except Exception:
+                pass
+        else:
+            raise
+
+
+def _ensure_funnel_tables(db: Any) -> None:
+    with _FUNNEL_DDL_LOCK:
+        _exec_ddl_idempotent(
+            db,
+            """
+            CREATE TABLE IF NOT EXISTS workspace_inbox_threads (
+                id TEXT PRIMARY KEY,
+                tenant_id TEXT NOT NULL,
+                customer_name TEXT NOT NULL,
+                customer_id TEXT NOT NULL DEFAULT '',
+                channel TEXT NOT NULL,
+                handle TEXT NOT NULL DEFAULT '',
+                agent_name TEXT NOT NULL DEFAULT 'OmniVoice AI',
+                status TEXT NOT NULL DEFAULT 'AI Handling',
+                assigned_member_id TEXT,
+                assigned_member_name TEXT NOT NULL DEFAULT '',
+                last_updated TEXT NOT NULL,
+                unread INTEGER NOT NULL DEFAULT 1,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+            """,
+        )
+        _exec_ddl_idempotent(
+            db,
+            """
+            CREATE TABLE IF NOT EXISTS workspace_inbox_messages (
+                id TEXT PRIMARY KEY,
+                thread_id TEXT NOT NULL,
+                tenant_id TEXT NOT NULL,
+                sender TEXT NOT NULL,
+                time_label TEXT NOT NULL,
+                text TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            )
+            """,
+        )
+        _exec_ddl_idempotent(
+            db,
+            """
+            CREATE TABLE IF NOT EXISTS workspace_channel_agents (
+                id TEXT PRIMARY KEY,
+                tenant_id TEXT NOT NULL,
+                channel TEXT NOT NULL,
+                auto_reply_enabled INTEGER NOT NULL DEFAULT 1,
+                agent_name TEXT NOT NULL DEFAULT 'OmniVoice AI',
+                persona_prompt TEXT NOT NULL DEFAULT '',
+                response_tone TEXT NOT NULL DEFAULT 'warm',
+                escalation_keywords_json TEXT NOT NULL DEFAULT '[]',
+                updated_at TEXT NOT NULL,
+                UNIQUE(tenant_id, channel)
+            )
+            """,
+        )
+
+
+def _is_channel_ai_enabled(tenant_id: str, channel: str) -> bool:
+    """Return True unless the tenant explicitly disabled AI auto-reply for this channel."""
+    if os.getenv("PYTEST_CURRENT_TEST") and not os.getenv("SALON_DB_PATH") and not os.getenv("DATABASE_PATH"):
+        return True
+    norm = normalize_funnel_channel(channel)
+    try:
+        init_db()
+        with DBConnectionContext() as db:
+            _ensure_funnel_tables(db)
+            row = db.execute(
+                "SELECT auto_reply_enabled FROM workspace_channel_agents WHERE tenant_id = ? AND channel = ?",
+                (tenant_id, norm),
+            ).fetchone()
+        if row is not None:
+            return bool(row["auto_reply_enabled"])
+    except Exception:
+        pass
+    return True
+
+
+def _record_customer_funnel_safe(
+    tenant_id: str,
+    channel: str,
+    sender_id: str,
+    text: str,
+    *,
+    sender_type: str = "Customer",
+) -> None:
+    """Record customer/AI messages to CRM inbox while avoiding unisolated writes to salon_bookings.db."""
+    if os.getenv("PYTEST_CURRENT_TEST") and not os.getenv("SALON_DB_PATH") and not os.getenv("DATABASE_PATH"):
+        return
+    try:
+        record_funnel_message(tenant_id, channel, sender_id, text, sender_type=sender_type)
+        from core.shared_memory import record_shared_interaction
+
+        record_shared_interaction(
+            tenant_id=tenant_id,
+            content=f"[{channel}] {sender_type}: {text[:300]}",
+            scope="social_interaction",
+            entity_key=sender_id,
+            updated_by_agent="omnichannel_webhook",
+            customer_phone=sender_id if str(sender_id).startswith("+") else "",
+        )
+    except Exception:
+        pass
+
+
+def record_funnel_message(
+    tenant_id: str,
+    channel: str,
+    sender_id: str,
+    text: str,
+    *,
+    sender_name: str | None = None,
+    handle: str | None = None,
+    sender_type: str = "Customer",
+    customer_id: str = "",
+    status: str = "AI Handling",
+) -> dict[str, Any]:
+    """Upsert a thread and append a message into the Unified Social Inbox Funnel."""
+    init_db()
+    norm_channel = normalize_funnel_channel(channel)
+    clean_sender = (sender_id or "guest").strip()
+    thread_id = f"fnl-{norm_channel.lower()}-{re.sub(r'[^a-zA-Z0-9_-]+', '_', clean_sender)[:48]}"
+    now = _funnel_now_iso()
+    display_name = (sender_name or clean_sender or f"{norm_channel} Contact").strip()
+    display_handle = (handle or clean_sender).strip()
+    msg_id = f"fmsg-{uuid.uuid4().hex[:10]}"
+
+    with DBConnectionContext() as db:
+        _ensure_funnel_tables(db)
+        db.execute(
+            "SELECT * FROM workspace_inbox_threads WHERE id = ? AND tenant_id = ?",
+            (thread_id, tenant_id),
+        )
+        existing = db.fetchone()
+        if not existing:
+            db.execute(
+                """
+                INSERT INTO workspace_inbox_threads
+                (id, tenant_id, customer_name, customer_id, channel, handle, agent_name,
+                 status, assigned_member_id, assigned_member_name, last_updated, unread, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, 'OmniVoice AI', ?, NULL, '', 'Just now', ?, ?, ?)
+                """,
+                (
+                    thread_id,
+                    tenant_id,
+                    display_name,
+                    customer_id,
+                    norm_channel,
+                    display_handle,
+                    status,
+                    1 if sender_type == "Customer" else 0,
+                    now,
+                    now,
+                ),
+            )
+        else:
+            db.execute(
+                """
+                UPDATE workspace_inbox_threads
+                SET last_updated = 'Just now', unread = ?, updated_at = ?
+                WHERE id = ? AND tenant_id = ?
+                """,
+                (1 if sender_type == "Customer" else 0, now, thread_id, tenant_id),
+            )
+
+        db.execute(
+            """
+            INSERT INTO workspace_inbox_messages
+            (id, thread_id, tenant_id, sender, time_label, text, created_at)
+            VALUES (?, ?, ?, ?, 'Just now', ?, ?)
+            """,
+            (msg_id, thread_id, tenant_id, sender_type, text.strip(), now),
+        )
+    return {"thread_id": thread_id, "message_id": msg_id, "channel": norm_channel}
+
+
+def process_meta_message(channel, account_id, sender_id, text):
+    if not sender_id or not isinstance(text, str) or not text.strip() or should_block(text):
+        return
+    sender = meta_messaging.resolve_sender(channel, account_id)
+    if sender is None:
+        logger.warning("Ignoring Meta event for unprovisioned %s account", channel)
+        return
+    tenant_id, token = sender
+    if channel == "whatsapp":
+        exec_reply = _maybe_handle_executive_assistant_whatsapp(
+            tenant_id,
+            sender_id,
+            text,
+            channel="whatsapp_meta",
+            tenant_explicit=True,
+        )
+        if exec_reply is not None:
+            return
+    _record_customer_funnel_safe(tenant_id, channel, sender_id, text, sender_type="Customer")
+    if _ai_paused_response(tenant_id, sender_id, channel) is not None:
+        return
+    if not _is_channel_ai_enabled(tenant_id, channel):
+        return
+    turn = universal_orchestrator.process_conversation_turn(
+        user_message=text, session_id=sender_id, tenant_id=tenant_id,
+        channel=OmniChannelType(channel),
+        caller_phone=sender_id if channel == "whatsapp" else None,
+    )
+    reply_text = safe_text(turn["reply"])
+    _record_customer_funnel_safe(tenant_id, channel, sender_id, reply_text, sender_type="AI Agent")
+    meta_messaging.send_reply(channel, account_id, token, sender_id, reply_text)
+
+
+def process_meta_payload(channel, data):
+    for entry in data.get("entry", []):
+        if channel == "whatsapp":
+            for change in entry.get("changes", []):
+                value = change.get("value", {})
+                account_id = value.get("metadata", {}).get("phone_number_id", "")
+                for message in value.get("messages", []):
+                    selection = message.get("interactive") or {}
+                    text = (
+                        (message.get("text") or {}).get("body")
+                        or (selection.get("button_reply") or {}).get("title")
+                        or (selection.get("list_reply") or {}).get("title")
+                    )
+                    process_meta_message(channel, account_id, message.get("from"), text)
+        else:
+            for event in entry.get("messaging", []):
+                message = event.get("message") or {}
+                if not message.get("is_echo"):
+                    process_meta_message(channel, (event.get("recipient") or {}).get("id"),
+                                         (event.get("sender") or {}).get("id"), message.get("text"))
+
+
+# --- WhatsApp Cloud API Webhooks ---
+
+@router.get("/webhook/whatsapp")
+def verify_whatsapp_webhook(
+    hub_mode: Optional[str] = Query(None, alias="hub.mode"),
+    hub_challenge: Optional[str] = Query(None, alias="hub.challenge"),
+    hub_verify_token: Optional[str] = Query(None, alias="hub.verify_token")
+):
+    """Meta WhatsApp Webhook subscription verification."""
+    if hub_mode == "subscribe" and (hub_verify_token in VALID_VERIFY_TOKENS or hub_verify_token == VERIFY_TOKEN):
+        logger.info("✅ Meta WhatsApp webhook verified successfully.")
+        return Response(content=hub_challenge or "", media_type="text/plain")
+    raise HTTPException(status_code=403, detail="Verification failed")
+
+
+def _is_call_me_intent(text: str) -> bool:
+    """Return True if an inbound message asks the AI receptionist to place a voice call."""
+    lowered = (text or "").lower()
+    return any(
+        phrase in lowered
+        for phrase in ("call me", "please call", "ring me", "give me a call", "phone me")
+    )
+
+
+def _normalize_phone_digits(phone: str) -> str:
+    return re.sub(r"\D", "", phone or "")
+
+
+def _resolve_owner_phone_tenant_fallback(from_phone: str) -> Optional[str]:
+    """Fallback owner phone lookup against tenant_owner_phones table and SALON_OWNER_PHONE."""
+    from_digits = _normalize_phone_digits(from_phone)
+    if not from_digits:
+        return None
+    if not (os.getenv("PYTEST_CURRENT_TEST") and not os.getenv("SALON_DB_PATH") and not os.getenv("DATABASE_PATH")):
+        try:
+            with DBConnectionContext() as db:
+                db.execute(
+                    "SELECT tenant_id, owner_phone_e164 FROM tenant_owner_phones WHERE active = 1",
+                )
+                rows = db.fetchall()
+            for row in rows:
+                o_digits = _normalize_phone_digits(str(row.get("owner_phone_e164") or ""))
+                if o_digits and (from_digits.endswith(o_digits[-10:]) or o_digits.endswith(from_digits[-10:])):
+                    return str(row["tenant_id"])
+        except Exception:
+            pass
+    owner_phone = os.getenv("SALON_OWNER_PHONE", "").strip()
+    if owner_phone:
+        owner_digits = _normalize_phone_digits(owner_phone)
+        if owner_digits and from_digits.endswith(owner_digits[-10:]):
+            return "salon"
+    return None
+
+
+def _is_owner_phone(from_phone: str, tenant_id: Optional[str] = None) -> bool:
+    """Strictly verify whether from_phone is an authorized business owner phone for tenant_id."""
+    if not _normalize_phone_digits(from_phone):
+        return False
+    if _jarvis_is_tenant_owner_phone is not None:
+        if tenant_id is None:
+            return bool(_jarvis_resolve_owner_phone_tenant and _jarvis_resolve_owner_phone_tenant(from_phone))
+        if _jarvis_is_tenant_owner_phone(from_phone, tenant_id):
+            return True
+        if tenant_id in ("salon", "default") and _jarvis_resolve_owner_phone_tenant is not None:
+            matched = _jarvis_resolve_owner_phone_tenant(from_phone)
+            return matched in ("salon", "default")
+        return False
+
+    matched_tenant = _resolve_owner_phone_tenant_fallback(from_phone)
+    if not matched_tenant:
+        return False
+    if tenant_id is None:
+        return True
+    if tenant_id in ("salon", "default") and matched_tenant in ("salon", "default"):
+        return True
+    return matched_tenant == tenant_id
+
+
+def _resolve_owner_tenant_for_inbound(from_phone: str, inbound_tenant: str, *, tenant_explicit: bool = False) -> Optional[str]:
+    """Return owner's tenant_id ONLY if from_phone is a verified owner authorized for this inbound channel."""
+    matched: Optional[str] = None
+    if _jarvis_resolve_owner_phone_tenant is not None:
+        matched = _jarvis_resolve_owner_phone_tenant(from_phone)
+    if not matched:
+        matched = _resolve_owner_phone_tenant_fallback(from_phone)
+    if not matched:
+        return None
+    if tenant_explicit:
+        if matched == inbound_tenant:
+            return inbound_tenant
+        if inbound_tenant in ("salon", "default") and matched in ("salon", "default"):
+            return inbound_tenant
+        return None
+    # Generic webhook without explicit destination tenant: route verified owner to their own tenant
+    return "salon" if matched == "default" and inbound_tenant == "salon" else matched
+
+
+def _resolve_tenant_purchased_number(tenant_id: str) -> str:
+    """Resolve the tenant's provisioned/connected phone number for outbound customer messaging."""
+    if os.getenv("PYTEST_CURRENT_TEST") and not os.getenv("SALON_DB_PATH") and not os.getenv("DATABASE_PATH"):
+        return ""
+    try:
+        init_db()
+        with DBConnectionContext() as db:
+            db.execute(
+                "SELECT phone_number FROM workspace_telnyx_numbers WHERE tenant_id = ? ORDER BY created_at DESC LIMIT 1",
+                (tenant_id,),
+            )
+            row = db.fetchone()
+            if row and row.get("phone_number"):
+                return str(row["phone_number"]).strip()
+            db.execute(
+                "SELECT telephony_number FROM tenant_integrations WHERE tenant_id = ? LIMIT 1",
+                (tenant_id,),
+            )
+            integ = db.fetchone()
+            if integ and integ.get("telephony_number"):
+                return str(integ["telephony_number"]).strip()
+    except Exception:
+        pass
+    return ""
+
+
+def _resolve_tenant_by_purchased_number(to_phone: str, default_tenant: str = "salon") -> tuple[str, bool]:
+    """Map an inbound destination number (To) to its owning tenant when provisioned."""
+    to_digits = _normalize_phone_digits(to_phone)
+    if not to_digits:
+        return default_tenant, False
+    if os.getenv("PYTEST_CURRENT_TEST") and not os.getenv("SALON_DB_PATH") and not os.getenv("DATABASE_PATH"):
+        return default_tenant, False
+    try:
+        init_db()
+        with DBConnectionContext() as db:
+            db.execute("SELECT tenant_id, phone_number FROM workspace_telnyx_numbers")
+            rows = db.fetchall()
+            for r in rows:
+                d = _normalize_phone_digits(str(r.get("phone_number") or ""))
+                if d and to_digits.endswith(d[-10:]):
+                    return str(r["tenant_id"]), True
+            db.execute("SELECT tenant_id, telephony_number FROM tenant_integrations")
+            integs = db.fetchall()
+            for r in integs:
+                d = _normalize_phone_digits(str(r.get("telephony_number") or ""))
+                if d and to_digits.endswith(d[-10:]):
+                    return str(r["tenant_id"]), True
+    except Exception:
+        pass
+    return default_tenant, False
+
+
+def _dispatch_tenant_whatsapp(
+    tenant_id: str,
+    to_phone: str,
+    text: str,
+    *,
+    quick_replies: Optional[list[str]] = None,
+    prefer_telnyx: bool = False,
+) -> tuple[Dict[str, Any], str]:
+    """Send outbound WhatsApp using the tenant's purchased number when provisioned."""
+    purchased_number = _resolve_tenant_purchased_number(tenant_id)
+    fn = notification_dispatcher.send_whatsapp
+    kwargs: Dict[str, Any] = {}
+    if quick_replies is not None:
+        kwargs["quick_replies"] = quick_replies
+    if prefer_telnyx:
+        kwargs["prefer_telnyx"] = True
+
+    if purchased_number:
+        try:
+            sig = inspect.signature(fn)
+            has_varkw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values())
+            if "from_number" in sig.parameters or has_varkw:
+                kwargs["from_number"] = purchased_number
+        except (TypeError, ValueError):
+            pass
+
+    res = fn(to_phone, text, **kwargs)
+    if isinstance(res, dict) and purchased_number and "from_number" not in res:
+        res["from_number"] = purchased_number
+    return (res if isinstance(res, dict) else {"status": "sent"}), purchased_number
+
+
+def _maybe_handle_executive_assistant_whatsapp(
+    tenant_id: str,
+    from_phone: str,
+    message_text: str,
+    channel: str,
+    prefer_telnyx: bool = False,
+    tenant_explicit: bool = False,
+) -> Optional[Dict[str, Any]]:
+    """
+    Strictly isolate owner WhatsApp commands -> Jarvis Personal Agent.
+    Customer numbers NEVER trigger owner operations and always return None so they
+    route strictly to customer-facing agents + CRM inbox.
+    """
+    clean_text = (message_text or "").strip()
+    if not clean_text:
+        return None
+    owner_tenant = _resolve_owner_tenant_for_inbound(
+        from_phone, tenant_id, tenant_explicit=tenant_explicit
+    )
+    if not owner_tenant:
+        return None
+
+    lowered = clean_text.lower()
+    jarvis_payload: Optional[Dict[str, Any]] = None
+    if _jarvis_handle_owner_message is not None:
+        jarvis_res = _jarvis_handle_owner_message(owner_tenant, from_phone, clean_text)
+        if isinstance(jarvis_res, dict) and jarvis_res.get("handled"):
+            jarvis_payload = jarvis_res
+            intent = str(jarvis_res.get("intent") or "personal_agent")
+            reply_text = str(jarvis_res.get("reply") or "")
+        else:
+            intent = "personal_agent"
+            reply_text = str((jarvis_res or {}).get("reply") or "")
+    else:
+        reply_text = ""
+        intent = "personal_agent"
+
+    if not reply_text:
+        from backend.enterprise_suite import (
+            check_appointments_sheets,
+            get_erp_profit_and_cost_summary,
+            get_payment_receiving_summary,
+            get_vapi_squad_status,
+        )
+        from backend.workspace_suite import query_executive_assistant
+
+        if any(k in lowered for k in ("sheets", "sheet", "spreadsheet", "excel")):
+            intent = "sheets_check"
+            sheets = check_appointments_sheets(owner_tenant, include_google_sheets=True)
+            reply_text = (
+                f"*Sheets Check ({sheets['workbook_path']})*\n"
+                f"• Rows: {sheets['valid_rows']}/{sheets['total_rows']} valid "
+                f"({sheets['discrepancy_rows']} discrepancies)\n"
+                f"• Sheet Revenue: ${sheets['total_revenue_cents'] / 100:.2f}\n"
+                f"• Google Sheets: {sheets['google_sheets'].get('status', 'unknown')}"
+            )
+        elif any(k in lowered for k in ("payment", "invoice", "payout", "stripe")):
+            intent = "payment_summary"
+            pay = get_payment_receiving_summary(owner_tenant)
+            reply_text = (
+                f"*Payment Receiving Summary*\n"
+                f"• Paid: {pay['paid_count']} (${pay['paid_revenue_cents'] / 100:.2f})\n"
+                f"• Pending: {pay['pending_count']} (${pay['pending_revenue_cents'] / 100:.2f})\n"
+                f"• Net Payout: ${pay['net_salon_payout_cents'] / 100:.2f}"
+            )
+        elif any(k in lowered for k in ("erp", "inventory", "commission", "supplies")):
+            intent = "erp_summary"
+            erp = get_erp_profit_and_cost_summary(owner_tenant)
+            reply_text = (
+                f"*ERP & Operations*\n"
+                f"• Gross Revenue: ${erp['gross_revenue_cents'] / 100:.2f}\n"
+                f"• Total Costs: ${erp['total_cost_cents'] / 100:.2f} | Net Profit: ${erp['net_profit_cents'] / 100:.2f}\n"
+                f"• Inventory SKUs: {erp['inventory_summary']['total_skus']} "
+                f"(Low Stock: {erp['inventory_summary']['low_stock_count']})"
+            )
+        elif any(k in lowered for k in ("squad", "minute")):
+            intent = "voice_squad_status"
+            squad = get_vapi_squad_status(owner_tenant)
+            usage = squad["usage_30d"]
+            reply_text = (
+                f"*Voice Call Squad ({squad['overall_status'].title()})*\n"
+                f"• Active Agents: {len(squad['members'])}\n"
+                f"• 30d Usage: {usage['total_minutes']} min across {usage['total_calls']} calls "
+                f"(${usage['total_cost_cents'] / 100:.2f})"
+            )
+        else:
+            exec_res = query_executive_assistant(owner_tenant, query=clean_text, channel="whatsapp")
+            intent = exec_res["intent"]
+            reply_text = exec_res["whatsapp_reply"]
+
+    _dispatch_tenant_whatsapp(
+        owner_tenant,
+        from_phone,
+        safe_text(reply_text),
+        prefer_telnyx=prefer_telnyx,
+    )
+    out: Dict[str, Any] = {
+        "status": "processed",
+        "channel": channel,
+        "action": "personal_agent_reply",
+        "intent": intent,
+        "owner_matched": True,
+        "tenant_id": owner_tenant,
+        "reply": reply_text,
+    }
+    if jarvis_payload is not None:
+        out["jarvis"] = jarvis_payload
+    return out
+
+
+@router.post("/webhook/whatsapp")
+@router.post("/webhook/sms")
+async def handle_whatsapp_incoming(request: Request):
+    """
+    Receives incoming WhatsApp and SMS messages from Meta Cloud API or Twilio.
+    Processes message through Universal Orchestrator and dispatches conversational reply.
+    """
+    content_type = request.headers.get("content-type", "")
+    
+    # 1. Twilio WhatsApp or SMS Form POST
+    if "application/x-www-form-urlencoded" in content_type:
+        form = await request.form()
+        incoming_msg = form.get("Body", "")
+        if should_block(incoming_msg):
+            return {"status": "ignored"}
+        raw_from = form.get("From", "")
+        raw_to = form.get("To", "")
+        is_whatsapp = "whatsapp:" in raw_from
+        from_number = raw_from.replace("whatsapp:", "")
+        to_number = raw_to.replace("whatsapp:", "")
+        inbound_tenant, tenant_explicit = _resolve_tenant_by_purchased_number(to_number, "salon")
+        logger.info("Received Twilio message")
+
+        if is_whatsapp:
+            exec_reply = _maybe_handle_executive_assistant_whatsapp(
+                inbound_tenant,
+                from_number,
+                incoming_msg,
+                channel="whatsapp_twilio",
+                tenant_explicit=tenant_explicit,
+            )
+            if exec_reply is not None:
+                return exec_reply
+
+        if is_whatsapp and _is_call_me_intent(incoming_msg):
+            callback_customer = "Valued Guest"
+            callback_tenant = "your business team"
+            try:
+                from core.shared_memory import recall_customer_context_fast
+
+                t_prof = tenant_registry.get_tenant(inbound_tenant)
+                if t_prof and getattr(t_prof, "name", ""):
+                    callback_tenant = str(t_prof.name)
+                rec = recall_customer_context_fast(tenant_id=inbound_tenant, phone=from_number)
+                if rec.get("verified_name"):
+                    callback_customer = str(rec["verified_name"])
+            except Exception:
+                pass
+            call_res = notification_dispatcher.dispatch_adaptive_voice_call(
+                to_phone=from_number,
+                customer_name=callback_customer,
+                tenant_name=callback_tenant,
+                prefer_whatsapp=True,
+            )
+            return {
+                "status": "success",
+                "channel": "whatsapp_twilio",
+                "action": "adaptive_call_triggered",
+                "details": call_res,
+            }
+
+        _record_customer_funnel_safe(
+            inbound_tenant,
+            "WhatsApp" if is_whatsapp else "SMS",
+            from_number,
+            incoming_msg,
+            sender_type="Customer",
+        )
+
+        paused = _ai_paused_response(inbound_tenant, from_number, "whatsapp_twilio" if is_whatsapp else "sms_twilio")
+        if paused is not None:
+            return paused
+
+        ch_label = "WhatsApp" if is_whatsapp else "SMS"
+        if not _is_channel_ai_enabled(inbound_tenant, ch_label):
+            return {"status": "channel_agent_paused", "auto_reply_enabled": False, "channel": ch_label, "tenant_id": inbound_tenant}
+
+        orchestration = universal_orchestrator.process_conversation_turn(
+            user_message=incoming_msg,
+            session_id=from_number,
+            tenant_id=inbound_tenant,
+            channel=OmniChannelType.WHATSAPP if is_whatsapp else OmniChannelType.SMS,
+            caller_phone=from_number
+        )
+        reply_clean = safe_text(orchestration["reply"])
+        _record_customer_funnel_safe(inbound_tenant, ch_label, from_number, reply_clean, sender_type="AI Agent")
+        if is_whatsapp:
+            _, purchased_num = _dispatch_tenant_whatsapp(inbound_tenant, from_number, reply_clean)
+            resp_out: Dict[str, Any] = {"status": "success", "channel": "whatsapp_twilio"}
+            if purchased_num:
+                resp_out["from_number"] = purchased_num
+                resp_out["tenant_id"] = inbound_tenant
+            return resp_out
+        else:
+            notification_dispatcher.send_sms(from_number, reply_clean)
+        return {"status": "success", "channel": "sms_twilio"}
+
+    # 2. Telnyx WhatsApp BSP or Meta WhatsApp Cloud API JSON
+    try:
+        data = await request.json()
+
+        # 2a. Telnyx WhatsApp BSP JSON payload
+        if isinstance(data.get("data"), dict) and "payload" in data["data"]:
+            event_type = data["data"].get("event_type", "")
+            payload = data["data"].get("payload", {})
+            direction = payload.get("direction", "")
+            if direction == "outbound" or "finalized" in event_type:
+                return {"status": "ignored", "event_type": event_type}
+
+            from_phone = payload.get("from", {}).get("phone_number", "")
+            to_list = payload.get("to") if isinstance(payload.get("to"), list) else []
+            to_phone = (to_list[0].get("phone_number", "") if to_list and isinstance(to_list[0], dict) else "") or (
+                payload.get("to", {}).get("phone_number", "") if isinstance(payload.get("to"), dict) else ""
+            )
+            inbound_tenant, tenant_explicit = _resolve_tenant_by_purchased_number(to_phone, "salon")
+            wa_obj = payload.get("whatsapp", {}) if isinstance(payload.get("whatsapp"), dict) else {}
+            user_text = (
+                payload.get("text")
+                or wa_obj.get("text", {}).get("body")
+                or wa_obj.get("interactive", {}).get("button_reply", {}).get("title")
+                or wa_obj.get("interactive", {}).get("list_reply", {}).get("title")
+                or ""
+            ).strip()
+
+            if from_phone and user_text and not should_block(user_text):
+                logger.info("Incoming Telnyx WhatsApp")
+                exec_reply = _maybe_handle_executive_assistant_whatsapp(
+                    inbound_tenant,
+                    from_phone,
+                    user_text,
+                    channel="whatsapp_telnyx",
+                    prefer_telnyx=True,
+                    tenant_explicit=tenant_explicit,
+                )
+                if exec_reply is not None:
+                    return exec_reply
+                if _is_call_me_intent(user_text):
+                    call_res = notification_dispatcher.dispatch_adaptive_voice_call(
+                        to_phone=from_phone,
+                        customer_name="Valued Guest",
+                        tenant_name="OmniVoice Concierge",
+                        prefer_whatsapp=True,
+                    )
+                    return {
+                        "status": "processed",
+                        "channel": "whatsapp_telnyx",
+                        "action": "adaptive_call_triggered",
+                        "details": call_res,
+                    }
+                _record_customer_funnel_safe(inbound_tenant, "WhatsApp", from_phone, user_text, sender_type="Customer")
+                paused = _ai_paused_response(inbound_tenant, from_phone, "whatsapp_telnyx")
+                if paused is not None:
+                    return paused
+                if not _is_channel_ai_enabled(inbound_tenant, "WhatsApp"):
+                    return {"status": "channel_agent_paused", "auto_reply_enabled": False, "channel": "WhatsApp", "tenant_id": inbound_tenant}
+                orchestration = universal_orchestrator.process_conversation_turn(
+                    user_message=user_text,
+                    session_id=from_phone,
+                    tenant_id=inbound_tenant,
+                    channel=OmniChannelType.WHATSAPP,
+                    caller_phone=from_phone,
+                )
+                reply_clean = safe_text(orchestration["reply"])
+                _record_customer_funnel_safe(inbound_tenant, "WhatsApp", from_phone, reply_clean, sender_type="AI Agent")
+                _, purchased_num = _dispatch_tenant_whatsapp(
+                    inbound_tenant,
+                    from_phone,
+                    reply_clean,
+                    prefer_telnyx=True,
+                )
+                resp_out = {"status": "processed", "channel": "whatsapp_telnyx"}
+                if purchased_num:
+                    resp_out["from_number"] = purchased_num
+                    resp_out["tenant_id"] = inbound_tenant
+                return resp_out
+            return {"status": "ignored", "channel": "whatsapp_telnyx"}
+
+        # 2b. Meta WhatsApp Cloud API JSON
+        if split_ingress_enabled():
+            await run_in_threadpool(process_meta_payload, "whatsapp", data)
+            return {"status": "processed"}
+
+        entry = data.get("entry", [{}])[0]
+        changes = entry.get("changes", [{}])[0]
+        value = changes.get("value", {})
+        messages = value.get("messages", [])
+
+        if messages:
+            msg_obj = messages[0]
+            from_phone = msg_obj.get("from", "")
+            interactive = msg_obj.get("interactive", {}) if isinstance(msg_obj.get("interactive"), dict) else {}
+            user_text = (
+                msg_obj.get("text", {}).get("body")
+                or interactive.get("button_reply", {}).get("title")
+                or interactive.get("list_reply", {}).get("title")
+                or ""
+            ).strip()
+            phone_num_id = value.get("metadata", {}).get("phone_number_id", "")
+            resolved_tenant = lookup_tenant_by_integration_id("whatsapp_phone_number_id", phone_num_id)
+
+            if from_phone and user_text and not should_block(user_text):
+                logger.info("Incoming Meta WhatsApp")
+                exec_reply = _maybe_handle_executive_assistant_whatsapp(
+                    resolved_tenant,
+                    from_phone,
+                    user_text,
+                    channel="whatsapp_meta",
+                    tenant_explicit=bool(phone_num_id),
+                )
+                if exec_reply is not None:
+                    return exec_reply
+
+                if _is_call_me_intent(user_text):
+                    tenant = tenant_registry.get_tenant(resolved_tenant)
+                    call_res = notification_dispatcher.dispatch_adaptive_voice_call(
+                        to_phone=from_phone,
+                        customer_name="Valued Guest",
+                        tenant_name=tenant.name,
+                        prefer_whatsapp=True,
+                    )
+                    return {
+                        "status": "processed",
+                        "channel": "whatsapp_meta",
+                        "action": "adaptive_call_triggered",
+                        "details": call_res,
+                    }
+
+                _record_customer_funnel_safe(resolved_tenant, "WhatsApp", from_phone, user_text, sender_type="Customer")
+                paused = _ai_paused_response(resolved_tenant, from_phone, "whatsapp_meta")
+                if paused is not None:
+                    return paused
+                if not _is_channel_ai_enabled(resolved_tenant, "WhatsApp"):
+                    return {"status": "channel_agent_paused", "auto_reply_enabled": False, "channel": "WhatsApp", "tenant_id": resolved_tenant}
+
+                orchestration = universal_orchestrator.process_conversation_turn(
+                    user_message=user_text,
+                    session_id=from_phone,
+                    tenant_id=resolved_tenant,
+                    channel=OmniChannelType.WHATSAPP,
+                    caller_phone=from_phone
+                )
+
+                reply_clean = safe_text(orchestration["reply"])
+                _record_customer_funnel_safe(resolved_tenant, "WhatsApp", from_phone, reply_clean, sender_type="AI Agent")
+                quick_replies = orchestration.get("suggested_slots") or ["Confirm", "Reschedule", "Cancel"]
+                _dispatch_tenant_whatsapp(resolved_tenant, from_phone, reply_clean, quick_replies=quick_replies)
+
+        return {"status": "processed"}
+    except Exception as e:
+        logger.error("Could not process WhatsApp payload")
+        if split_ingress_enabled():
+            raise HTTPException(status_code=502, detail="Message processing failed") from e
+        return {"status": "error", "detail": "Message processing failed"}
+
+
+# --- Facebook Messenger Webhooks ---
+
+@router.get("/webhook/messenger")
+def verify_messenger_webhook(
+    hub_mode: Optional[str] = Query(None, alias="hub.mode"),
+    hub_challenge: Optional[str] = Query(None, alias="hub.challenge"),
+    hub_verify_token: Optional[str] = Query(None, alias="hub.verify_token")
+):
+    """Facebook Messenger Webhook subscription verification."""
+    if hub_mode == "subscribe" and (hub_verify_token in VALID_VERIFY_TOKENS or hub_verify_token == VERIFY_TOKEN):
+        logger.info("✅ Facebook Messenger webhook verified successfully.")
+        return Response(content=hub_challenge or "", media_type="text/plain")
+    raise HTTPException(status_code=403, detail="Verification failed")
+
+
+@router.post("/webhook/messenger")
+async def handle_messenger_incoming(request: Request):
+    """Processes incoming Facebook Messenger messages and replies via Graph API."""
+    try:
+        data = await request.json()
+        if split_ingress_enabled():
+            await run_in_threadpool(process_meta_payload, "messenger", data)
+            return {"status": "ok"}
+        for entry in data.get("entry", []):
+            for event in entry.get("messaging", []):
+                sender_id = event.get("sender", {}).get("id")
+                recipient_id = event.get("recipient", {}).get("id", "")
+                resolved_tenant = lookup_tenant_by_integration_id("meta_page_id", recipient_id)
+                message = event.get("message", {})
+                user_text = message.get("text", "")
+
+                if user_text and sender_id and not message.get("is_echo") and not should_block(user_text):
+                    logger.info("Incoming Messenger")
+                    paused = _ai_paused_response(resolved_tenant, sender_id, "messenger")
+                    if paused is not None:
+                        return paused
+                    orchestration = universal_orchestrator.process_conversation_turn(
+                        user_message=user_text,
+                        session_id=sender_id,
+                        tenant_id=resolved_tenant,
+                        channel=OmniChannelType.MESSENGER
+                    )
+                    quick_replies = orchestration.get("suggested_slots") or ["Book Appointment", "Check Hours"]
+                    notification_dispatcher.send_messenger(sender_id, safe_text(orchestration["reply"]), quick_replies=quick_replies)
+
+        return {"status": "ok"}
+    except Exception as e:
+        logger.error("Could not process Messenger webhook")
+        if split_ingress_enabled():
+            raise HTTPException(status_code=502, detail="Message processing failed") from e
+        return {"status": "error", "detail": "Message processing failed"}
+
+
+# --- Instagram Direct Webhooks ---
+
+@router.get("/webhook/instagram")
+def verify_instagram_webhook(
+    hub_mode: Optional[str] = Query(None, alias="hub.mode"),
+    hub_challenge: Optional[str] = Query(None, alias="hub.challenge"),
+    hub_verify_token: Optional[str] = Query(None, alias="hub.verify_token")
+):
+    """Instagram Direct Messaging webhook verification."""
+    if hub_mode == "subscribe" and (hub_verify_token in VALID_VERIFY_TOKENS or hub_verify_token == VERIFY_TOKEN):
+        logger.info("✅ Instagram webhook verified successfully.")
+        return Response(content=hub_challenge or "", media_type="text/plain")
+    raise HTTPException(status_code=403, detail="Verification failed")
+
+
+@router.post("/webhook/instagram")
+async def handle_instagram_incoming(request: Request):
+    """Processes incoming Instagram Direct messages and auto-responds."""
+    try:
+        data = await request.json()
+        if split_ingress_enabled():
+            await run_in_threadpool(process_meta_payload, "instagram", data)
+            return {"status": "ok"}
+        for entry in data.get("entry", []):
+            for event in entry.get("messaging", []):
+                sender_id = event.get("sender", {}).get("id")
+                recipient_id = event.get("recipient", {}).get("id", "")
+                resolved_tenant = lookup_tenant_by_integration_id("instagram_account_id", recipient_id)
+                message = event.get("message", {})
+                user_text = message.get("text", "")
+
+                if user_text and sender_id and not message.get("is_echo") and not should_block(user_text):
+                    logger.info("Incoming Instagram DM")
+                    paused = _ai_paused_response(resolved_tenant, sender_id, "instagram")
+                    if paused is not None:
+                        return paused
+                    orchestration = universal_orchestrator.process_conversation_turn(
+                        user_message=user_text,
+                        session_id=sender_id,
+                        tenant_id=resolved_tenant,
+                        channel=OmniChannelType.INSTAGRAM
+                    )
+                    notification_dispatcher.send_instagram_dm(sender_id, safe_text(orchestration["reply"]))
+
+        return {"status": "ok"}
+    except Exception as e:
+        logger.error("Could not process Instagram webhook")
+        if split_ingress_enabled():
+            raise HTTPException(status_code=502, detail="Message processing failed") from e
+        return {"status": "error", "detail": "Message processing failed"}
+
+
+# --- Telegram Webhooks ---
+
+@router.get("/webhook/telegram")
+@router.get("/api/webhook/telegram")
+@router.get("/api/messaging/telegram/webhook")
+def verify_telegram_webhook():
+    """Telegram Webhook health probe."""
+    return {"status": "ok", "service": "Telegram Webhook Receiver", "ready": True}
+
+
+@router.post("/webhook/telegram")
+@router.post("/api/webhook/telegram")
+@router.post("/api/messaging/telegram/webhook")
+async def handle_telegram_incoming(request: Request, tenant_id: Optional[str] = "salon"):
+    """
+    Receives Telegram Bot updates (messages & inline button callback queries).
+    Executes conversational turn and auto-responds via Telegram Bot API.
+    """
+    try:
+        from integrations.telegram_bot import telegram_client
+        data = await request.json()
+        parsed = telegram_client.parse_incoming_update(data)
+        if parsed and parsed.get("text") and not should_block(parsed["text"]):
+            chat_id = parsed["chat_id"]
+            user_text = parsed["text"]
+            user_name = parsed["user_name"]
+
+            logger.info(f"Incoming Telegram from {user_name} ({chat_id}): {user_text}")
+
+            paused = _ai_paused_response(tenant_id or "salon", f"tg-{chat_id}", "telegram")
+            if paused is not None:
+                return paused
+
+            orchestration = universal_orchestrator.process_conversation_turn(
+                user_message=user_text,
+                session_id=f"tg-{chat_id}",
+                tenant_id=tenant_id or "salon",
+                channel=OmniChannelType.TELEGRAM,
+                caller_name=user_name
+            )
+
+            quick_replies = orchestration.get("suggested_slots") or ["Book Appointment", "Check Hours"]
+            notification_dispatcher.send_telegram(chat_id, safe_text(orchestration["reply"]), quick_replies=quick_replies)
+
+        return {"status": "ok"}
+    except Exception as e:
+        logger.error(f"Error in Telegram webhook: {e}")
+        return {"status": "error", "detail": "Message processing failed"}
+
+
+# --- Twitter / X Account Activity API Webhooks ---
+
+@router.get("/webhook/twitter")
+@router.get("/api/webhook/twitter")
+@router.get("/api/messaging/twitter/webhook")
+def verify_twitter_crc(crc_token: Optional[str] = Query(None)):
+    """
+    Twitter Webhook CRC Challenge:
+    Responds to Twitter CRC challenge with HMAC-SHA256 signature.
+    """
+    from integrations.twitter_x import twitter_client
+    if not crc_token:
+        raise HTTPException(status_code=400, detail="Missing crc_token parameter")
+
+    response_token = twitter_client.compute_crc_response(crc_token)
+    logger.info("✅ Twitter Webhook CRC challenge responded successfully.")
+    return {"response_token": response_token}
+
+
+@router.post("/webhook/twitter")
+@router.post("/api/webhook/twitter")
+@router.post("/api/messaging/twitter/webhook")
+async def handle_twitter_incoming(request: Request, tenant_id: Optional[str] = "salon"):
+    """
+    Receives Twitter Direct Message events and auto-responds.
+    """
+    try:
+        from integrations.twitter_x import twitter_client
+        data = await request.json()
+        parsed = twitter_client.parse_incoming_dm(data)
+        if parsed and parsed.get("text") and not should_block(parsed["text"]):
+            sender_id = parsed["sender_id"]
+            user_text = parsed["text"]
+
+            logger.info("Incoming Twitter DM")
+
+            effective_tw_tenant = "salon" if split_ingress_enabled() else tenant_id or "salon"
+            try:
+                record_funnel_message(effective_tw_tenant, "X", sender_id, user_text, sender_type="Customer")
+            except Exception:
+                pass
+            paused = _ai_paused_response(effective_tw_tenant, f"tw-{sender_id}", "twitter")
+            if paused is not None:
+                return paused
+
+            orchestration = await run_in_threadpool(
+                universal_orchestrator.process_conversation_turn,
+                user_message=user_text,
+                session_id=f"tw-{sender_id}",
+                tenant_id=effective_tw_tenant,
+                channel=OmniChannelType.TWITTER
+            )
+
+            quick_replies = orchestration.get("suggested_slots") or ["Book Appointment", "Pricing"]
+            await run_in_threadpool(notification_dispatcher.send_twitter_dm, sender_id, safe_text(orchestration["reply"]), quick_replies=quick_replies)
+
+        return {"status": "ok"}
+    except Exception as e:
+        logger.error("Could not process Twitter webhook")
+        if split_ingress_enabled():
+            raise HTTPException(status_code=502, detail="Message processing failed") from e
+        return {"status": "error", "detail": "Message processing failed"}
+
+
+# --- LinkedIn Messaging Webhooks ---
+
+@router.post("/webhook/linkedin")
+@router.post("/api/webhook/linkedin")
+@router.post("/api/messaging/linkedin/webhook")
+async def handle_linkedin_incoming(request: Request, tenant_id: Optional[str] = "salon"):
+    """
+    Processes incoming LinkedIn Direct Messages and auto-responds.
+    """
+    try:
+        from integrations.linkedin_msg import linkedin_client
+        data = await request.json()
+        parsed = linkedin_client.parse_incoming_message(data)
+        if parsed and parsed.get("text") and not should_block(parsed["text"]):
+            sender_urn = parsed["sender"]
+            user_text = parsed["text"]
+
+            logger.info(f"Incoming LinkedIn message from {sender_urn}: {user_text}")
+            try:
+                record_funnel_message(tenant_id or "salon", "LinkedIn", sender_urn, user_text, sender_type="Customer")
+            except Exception:
+                pass
+
+            paused = _ai_paused_response(tenant_id or "salon", f"li-{sender_urn}", "linkedin")
+            if paused is not None:
+                return paused
+
+            orchestration = universal_orchestrator.process_conversation_turn(
+                user_message=user_text,
+                session_id=f"li-{sender_urn}",
+                tenant_id=tenant_id or "salon",
+                channel=OmniChannelType.LINKEDIN
+            )
+
+            notification_dispatcher.send_linkedin_message(sender_urn, safe_text(orchestration["reply"]))
+
+        return {"status": "ok"}
+    except Exception as e:
+        logger.error(f"Error in LinkedIn webhook: {e}")
+        return {"status": "error", "detail": "Message processing failed"}
+
+
+# --- TikTok Direct Messaging Webhooks ---
+
+@router.get("/webhook/tiktok")
+@router.get("/api/webhook/tiktok")
+@router.get("/api/messaging/tiktok/webhook")
+def verify_tiktok_webhook(
+    challenge: Optional[str] = Query(None),
+    verify_token: Optional[str] = Query(None)
+):
+    """TikTok webhook verification challenge."""
+    if verify_token and verify_token != VERIFY_TOKEN:
+        raise HTTPException(status_code=403, detail="Verification failed")
+    return Response(content=challenge or "ok", media_type="text/plain")
+
+
+@router.post("/webhook/tiktok")
+@router.post("/api/webhook/tiktok")
+@router.post("/api/messaging/tiktok/webhook")
+async def handle_tiktok_incoming(request: Request, tenant_id: Optional[str] = "salon"):
+    """
+    Processes incoming TikTok Direct Messages and auto-responds.
+    """
+    try:
+        from integrations.tiktok_msg import tiktok_client
+        data = await request.json()
+        parsed = tiktok_client.parse_incoming_dm(data)
+        if parsed and parsed.get("text") and not should_block(parsed["text"]):
+            sender_id = parsed["sender_id"]
+            user_text = parsed["text"]
+
+            logger.info("Incoming TikTok DM")
+
+            effective_tt_tenant = "salon" if split_ingress_enabled() else tenant_id or "salon"
+            paused = _ai_paused_response(effective_tt_tenant, f"tt-{sender_id}", "tiktok")
+            if paused is not None:
+                return paused
+
+            orchestration = await run_in_threadpool(
+                universal_orchestrator.process_conversation_turn,
+                user_message=user_text,
+                session_id=f"tt-{sender_id}",
+                tenant_id=effective_tt_tenant,
+                channel=OmniChannelType.TIKTOK
+            )
+
+            await run_in_threadpool(notification_dispatcher.send_tiktok_dm, sender_id, safe_text(orchestration["reply"]))
+
+        return {"status": "ok"}
+    except Exception as e:
+        logger.error("Could not process TikTok webhook")
+        if split_ingress_enabled():
+            raise HTTPException(status_code=502, detail="Message processing failed") from e
+        return {"status": "error", "detail": "Message processing failed"}
+
+
+# --- Meta Threads Webhooks ---
+
+@router.get("/webhook/threads")
+def verify_threads_webhook(
+    hub_mode: Optional[str] = Query(None, alias="hub.mode"),
+    hub_verify_token: Optional[str] = Query(None, alias="hub.verify_token"),
+    hub_challenge: Optional[str] = Query(None, alias="hub.challenge")
+):
+    """Meta Webhook Verification for Threads Subscriptions."""
+    from integrations.threads_api import threads_client
+    challenge = threads_client.verify_webhook(hub_mode, hub_verify_token, hub_challenge)
+    if challenge:
+        return Response(content=challenge, media_type="text/plain")
+    raise HTTPException(status_code=403, detail="Verification failed")
+
+
+@router.post("/webhook/threads")
+async def handle_threads_incoming(request: Request, tenant_id: Optional[str] = "salon"):
+    """
+    Processes incoming Meta Threads mentions or replies and auto-responds via Threads API.
+    """
+    try:
+        from integrations.threads_api import threads_client
+        data = await request.json()
+        parsed = threads_client.parse_incoming_webhook(data)
+        if parsed and parsed.get("text") and not should_block(parsed["text"]):
+            post_id = parsed["post_id"]
+            user_id = parsed["user_id"]
+            user_text = parsed["text"]
+
+            logger.info(f"Incoming Threads mention/reply on {post_id} by {user_id}: {user_text}")
+
+            paused = _ai_paused_response(tenant_id or "salon", f"th-{user_id}", "threads")
+            if paused is not None:
+                return paused
+
+            orchestration = universal_orchestrator.process_conversation_turn(
+                user_message=user_text,
+                session_id=f"th-{user_id}",
+                tenant_id=tenant_id or "salon",
+                channel=OmniChannelType.THREADS
+            )
+
+            notification_dispatcher.send_threads_reply(post_id, safe_text(orchestration["reply"]))
+
+        return {"status": "ok"}
+    except Exception as e:
+        logger.error(f"Error in Threads webhook: {e}")
+        return {"status": "error", "detail": "Message processing failed"}
+
+
+# --- Reddit Inbound & Webhook Integration ---
+
+@router.post("/webhook/reddit")
+async def handle_reddit_incoming(request: Request, tenant_id: Optional[str] = "salon"):
+    """
+    Handles incoming Reddit message webhook (or relay service like Zapier/Pipedream/Custom daemon).
+    Payload: {"author": "username", "body": "text", "subject": "optional", "thing_id": "optional"}
+    """
+    try:
+        data = await request.json()
+        sender_username = data.get("author") or data.get("sender") or data.get("from")
+        user_text = data.get("body") or data.get("text")
+        thing_id = data.get("thing_id") or data.get("id")
+
+        if sender_username and user_text:
+            logger.info(f"Incoming Reddit message from u/{sender_username}: {user_text}")
+
+            paused = _ai_paused_response(tenant_id or "salon", f"rd-{sender_username}", "reddit")
+            if paused is not None:
+                return paused
+
+            orchestration = universal_orchestrator.process_conversation_turn(
+                user_message=user_text,
+                session_id=f"rd-{sender_username}",
+                tenant_id=tenant_id or "salon",
+                channel=OmniChannelType.REDDIT
+            )
+
+            # Reply to specific comment or private message
+            target = thing_id if (thing_id and (thing_id.startswith("t1_") or thing_id.startswith("t3_"))) else sender_username
+            notification_dispatcher.send_reddit_message(target, safe_text(orchestration["reply"]))
+
+        return {"status": "ok"}
+    except Exception as e:
+        logger.error(f"Error in Reddit incoming handler: {e}")
+        return {"status": "error", "detail": "Message processing failed"}
+
+
+@router.post("/api/reddit/poll-inbox")
+def poll_reddit_inbox(tenant_id: Optional[str] = "salon"):
+    """
+    Actively checks Reddit unread inbox messages, processes bookings, and auto-replies.
+    Useful for serverless cron or periodic execution.
+    """
+    from integrations.reddit_bot import reddit_client
+    unread = reddit_client.get_unread_messages(mark_read=True)
+    replies_sent = []
+
+    for msg in unread:
+        author = msg.get("author")
+        body = msg.get("body")
+        name = msg.get("name") # e.g. t4_xyz
+        if author and body:
+            if _ai_paused_response(tenant_id or "salon", f"rd-{author}", "reddit") is not None:
+                continue
+            orchestration = universal_orchestrator.process_conversation_turn(
+                user_message=body,
+                session_id=f"rd-{author}",
+                tenant_id=tenant_id or "salon",
+                channel=OmniChannelType.REDDIT
+            )
+            res = notification_dispatcher.send_reddit_message(author, safe_text(orchestration["reply"]))
+            replies_sent.append({"to": author, "status": res.get("status")})
+
+    return {"status": "success", "messages_processed": len(replies_sent), "replies": replies_sent}
+
+
+class DirectSMSRequest(BaseModel):
+    to_phone: str
+    message: str
+    tenant_id: Optional[str] = "salon"
+
+
+@router.post("/api/messaging/send-sms")
+@router.post("/api/messaging/send-from-vapi-number")
+def send_message_from_vapi_number(payload: DirectSMSRequest):
+    """Sends an outbound SMS message from the tenant's purchased number (or platform default)."""
+    tenant = (payload.tenant_id or "salon").strip() or "salon"
+    purchased = _resolve_tenant_purchased_number(tenant)
+    from_num = purchased or os.getenv("VAPI_PHONE_NUMBER") or os.getenv("TWILIO_PHONE_NUMBER", "+19124999633")
+    res = notification_dispatcher.send_sms(to_phone=payload.to_phone, text=payload.message)
+    return {
+        "status": "success" if res.get("status") in ("sent", "simulated") else "failed",
+        "from_number": from_num,
+        "to_number": payload.to_phone,
+        "detail": res
+    }
+
+
+class TelnyxSendRequest(BaseModel):
+    to_phone: str
+    message: str
+    tenant_id: Optional[str] = "salon"
+
+
+class WhatsAppBroadcastRequest(BaseModel):
+    phone_numbers: Optional[list[str]] = None
+    audience: Optional[str] = "all_vip"
+    message: str
+    tenant_id: Optional[str] = "salon"
+    campaign_name: Optional[str] = "VIP Special"
+
+
+@router.post("/api/messaging/telnyx/send")
+def send_telnyx_message(payload: TelnyxSendRequest):
+    """Sends SMS/MMS from tenant's purchased number (or carrier default) to customer phone."""
+    tenant = (payload.tenant_id or "salon").strip() or "salon"
+    purchased = _resolve_tenant_purchased_number(tenant)
+    telnyx_creds = resolve_tenant_telnyx_credentials(tenant)
+    from_num = purchased or telnyx_creds.get("phone_number") or os.getenv("TELNYX_PHONE_NUMBER", "+16172718180")
+    res = notification_dispatcher.send_telnyx_sms(
+        to_phone=payload.to_phone,
+        text=payload.message,
+        tenant_id=tenant,
+    )
+    msg_id = res.get("message_id") or "telnyx_msg_sim_01"
+    return {
+        "status": "success" if res.get("status") in ("sent", "simulated") else "failed",
+        "provider": "omnivoice_carrier",
+        "to_number": payload.to_phone,
+        "from": from_num,
+        "from_number": from_num,
+        "message_id": msg_id,
+        "detail": res
+    }
+
+
+@router.post("/api/messaging/whatsapp/broadcast")
+def broadcast_whatsapp_marketing(payload: WhatsAppBroadcastRequest):
+    """Pushes a marketing promotional WhatsApp message from tenant's business number to customer numbers."""
+    tenant = (payload.tenant_id or "salon").strip() or "salon"
+    numbers = payload.phone_numbers or []
+    if not numbers:
+        try:
+            from backend.database import get_all_customer_phones
+            numbers = get_all_customer_phones(tenant)
+        except Exception as e:
+            logger.warning(f"Could not load customer phones from db: {e}")
+            numbers = []
+
+    if not numbers:
+        numbers = ["+19124999633", "+16175550199"]
+
+    deliveries = []
+    purchased_num = _resolve_tenant_purchased_number(tenant)
+    for num in numbers:
+        clean_num = str(num).strip()
+        if not clean_num:
+            continue
+        res, _ = _dispatch_tenant_whatsapp(tenant, clean_num, payload.message)
+        deliveries.append({"phone": clean_num, "result": res})
+    return {
+        "status": "success",
+        "campaign": payload.campaign_name,
+        "from_number": purchased_num or os.getenv("TELNYX_PHONE_NUMBER", "+16172718180"),
+        "total_sent": len(deliveries),
+        "sent_count": len(deliveries),
+        "deliveries": deliveries
+    }
+
+
+RECENT_INBOUND_MESSAGES: list[dict[str, Any]] = []
+
+
+@router.get("/api/messaging/telnyx/inbox")
+def get_telnyx_inbox(
+    tenant_id: Optional[str] = Query(default=None),
+    x_workspace_id: Optional[str] = Header(default=None, alias="X-Workspace-ID"),
+):
+    """
+    Returns the latest incoming SMS messages and OTP verification codes received by the Telnyx number.
+    Queries the Telnyx carrier API directly to ensure 100% persistence across serverless restarts.
+    """
+    import re
+    import urllib.request
+    effective_tid = (tenant_id or x_workspace_id or "").strip()
+    telnyx_key = (
+        resolve_tenant_telnyx_credentials(effective_tid).get("api_key", "")
+        if effective_tid
+        else os.getenv("TELNYX_API_KEY", "").strip()
+    )
+    inbox_messages = list(RECENT_INBOUND_MESSAGES)
+
+    if telnyx_key:
+        try:
+            url = "https://api.telnyx.com/v2/webhook_deliveries?page[size]=25"
+            req = urllib.request.Request(url, headers={"Authorization": f"Bearer {telnyx_key}"})
+            with urllib.request.urlopen(req, timeout=5.0) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+                carrier_messages = []
+                for d in data.get("data", []):
+                    p = d.get("webhook", {}).get("payload", {})
+                    text = p.get("text", "")
+                    if not text:
+                        continue
+                    otp_match = re.search(r'\b(?:\d{3}[-\s]?\d{3}|\d{4,8})\b', text)
+                    is_otp = bool(
+                        otp_match and any(k in text.lower() for k in [
+                            "code", "verification", "verify", "whatsapp", "google",
+                            "facebook", "instagram", "password", "security", "pin", "otp"
+                        ])
+                    )
+                    carrier_messages.append({
+                        "id": d.get("id"),
+                        "received_at": p.get("received_at"),
+                        "from": p.get("from", {}).get("phone_number"),
+                        "to": p.get("to", [{}])[0].get("phone_number") if p.get("to") else "",
+                        "text": text,
+                        "is_otp": is_otp,
+                        "otp_code": otp_match.group(0) if otp_match else ""
+                    })
+                if carrier_messages:
+                    return {
+                        "status": "success",
+                        "source": "telnyx_carrier_live",
+                        "total": len(carrier_messages),
+                        "latest_otp": carrier_messages[0].get("otp_code") if carrier_messages[0].get("is_otp") else None,
+                        "messages": carrier_messages
+                    }
+        except Exception as err:
+            logger.warning(f"Could not fetch carrier webhook deliveries from Telnyx: {err}")
+
+    return {
+        "status": "success",
+        "source": "memory",
+        "total": len(inbox_messages),
+        "messages": inbox_messages[:30]
+    }
+
+
+@router.post("/webhook/telnyx")
+async def handle_telnyx_inbound(request: Request):
+    """
+    Receives inbound SMS messages from Telnyx webhook.
+    Captures OTP verification codes without echoing, and routes human customer texts to AI receptionist.
+    """
+    import re
+    from datetime import datetime
+    try:
+        body = await request.json()
+        data = body.get("data", {})
+        payload = data.get("payload", {})
+        from_phone = payload.get("from", {}).get("phone_number", "")
+        text = payload.get("text", "")
+        
+        if from_phone and text:
+            # Check if message is a verification OTP (e.g. WhatsApp, Google, Facebook code)
+            otp_match = re.search(r'\b(?:\d{3}[-\s]?\d{3}|\d{4,8})\b', text)
+            is_otp = bool(
+                otp_match and any(k in text.lower() for k in [
+                    "code", "verification", "verify", "whatsapp", "google",
+                    "facebook", "instagram", "password", "security", "pin", "otp"
+                ])
+            )
+            extracted_code = otp_match.group(0) if otp_match else ""
+            
+            entry = {
+                "received_at": datetime.utcnow().isoformat() + "Z",
+                "from": from_phone,
+                "text": text,
+                "is_otp": is_otp,
+                "otp_code": extracted_code
+            }
+            RECENT_INBOUND_MESSAGES.insert(0, entry)
+            if len(RECENT_INBOUND_MESSAGES) > 50:
+                RECENT_INBOUND_MESSAGES.pop()
+
+            if is_otp:
+                logger.info(f"🔑 [TELNYX OTP RECEIVED] Extracted Code: {extracted_code} | Full Text: {text}")
+                return {"status": "otp_captured", "code": extracted_code}
+
+            try:
+                record_funnel_message("salon", "SMS", from_phone, text, sender_type="Customer")
+            except Exception:
+                pass
+
+            paused = _ai_paused_response("salon", from_phone, "sms_telnyx")
+            if paused is not None:
+                return paused
+
+            # Normal conversational customer SMS: reply with universal orchestrator
+            orchestration = universal_orchestrator.process_conversation_turn(
+                user_message=text,
+                session_id=from_phone,
+                tenant_id="salon",
+                channel=OmniChannelType.SMS,
+                caller_phone=from_phone
+            )
+            notification_dispatcher.send_telnyx_sms(from_phone, safe_text(orchestration["reply"]))
+            return {"status": "success", "reply": safe_text(orchestration["reply"])}
+    except Exception as e:
+        logger.error(f"Error handling Telnyx inbound: {e}")
+    return {"status": "received"}
+
+
+# --- Unified Social Inbox Funnel (Facebook, LinkedIn, Instagram, X, SMS, WhatsApp, Voice) ---
+
+
+def _resolve_funnel_tenant(
+    x_workspace_id: Annotated[str | None, Header(alias="X-Workspace-ID")] = None,
+    x_tenant_id: Annotated[str | None, Header(alias="X-Tenant-ID")] = None,
+    tenant_id: str | None = None,
+    authorization: str | None = None,
+) -> str:
+    from backend.routers.auth import resolve_authenticated_workspace_tenant
+
+    return resolve_authenticated_workspace_tenant(
+        authorization=authorization,
+        x_workspace_id=x_workspace_id,
+        x_tenant_id=x_tenant_id,
+        query_tenant_id=tenant_id,
+        default_tenant="salon",
+        strict_bearer_without_issuer=False,
+    )
+
+
+class FunnelInboundPayload(BaseModel):
+    tenant_id: str | None = None
+    channel: str = Field(min_length=1, max_length=32)
+    sender_id: str = Field(min_length=1, max_length=128)
+    sender_name: str | None = Field(default=None, max_length=160)
+    handle: str | None = Field(default=None, max_length=160)
+    text: str = Field(min_length=1, max_length=5000)
+    customer_id: str = Field(default="", max_length=64)
+    status: str = Field(default="AI Handling", max_length=32)
+
+
+class FunnelReplyPayload(BaseModel):
+    tenant_id: str | None = None
+    text: str = Field(min_length=1, max_length=5000)
+    sender: str = Field(default="Team", max_length=32)
+
+
+class FunnelThreadUpdatePayload(BaseModel):
+    tenant_id: str | None = None
+    status: str | None = Field(default=None, max_length=32)
+    assigned_member_id: str | None = Field(default=None, max_length=64)
+    assigned_member_name: str | None = Field(default=None, max_length=120)
+    customer_id: str | None = Field(default=None, max_length=64)
+    unread: bool | None = None
+    ai_paused: bool | None = None
+
+
+@router.get("/api/messaging/funnel")
+def get_unified_social_funnel(
+    tenant_id: str | None = Query(default=None),
+    channel: str | None = Query(default=None),
+    status: str | None = Query(default=None),
+    search: str | None = Query(default=None),
+    authorization: Annotated[str | None, Header()] = None,
+    x_workspace_id: Annotated[str | None, Header(alias="X-Workspace-ID")] = None,
+    x_tenant_id: Annotated[str | None, Header(alias="X-Tenant-ID")] = None,
+):
+    """Return all social platform messages (Facebook, LinkedIn, Instagram, X, SMS, WhatsApp, Voice) in one funnel."""
+    resolved = _resolve_funnel_tenant(x_workspace_id, x_tenant_id, tenant_id, authorization=authorization)
+    init_db()
+    with DBConnectionContext() as db:
+        _ensure_funnel_tables(db)
+        t_rows = db.execute(
+            "SELECT * FROM workspace_inbox_threads WHERE tenant_id = ? ORDER BY updated_at DESC",
+            (resolved,),
+        ).fetchall()
+        m_rows = db.execute(
+            "SELECT * FROM workspace_inbox_messages WHERE tenant_id = ? ORDER BY created_at ASC",
+            (resolved,),
+        ).fetchall()
+
+    msgs_by_thread: dict[str, list[dict[str, Any]]] = {}
+    for m in m_rows:
+        md = dict(m)
+        msgs_by_thread.setdefault(md["thread_id"], []).append(
+            {
+                "id": md["id"],
+                "sender": md["sender"],
+                "time": md["time_label"],
+                "text": md["text"],
+            }
+        )
+
+    all_threads: list[dict[str, Any]] = []
+    channel_counts: dict[str, int] = {
+        "Facebook": 0,
+        "LinkedIn": 0,
+        "Instagram": 0,
+        "X": 0,
+        "SMS": 0,
+        "WhatsApp": 0,
+        "Voice": 0,
+        "TikTok": 0,
+        "YouTube": 0,
+        "Telegram": 0,
+        "Reddit": 0,
+        "Email": 0,
+        "Messenger": 0,
+        "Web": 0,
+        "Gmail": 0,
+        "Slack": 0,
+        "GoHighLevel": 0,
+        "Reddit": 0,
+    }
+    for r in t_rows:
+        rd = dict(r)
+        ch = normalize_funnel_channel(rd["channel"])
+        channel_counts[ch] = channel_counts.get(ch, 0) + 1
+        all_threads.append(
+            {
+                "id": rd["id"],
+                "tenant_id": rd["tenant_id"],
+                "customerName": rd["customer_name"],
+                "customerId": rd["customer_id"],
+                "channel": ch,
+                "handle": rd["handle"],
+                "agentName": rd["agent_name"],
+                "status": rd["status"],
+                "assignedMemberId": rd.get("assigned_member_id") or "",
+                "assignedMemberName": rd.get("assigned_member_name") or "",
+                "lastUpdated": rd["last_updated"],
+                "unread": bool(rd["unread"]),
+                "messages": msgs_by_thread.get(rd["id"], []),
+            }
+        )
+
+    filtered = all_threads
+    if channel and channel != "All":
+        norm_filter = normalize_funnel_channel(channel)
+        filtered = [t for t in filtered if t["channel"] == norm_filter]
+    if status and status != "All":
+        filtered = [t for t in filtered if t["status"] == status]
+    if search and search.strip():
+        q = search.strip().lower()
+        filtered = [
+            t
+            for t in filtered
+            if q in t["customerName"].lower()
+            or q in t["handle"].lower()
+            or any(q in msg["text"].lower() for msg in t["messages"])
+        ]
+
+    return {
+        "status": "success",
+        "tenant_id": resolved,
+        "total": len(filtered),
+        "channel_counts": channel_counts,
+        "threads": filtered,
+    }
+
+
+@router.post("/api/messaging/funnel/inbound")
+def ingest_funnel_inbound(
+    payload: FunnelInboundPayload,
+    authorization: Annotated[str | None, Header()] = None,
+    x_workspace_id: Annotated[str | None, Header(alias="X-Workspace-ID")] = None,
+    x_tenant_id: Annotated[str | None, Header(alias="X-Tenant-ID")] = None,
+):
+    resolved = _resolve_funnel_tenant(x_workspace_id, x_tenant_id, payload.tenant_id, authorization=authorization)
+    res = record_funnel_message(
+        resolved,
+        payload.channel,
+        payload.sender_id,
+        payload.text,
+        sender_name=payload.sender_name,
+        handle=payload.handle,
+        sender_type="Customer",
+        customer_id=payload.customer_id,
+        status=payload.status,
+    )
+    try:
+        from core.shared_memory import record_shared_interaction
+
+        record_shared_interaction(
+            tenant_id=resolved,
+            content=f"[{payload.channel}] {payload.sender_name or payload.sender_id}: {payload.text[:300]}",
+            scope="social_interaction",
+            entity_key=payload.handle or payload.sender_id,
+            updated_by_agent="omnichannel_inbox",
+            customer_name=payload.sender_name or "",
+            customer_phone=payload.sender_id if str(payload.sender_id).startswith("+") else "",
+        )
+    except Exception:
+        pass
+    return {"status": "success", "tenant_id": resolved, **res}
+
+
+@router.post("/api/messaging/funnel/sync-composio")
+def sync_composio_messages_to_funnel(
+    tenant_id: str | None = Query(default=None),
+    authorization: Annotated[str | None, Header()] = None,
+    x_workspace_id: Annotated[str | None, Header(alias="X-Workspace-ID")] = None,
+    x_tenant_id: Annotated[str | None, Header(alias="X-Tenant-ID")] = None,
+):
+    """Pull messages from connected Composio platforms (Gmail, Slack, Reddit, etc.) into the unified inbox."""
+    resolved = _resolve_funnel_tenant(x_workspace_id, x_tenant_id, tenant_id, authorization=authorization)
+    from core.composio_service import execute_session_tool, is_composio_configured, list_session_toolkits
+
+    if not is_composio_configured():
+        return {
+            "status": "unconfigured",
+            "tenant_id": resolved,
+            "connected_toolkits": [],
+            "synced_count": 0,
+            "errors": {},
+        }
+
+    tk_state = list_session_toolkits(
+        resolved,
+        ["gmail", "slack", "reddit", "facebook", "whatsapp", "highlevel_location"],
+    )
+    connected = [t["slug"] for t in tk_state.get("toolkits", []) if t.get("is_connected")]
+    synced_count = 0
+    errors: dict[str, str] = {}
+
+    if "gmail" in connected:
+        try:
+            g_res = execute_session_tool(resolved, "GMAIL_FETCH_EMAILS", {"max_results": 8})
+            g_data = g_res.get("data") or {}
+            messages = (
+                g_data.get("messages")
+                or (g_data.get("data") or {}).get("messages")
+                or []
+            )
+            for msg in messages[:8]:
+                if not isinstance(msg, dict):
+                    continue
+                sender_raw = str(msg.get("sender") or msg.get("from") or "Gmail Contact").strip()
+                email_match = re.search(r"[\w.+-]+@[\w.-]+\.[a-zA-Z]{2,}", sender_raw)
+                sender_email = email_match.group(0) if email_match else sender_raw
+                sender_name = sender_raw.split("<")[0].strip().strip('"') or sender_email
+                subject = str(msg.get("subject") or "").strip()
+                snippet = str(msg.get("messageText") or msg.get("snippet") or msg.get("body") or "").strip()
+                body_text = f"[{subject}] {snippet}".strip() if subject else snippet
+                if not body_text:
+                    continue
+                record_funnel_message(
+                    resolved,
+                    "Gmail",
+                    sender_email,
+                    body_text[:1000],
+                    sender_name=sender_name,
+                    handle=sender_email,
+                    sender_type="Customer",
+                    status="Open",
+                )
+                synced_count += 1
+        except Exception as exc:
+            errors["gmail"] = str(exc)[:200]
+
+    if "slack" in connected:
+        try:
+            ch_res = execute_session_tool(resolved, "SLACK_LIST_ALL_CHANNELS", {"limit": 5})
+            ch_data = ch_res.get("data") or {}
+            channels = ch_data.get("channels") or (ch_data.get("data") or {}).get("channels") or []
+            for ch in channels[:3]:
+                if not isinstance(ch, dict) or not ch.get("id"):
+                    continue
+                cid = str(ch["id"])
+                cname = str(ch.get("name") or cid)
+                hist = execute_session_tool(
+                    resolved,
+                    "SLACK_FETCH_CONVERSATION_HISTORY",
+                    {"channel": cid, "limit": 5},
+                )
+                h_data = hist.get("data") or {}
+                msgs = h_data.get("messages") or (h_data.get("data") or {}).get("messages") or []
+                for m in msgs[:3]:
+                    if not isinstance(m, dict):
+                        continue
+                    txt = str(m.get("text") or "").strip()
+                    if not txt:
+                        continue
+                    user_id = str(m.get("user") or cname)
+                    record_funnel_message(
+                        resolved,
+                        "Slack",
+                        cid,
+                        txt[:1000],
+                        sender_name=f"#{cname} ({user_id})",
+                        handle=cid,
+                        sender_type="Customer",
+                        status="Open",
+                    )
+                    synced_count += 1
+        except Exception as exc:
+            errors["slack"] = str(exc)[:200]
+
+    return {
+        "status": "success",
+        "tenant_id": resolved,
+        "connected_toolkits": connected,
+        "synced_count": synced_count,
+        "errors": errors,
+    }
+
+
+@router.post("/api/messaging/funnel/{thread_id}/reply")
+def reply_to_funnel_thread(
+    thread_id: str,
+    payload: FunnelReplyPayload,
+    authorization: Annotated[str | None, Header()] = None,
+    x_workspace_id: Annotated[str | None, Header(alias="X-Workspace-ID")] = None,
+    x_tenant_id: Annotated[str | None, Header(alias="X-Tenant-ID")] = None,
+):
+    resolved = _resolve_funnel_tenant(x_workspace_id, x_tenant_id, payload.tenant_id, authorization=authorization)
+    init_db()
+    now = _funnel_now_iso()
+    msg_id = f"fmsg-{uuid.uuid4().hex[:10]}"
+    with DBConnectionContext() as db:
+        _ensure_funnel_tables(db)
+        row = db.execute(
+            "SELECT * FROM workspace_inbox_threads WHERE id = ? AND tenant_id = ?",
+            (thread_id, resolved),
+        ).fetchone()
+        if not row:
+            raise HTTPException(404, "Funnel thread not found")
+        thread = dict(row)
+        db.execute(
+            "INSERT INTO workspace_inbox_messages (id, thread_id, tenant_id, sender, time_label, text, created_at) VALUES (?, ?, ?, ?, 'Just now', ?, ?)",
+            (msg_id, thread_id, resolved, payload.sender.strip() or "Team", payload.text.strip(), now),
+        )
+        db.execute(
+            "UPDATE workspace_inbox_threads SET last_updated = 'Just now', unread = 0, updated_at = ? WHERE id = ? AND tenant_id = ?",
+            (now, thread_id, resolved),
+        )
+
+    delivery_mode = "recorded"
+    purchased_num = _resolve_tenant_purchased_number(resolved)
+    if os.getenv("OFFLINE_AI_ONLY") != "1" and not os.getenv("PYTEST_CURRENT_TEST"):
+        ch = normalize_funnel_channel(thread["channel"])
+        handle = thread.get("handle") or ""
+        if ch == "SMS" and handle:
+            notification_dispatcher.send_sms(to_phone=handle, text=payload.text.strip())
+            delivery_mode = "sms_dispatched"
+        elif ch == "WhatsApp" and handle:
+            _dispatch_tenant_whatsapp(resolved, handle, payload.text.strip())
+            delivery_mode = "whatsapp_dispatched"
+        elif ch == "Gmail" and "@" in handle:
+            try:
+                from core.composio_service import execute_session_tool, is_composio_configured
+
+                if is_composio_configured():
+                    execute_session_tool(
+                        resolved,
+                        "GMAIL_SEND_EMAIL",
+                        {
+                            "recipient_email": handle,
+                            "subject": f"Re: {thread.get('customer_name') or 'OmniVoice Support'}",
+                            "body": payload.text.strip(),
+                        },
+                    )
+                    delivery_mode = "gmail_dispatched"
+            except Exception:
+                pass
+        elif ch == "Slack" and handle:
+            try:
+                from core.composio_service import execute_session_tool, is_composio_configured
+
+                if is_composio_configured():
+                    execute_session_tool(
+                        resolved,
+                        "SLACK_CHAT_POST_MESSAGE",
+                        {"channel": handle, "text": payload.text.strip()},
+                    )
+                    delivery_mode = "slack_dispatched"
+            except Exception:
+                pass
+        elif ch == "LinkedIn" and handle.startswith("unipile_chat:"):
+            chat_id = handle.split(":", 1)[1].strip()
+            uni_key = os.getenv("UNIPILE_API_KEY", "").strip()
+            uni_dsn = os.getenv("UNIPILE_DSN", "").strip().rstrip("/")
+            if uni_dsn and not uni_dsn.startswith(("http://", "https://")):
+                uni_dsn = f"https://{uni_dsn}"
+            if chat_id and uni_key and uni_dsn:
+                try:
+                    import httpx as _httpx
+
+                    with _httpx.Client(timeout=10.0) as _hc:
+                        _hc.post(
+                            f"{uni_dsn}/api/v1/chats/{chat_id}/messages",
+                            headers={"X-API-KEY": uni_key, "Accept": "application/json"},
+                            data={"text": payload.text.strip()},
+                        )
+                    delivery_mode = "unipile_linkedin_dispatched"
+                except Exception:
+                    delivery_mode = "recorded"
+
+    return {
+        "status": "success",
+        "tenant_id": resolved,
+        "thread_id": thread_id,
+        "from_number": purchased_num,
+        "message": {"id": msg_id, "sender": payload.sender.strip() or "Team", "time": "Just now", "text": payload.text.strip()},
+        "delivery_mode": delivery_mode,
+    }
+
+
+@router.post("/api/messaging/funnel/sync-connected")
+async def sync_connected_social_channels_to_funnel(
+    tenant_id: str | None = Query(default=None),
+    authorization: Annotated[str | None, Header()] = None,
+    x_workspace_id: Annotated[str | None, Header(alias="X-Workspace-ID")] = None,
+    x_tenant_id: Annotated[str | None, Header(alias="X-Tenant-ID")] = None,
+):
+    """Pull real customer messages from all connected social platforms (Composio v3 + Unipile) into Conversations Inbox."""
+    import httpx as _httpx
+    from backend.routers.connections_assistant import (
+        COMPOSIO_API_BASE,
+        _composio_api_key,
+        _composio_user_id,
+        _list_app_connections,
+        api_composio_sync_accounts,
+    )
+
+    resolved = _resolve_funnel_tenant(x_workspace_id, x_tenant_id, tenant_id, authorization=authorization)
+
+    # First sync active Composio connected accounts into DB so all connected platforms show green
+    composio_key = _composio_api_key()
+    if composio_key and not os.getenv("PYTEST_CURRENT_TEST"):
+        try:
+            await api_composio_sync_accounts(resolved)
+        except Exception:
+            pass
+
+    apps = _list_app_connections(resolved)
+    connected_apps = [a for a in apps if a.get("connected") and a.get("category") == "social"]
+    synced_messages = 0
+    synced_channels: list[str] = []
+
+    def _message_exists(handle_val: str, text_val: str) -> bool:
+        init_db()
+        with DBConnectionContext() as db:
+            _ensure_funnel_tables(db)
+            row = db.execute(
+                """SELECT m.id FROM workspace_inbox_messages m
+                   JOIN workspace_inbox_threads t ON t.id = m.thread_id
+                   WHERE m.tenant_id = ? AND t.handle = ? AND m.text = ? LIMIT 1""",
+                (resolved, handle_val, text_val),
+            ).fetchone()
+            return bool(row)
+
+    # 1. Pull real messages from ACTIVE Composio connected accounts (Gmail, Facebook, YouTube, etc.)
+    if composio_key and not os.getenv("PYTEST_CURRENT_TEST"):
+        comp_headers = {"x-api-key": composio_key, "Content-Type": "application/json", "Accept": "application/json"}
+        comp_uid = _composio_user_id(resolved)
+        try:
+            async with _httpx.AsyncClient(timeout=12.0) as client:
+                for app in connected_apps:
+                    cfg = app.get("config") if isinstance(app.get("config"), dict) else {}
+                    ca_id = str(cfg.get("composio_connected_account_id") or "").strip()
+                    tk = str(cfg.get("composio_toolkit") or app.get("key") or "").lower()
+                    if not ca_id:
+                        continue
+
+                    if tk == "gmail":
+                        r = await client.post(
+                            f"{COMPOSIO_API_BASE}/tools/execute/GMAIL_FETCH_EMAILS",
+                            headers=comp_headers,
+                            json={"connected_account_id": ca_id, "user_id": comp_uid, "arguments": {"max_results": 8, "label_ids": ["INBOX"]}},
+                        )
+                        if r.status_code == 200:
+                            msgs = ((r.json().get("data") or {}).get("messages")) or []
+                            for m in msgs:
+                                sender = str(m.get("sender") or "Email Contact").strip()
+                                subject = str(m.get("subject") or "(No subject)").strip()
+                                preview = str(m.get("preview", {}).get("body") if isinstance(m.get("preview"), dict) else (m.get("messageText") or m.get("snippet") or "")).strip()
+                                body_text = f"{subject} — {preview[:280]}" if preview else subject
+                                handle_val = f"gmail:{sender[:90]}"
+                                if body_text and not _message_exists(handle_val, body_text):
+                                    record_funnel_message(
+                                        resolved,
+                                        "Email",
+                                        handle_val,
+                                        body_text,
+                                        sender_name=sender.split("<")[0].strip().strip('"') or sender,
+                                        handle=handle_val,
+                                        sender_type="Customer",
+                                    )
+                                    synced_messages += 1
+                            if "Email" not in synced_channels:
+                                synced_channels.append("Email")
+
+                    elif tk == "facebook":
+                        r = await client.post(
+                            f"{COMPOSIO_API_BASE}/tools/execute/FACEBOOK_GET_PAGE_CONVERSATIONS",
+                            headers=comp_headers,
+                            json={"connected_account_id": ca_id, "user_id": comp_uid, "arguments": {"limit": 5}},
+                        )
+                        if r.status_code == 200:
+                            convs = ((r.json().get("data") or {}).get("data")) or []
+                            for conv in convs[:5]:
+                                cid = str(conv.get("id") or "").strip()
+                                snippet = str(conv.get("snippet") or "").strip()
+                                if cid and snippet:
+                                    handle_val = f"fb_conv:{cid}"
+                                    if not _message_exists(handle_val, snippet):
+                                        record_funnel_message(
+                                            resolved,
+                                            "Facebook",
+                                            handle_val,
+                                            snippet,
+                                            sender_name=f"Facebook Lead ({cid[-4:]})",
+                                            handle=handle_val,
+                                            sender_type="Customer",
+                                        )
+                                        synced_messages += 1
+                            if "Facebook" not in synced_channels:
+                                synced_channels.append("Facebook")
+
+                    elif tk == "youtube":
+                        r = await client.post(
+                            f"{COMPOSIO_API_BASE}/tools/execute/YOUTUBE_GET_CHANNEL_ACTIVITIES",
+                            headers=comp_headers,
+                            json={"connected_account_id": ca_id, "user_id": comp_uid, "arguments": {"mine": True, "maxResults": 5}},
+                        )
+                        if r.status_code == 200:
+                            items = ((r.json().get("data") or {}).get("items")) or []
+                            for it in items[:5]:
+                                snip = it.get("snippet") or {}
+                                title = str(snip.get("title") or snip.get("description") or "").strip()
+                                aid = str(it.get("id") or "").strip()
+                                if aid and title:
+                                    handle_val = f"yt_act:{aid[:40]}"
+                                    if not _message_exists(handle_val, title[:300]):
+                                        record_funnel_message(
+                                            resolved,
+                                            "YouTube",
+                                            handle_val,
+                                            title[:300],
+                                            sender_name=str(snip.get("channelTitle") or "YouTube Viewer"),
+                                            handle=handle_val,
+                                            sender_type="Customer",
+                                        )
+                                        synced_messages += 1
+                            if "YouTube" not in synced_channels:
+                                synced_channels.append("YouTube")
+        except Exception:
+            pass
+
+    # 2. Pull LinkedIn (and any other Unipile-backed) messages when Unipile is configured
+    uni_key = os.getenv("UNIPILE_API_KEY", "").strip()
+    uni_dsn = os.getenv("UNIPILE_DSN", "").strip().rstrip("/")
+    if uni_dsn and not uni_dsn.startswith(("http://", "https://")):
+        uni_dsn = f"https://{uni_dsn}"
+
+    if uni_key and uni_dsn:
+        for app in connected_apps:
+            cfg = app.get("config") if isinstance(app.get("config"), dict) else {}
+            uni_account_id = str(cfg.get("unipile_account_id") or "").strip()
+            if not uni_account_id:
+                continue
+            ch_label = normalize_funnel_channel(str(app.get("key") or "LinkedIn"))
+            try:
+                async with _httpx.AsyncClient(timeout=12.0) as client:
+                    chats_resp = await client.get(
+                        f"{uni_dsn}/api/v1/chats",
+                        params={"account_id": uni_account_id, "limit": 15},
+                        headers={"X-API-KEY": uni_key, "Accept": "application/json"},
+                    )
+                    chats = (chats_resp.json().get("items") or []) if chats_resp.status_code == 200 else []
+                    for chat in chats[:10]:
+                        chat_id = str(chat.get("id") or "").strip()
+                        sender_name = str(chat.get("name") or chat.get("attendee_name") or f"{ch_label} Lead").strip()
+                        if not chat_id:
+                            continue
+                        msgs_resp = await client.get(
+                            f"{uni_dsn}/api/v1/chats/{chat_id}/messages",
+                            params={"limit": 3},
+                            headers={"X-API-KEY": uni_key, "Accept": "application/json"},
+                        )
+                        items = (msgs_resp.json().get("items") or []) if msgs_resp.status_code == 200 else []
+                        for msg in items:
+                            text = str(msg.get("text") or "").strip()
+                            handle_val = f"unipile_chat:{chat_id}"
+                            if not text or _message_exists(handle_val, text):
+                                continue
+                            is_sender = bool(msg.get("is_sender"))
+                            record_funnel_message(
+                                resolved,
+                                ch_label,
+                                handle_val,
+                                text,
+                                sender_name=sender_name,
+                                handle=handle_val,
+                                sender_type="Team" if is_sender else "Customer",
+                            )
+                            synced_messages += 1
+                if ch_label not in synced_channels:
+                    synced_channels.append(ch_label)
+            except Exception:
+                continue
+
+    # 3. Record all connected social channel readiness
+    for app in connected_apps:
+        ch_label = normalize_funnel_channel(str(app.get("key") or ""))
+        if ch_label and ch_label not in synced_channels:
+            synced_channels.append(ch_label)
+
+    funnel = get_unified_social_funnel(
+        tenant_id=resolved,
+        channel=None,
+        status=None,
+        search=None,
+        authorization=authorization,
+        x_workspace_id=x_workspace_id,
+        x_tenant_id=x_tenant_id,
+    )
+    return {
+        "status": "success",
+        "tenant_id": resolved,
+        "synced_messages": synced_messages,
+        "connected_channels": [
+            {
+                "key": a["key"],
+                "name": a["name"],
+                "channel": normalize_funnel_channel(a["key"]),
+                "connected": bool(a["connected"]),
+                "handle": a.get("handle") or "",
+                "composio_supported": bool(a.get("composio_supported")),
+                "unilogin_supported": bool(a.get("unilogin_supported")),
+            }
+            for a in apps
+            if a.get("category") == "social"
+        ],
+        "synced_channels": synced_channels,
+        "threads": funnel["threads"],
+        "channel_counts": funnel["channel_counts"],
+    }
+
+
+@router.post("/api/messaging/funnel/unipile-message-webhook")
+async def receive_unipile_message_webhook(payload: dict[str, Any]):
+    """Real-time webhook for Unipile new_message events (LinkedIn, Instagram, WhatsApp, Messenger, Telegram)."""
+    event = str(payload.get("event") or payload.get("type") or "").lower()
+    if event and event not in {"message_received", "new_message", "message"}:
+        return {"status": "ignored", "event": event}
+
+    text = str(payload.get("message") or payload.get("text") or "").strip()
+    if not text:
+        return {"status": "ignored", "reason": "empty_text"}
+
+    account_type = str(payload.get("account_type") or payload.get("provider") or "linkedin").lower()
+    ch = normalize_funnel_channel(account_type)
+    chat_id = str(payload.get("chat_id") or payload.get("thread_id") or payload.get("sender_id") or "unipile").strip()
+    sender_obj = payload.get("sender") if isinstance(payload.get("sender"), dict) else {}
+    sender_name = str(
+        sender_obj.get("attendee_name")
+        or sender_obj.get("name")
+        or payload.get("sender_name")
+        or f"{ch} Customer"
+    ).strip()
+    raw_tenant = str(payload.get("tenant_id") or payload.get("account_name") or "").strip()
+    if raw_tenant.startswith("omnivoice_"):
+        tenant_id = raw_tenant[len("omnivoice_") :]
+    else:
+        tenant_id = raw_tenant or "salon"
+
+    res = record_funnel_message(
+        tenant_id,
+        ch,
+        f"unipile_chat:{chat_id}",
+        text,
+        sender_name=sender_name,
+        handle=f"unipile_chat:{chat_id}",
+        sender_type="Customer",
+    )
+    return {"status": "success", "tenant_id": tenant_id, "channel": ch, **res}
+
+
+@router.post("/api/messaging/funnel/composio-trigger-webhook")
+async def receive_composio_trigger_webhook(payload: dict[str, Any]):
+    """Real-time webhook for Composio triggers funneling customer social DMs/comments into Conversations Inbox."""
+    data = payload.get("data") if isinstance(payload.get("data"), dict) else payload
+    raw_user = str(data.get("user_id") or payload.get("user_id") or payload.get("entity_id") or "").strip()
+    tenant_id = raw_user[len("omnivoice_") :] if raw_user.startswith("omnivoice_") else (raw_user or "salon")
+    toolkit = str(
+        data.get("toolkit")
+        or data.get("app_name")
+        or payload.get("toolkit")
+        or payload.get("appName")
+        or "social"
+    ).lower()
+    ch = normalize_funnel_channel(toolkit)
+    text = str(
+        data.get("text")
+        or data.get("message")
+        or data.get("body")
+        or data.get("comment")
+        or ""
+    ).strip()
+    if not text:
+        return {"status": "ignored", "reason": "empty_text"}
+
+    sender_id = str(
+        data.get("sender_id")
+        or data.get("from")
+        or data.get("author_id")
+        or f"composio_{toolkit}"
+    ).strip()
+    sender_name = str(
+        data.get("sender_name")
+        or data.get("author")
+        or data.get("username")
+        or sender_id
+    ).strip()
+    res = record_funnel_message(
+        tenant_id,
+        ch,
+        sender_id,
+        text,
+        sender_name=sender_name,
+        handle=sender_id,
+        sender_type="Customer",
+    )
+    return {"status": "success", "tenant_id": tenant_id, "channel": ch, **res}
+
+
+@router.patch("/api/messaging/funnel/{thread_id}")
+def update_funnel_thread(
+    thread_id: str,
+    payload: FunnelThreadUpdatePayload,
+    authorization: Annotated[str | None, Header()] = None,
+    x_workspace_id: Annotated[str | None, Header(alias="X-Workspace-ID")] = None,
+    x_tenant_id: Annotated[str | None, Header(alias="X-Tenant-ID")] = None,
+):
+    resolved = _resolve_funnel_tenant(x_workspace_id, x_tenant_id, payload.tenant_id, authorization=authorization)
+    init_db()
+    now = _funnel_now_iso()
+    with DBConnectionContext() as db:
+        _ensure_funnel_tables(db)
+        row = db.execute(
+            "SELECT * FROM workspace_inbox_threads WHERE id = ? AND tenant_id = ?",
+            (thread_id, resolved),
+        ).fetchone()
+        if not row:
+            raise HTTPException(404, "Funnel thread not found")
+        cur = dict(row)
+        next_status = payload.status if payload.status is not None else cur["status"]
+        if payload.ai_paused is True and payload.status is None:
+            next_status = "Needs Human"
+        elif payload.ai_paused is False and payload.status is None:
+            next_status = "AI Handling"
+        db.execute(
+            """
+            UPDATE workspace_inbox_threads
+            SET status = ?, assigned_member_id = ?, assigned_member_name = ?,
+                customer_id = ?, unread = ?, updated_at = ?
+            WHERE id = ? AND tenant_id = ?
+            """,
+            (
+                next_status,
+                payload.assigned_member_id if payload.assigned_member_id is not None else cur.get("assigned_member_id"),
+                payload.assigned_member_name if payload.assigned_member_name is not None else cur.get("assigned_member_name", ""),
+                payload.customer_id if payload.customer_id is not None else cur.get("customer_id", ""),
+                (1 if payload.unread else 0) if payload.unread is not None else cur["unread"],
+                now,
+                thread_id,
+                resolved,
+            ),
+        )
+        updated = dict(db.execute("SELECT * FROM workspace_inbox_threads WHERE id = ?", (thread_id,)).fetchone())
+
+    if payload.ai_paused is not None:
+        try:
+            from backend.platform_ops import set_conversation_takeover
+
+            set_conversation_takeover(resolved, thread_id, payload.ai_paused, actor="workspace_team", reason="inbox_toggle")
+        except Exception:
+            pass
+
+    return {
+        "status": "success",
+        "thread": {
+            "id": updated["id"],
+            "status": updated["status"],
+            "assignedMemberId": updated.get("assigned_member_id") or "",
+            "assignedMemberName": updated.get("assigned_member_name") or "",
+            "customerId": updated.get("customer_id") or "",
+            "unread": bool(updated["unread"]),
+        },
+    }
+
+
+# --- Per-Channel AI Auto-Reply Agents (#8) ---
+
+
+_DEFAULT_SOCIAL_CHANNELS = ("Facebook", "Instagram", "WhatsApp", "LinkedIn", "X", "SMS", "Messenger", "Web")
+
+
+class ChannelAgentItemPayload(BaseModel):
+    tenant_id: str | None = None
+    channel: str = Field(min_length=1, max_length=32)
+    auto_reply_enabled: bool = True
+    agent_name: str = Field(default="", max_length=120)
+    persona_prompt: str = Field(default="", max_length=2000)
+    response_tone: str = Field(default="warm", max_length=64)
+    escalation_keywords: list[str] = Field(default_factory=list)
+
+
+class ChannelAgentsUpsertPayload(BaseModel):
+    tenant_id: str | None = None
+    channel: str | None = Field(default=None, max_length=32)
+    auto_reply_enabled: bool | None = None
+    agent_name: str | None = Field(default=None, max_length=120)
+    persona_prompt: str | None = Field(default=None, max_length=2000)
+    response_tone: str | None = Field(default=None, max_length=64)
+    escalation_keywords: list[str] | None = None
+    agents: list[ChannelAgentItemPayload] | None = None
+
+
+def _list_tenant_channel_agents(tenant_id: str) -> list[dict[str, Any]]:
+    init_db()
+    with DBConnectionContext() as db:
+        _ensure_funnel_tables(db)
+        db.execute(
+            "SELECT * FROM workspace_channel_agents WHERE tenant_id = ?",
+            (tenant_id,),
+        )
+        rows = db.fetchall()
+    by_ch: dict[str, dict[str, Any]] = {normalize_funnel_channel(r["channel"]): dict(r) for r in rows}
+    result: list[dict[str, Any]] = []
+    for ch in _DEFAULT_SOCIAL_CHANNELS:
+        saved = by_ch.get(ch)
+        if saved:
+            kws = []
+            try:
+                kws = json.loads(saved.get("escalation_keywords_json") or "[]")
+            except Exception:
+                kws = []
+            result.append(
+                {
+                    "id": saved["id"],
+                    "tenant_id": tenant_id,
+                    "channel": ch,
+                    "auto_reply_enabled": bool(saved["auto_reply_enabled"]),
+                    "agent_name": saved["agent_name"],
+                    "persona_prompt": saved["persona_prompt"],
+                    "response_tone": saved["response_tone"],
+                    "escalation_keywords": kws,
+                    "updated_at": saved["updated_at"],
+                }
+            )
+        else:
+            result.append(
+                {
+                    "id": f"cha_{tenant_id}_{ch.lower()}",
+                    "tenant_id": tenant_id,
+                    "channel": ch,
+                    "auto_reply_enabled": True,
+                    "agent_name": f"OmniVoice {ch} Reply Agent",
+                    "persona_prompt": f"Respond promptly and helpfully to {ch} inquiries and guide customers to book.",
+                    "response_tone": "warm",
+                    "escalation_keywords": ["refund", "complaint", "manager"],
+                    "updated_at": "",
+                }
+            )
+    return result
+
+
+@router.get("/api/messaging/channel-agents")
+def get_channel_agents(
+    tenant_id: str | None = Query(default=None),
+    authorization: Annotated[str | None, Header()] = None,
+    x_workspace_id: Annotated[str | None, Header(alias="X-Workspace-ID")] = None,
+    x_tenant_id: Annotated[str | None, Header(alias="X-Tenant-ID")] = None,
+):
+    resolved = _resolve_funnel_tenant(x_workspace_id, x_tenant_id, tenant_id, authorization=authorization)
+    agents = _list_tenant_channel_agents(resolved)
+    return {
+        "status": "success",
+        "tenant_id": resolved,
+        "channel_agents": agents,
+        "agents_by_channel": {a["channel"]: a for a in agents},
+    }
+
+
+@router.post("/api/messaging/channel-agents")
+def upsert_channel_agents(
+    payload: ChannelAgentsUpsertPayload,
+    authorization: Annotated[str | None, Header()] = None,
+    x_workspace_id: Annotated[str | None, Header(alias="X-Workspace-ID")] = None,
+    x_tenant_id: Annotated[str | None, Header(alias="X-Tenant-ID")] = None,
+    tenant_id: str | None = Query(default=None),
+):
+    resolved = _resolve_funnel_tenant(x_workspace_id, x_tenant_id, payload.tenant_id or tenant_id, authorization=authorization)
+    items: list[ChannelAgentItemPayload] = []
+    if payload.agents:
+        items.extend(payload.agents)
+    elif payload.channel:
+        items.append(
+            ChannelAgentItemPayload(
+                tenant_id=resolved,
+                channel=payload.channel,
+                auto_reply_enabled=True if payload.auto_reply_enabled is None else payload.auto_reply_enabled,
+                agent_name=payload.agent_name or "",
+                persona_prompt=payload.persona_prompt or "",
+                response_tone=payload.response_tone or "warm",
+                escalation_keywords=list(payload.escalation_keywords or []),
+            )
+        )
+    else:
+        raise HTTPException(422, "Provide channel or agents list")
+
+    init_db()
+    now = _funnel_now_iso()
+    updated_items: list[dict[str, Any]] = []
+    with DBConnectionContext() as db:
+        _ensure_funnel_tables(db)
+        for item in items:
+            ch = normalize_funnel_channel(item.channel)
+            rec_id = f"cha_{resolved}_{ch.lower()}"
+            agent_name = (item.agent_name or f"OmniVoice {ch} Reply Agent").strip()
+            persona = (
+                item.persona_prompt
+                or f"Respond promptly and helpfully to {ch} inquiries and guide customers to book."
+            ).strip()
+            tone = (item.response_tone or "warm").strip()
+            kws_json = json.dumps(item.escalation_keywords or [])
+            db.execute(
+                "SELECT id FROM workspace_channel_agents WHERE tenant_id = ? AND channel = ?",
+                (resolved, ch),
+            )
+            existing = db.fetchone()
+            if existing:
+                db.execute(
+                    """UPDATE workspace_channel_agents
+                       SET auto_reply_enabled = ?, agent_name = ?, persona_prompt = ?,
+                           response_tone = ?, escalation_keywords_json = ?, updated_at = ?
+                       WHERE tenant_id = ? AND channel = ?""",
+                    (1 if item.auto_reply_enabled else 0, agent_name, persona, tone, kws_json, now, resolved, ch),
+                )
+            else:
+                db.execute(
+                    """INSERT INTO workspace_channel_agents
+                       (id, tenant_id, channel, auto_reply_enabled, agent_name, persona_prompt,
+                        response_tone, escalation_keywords_json, updated_at)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    (rec_id, resolved, ch, 1 if item.auto_reply_enabled else 0, agent_name, persona, tone, kws_json, now),
+                )
+            updated_items.append(
+                {
+                    "id": rec_id,
+                    "tenant_id": resolved,
+                    "channel": ch,
+                    "auto_reply_enabled": bool(item.auto_reply_enabled),
+                    "agent_name": agent_name,
+                    "persona_prompt": persona,
+                    "response_tone": tone,
+                    "escalation_keywords": item.escalation_keywords or [],
+                    "updated_at": now,
+                }
+            )
+
+    all_agents = _list_tenant_channel_agents(resolved)
+    return {
+        "status": "success",
+        "tenant_id": resolved,
+        "channel_agent": updated_items[0] if updated_items else None,
+        "channel_agents": all_agents,
+    }
+
+
+
+

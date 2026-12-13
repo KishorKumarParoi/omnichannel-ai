@@ -1,36 +1,167 @@
-# -*- coding: utf-8 -*-
-# ==============================================================================
-# 🛡️ PROTECTED BY LEARN-WITH-KKP ENTERPRISE AI GUARD
-# Copyright (c) 2026 Kishor Kumar Paroi (Learn-with-KKP). All Rights Reserved.
-# Proprietary & Confidential.
-# Unauthorized reproduction, decompilation, redistribution, reverse engineering,
-# or commercial exploitation is strictly prohibited under international copyright laws.
-# ==============================================================================
-import os as _o, sys as _s, zlib as _z, base64 as _b, hashlib as _h
+"""
+Unified Omnichannel Inbox Manager for Salon Owners.
+Aggregates customer direct messages across:
+- Meta WhatsApp Business Cloud API / Twilio WhatsApp
+- Instagram Direct Messages (Instagram Graph API)
+- Facebook Messenger (Meta Graph API)
+- SMS & Web Inquiries
 
-_k = _o.getenv("KKP_ENTERPRISE_LICENSE_KEY", "").strip()
-if not _k:
-    _s.stderr.write(
-        "\n"
-        "================================================================================\n"
-        "🛑 [LICENSE VERIFICATION FAILED] UNAUTHORIZED EXECUTION BLOCKED\n"
-        "--------------------------------------------------------------------------------\n"
-        "This proprietary codebase is protected under Learn-With-KKP Enterprise Shield.\n"
-        "A cryptographically valid KKP_ENTERPRISE_LICENSE_KEY is required to\n"
-        "execute, evaluate, or deploy this software.\n\n"
-        "Unauthorized copying, reverse engineering, redistribution, or deployment\n"
-        "is strictly prohibited under international copyright laws.\n\n"
-        "To request an authorized commercial or research license key, contact:\n"
-        "📧 contact@kishor.tech | https://kishor.tech\n"
-        "================================================================================\n\n"
-    )
-    _s.exit(1)
+Provides:
+1. Thread aggregation and unread tracking.
+2. AI Auto-Pilot Co-pilot recommendations and autonomous replies.
+3. Direct manual response sending across all channels.
+"""
+
+import os
+import json
+import logging
+from datetime import datetime
+from typing import Dict, Any, List, Optional
+from core.notifications import notification_dispatcher
 
 try:
-    _salt = b"KKP_OMNICHANNEL_AI_SHIELD_2026_ENTERPRISE_KEY"
-    _dk = _h.sha256(_k.encode("utf-8") + _salt).digest()
-    _d = _z.decompress(_b.b85decode(b"c-oy=dpwlu+BOYl%ouYp=K~qp!b0n~>4Z5s6f!ffnK5HV85x;aR7x#{l~V^QijqZE2>FWERtsUZT5G3KA(5h;2stEK>9BX%?>LqCec$i*{r&vj=eeKzzOL)O?&p;+#q*rX1rL=BuI4J&klt<XdllaG%xXnyV9`rq%ynF#j}>`R*0N6=dEh5kL*UkGNhMxW3Ux@@Ts3O!(@cpV+MAyDY6)NnG$&jzm~JOhEmSk1GD(OW7$UK5q9Y7>u9G|OM^hj*r`(D9zpru~Uv_IEfRqqfUGjI?O@qxu)XEdoW42%T#{cAk0`8gn77^aQir#k1EUp*Exla3DWag1AxTB&0nmSLce$N;DJl>JUU_?g1g*OEMgjL^*Rxg>{Gs5w)`LiVqO6<21*Pya)s1fPP!VxShLFg@TKu*ToQN!Iemv-66k~foLZH5Z$C6|>YC2QoZ2B91a^!XK+{SjU{+3R8YS6uYp^M*(E(BpyzhKxn+lpv7<^rA3FP2_5lco<BNJ*f!a(YFbcy16fwXOggH9T8<(3LNprdhSnzn^7;UlGhnD7VM$_7*^1amH)<wQkd(Wr*;O?AqSFVDB8&1#D#>c*J^`9s<O9!D^Kv5krw1CNrNrHIU&j22zX(~`PratLM;K~f6kC!lLZ26_0GHJsPUefqs~y;u$?r|t)j?AI*2^eud8T>GbK&|m7-gl5P&92ilQYm{eCvMIc7yj+kByiD!M@ZUSj4^Ep1R4x+P}9k>r=lxJA6q-WYm@s$g`lZ@Y0g(ZTqF;O-W&TVlK`29l4KU&Lh;xRFlU4*bbrH*a7@uQsU!?yB)NhhtsQK=(3krCZxz3?@-kI;11HiHjgwz%BrHqQ&0(6J2!a-PY_XgSH1-G3gP-A4uYQBlv0ua-q&;TQNkF;fEsUTlro@bq#G59obs^0jFrk`b$<*CIw9~BtdSAHwpj3UR8na*XC!}wNXPsy<rqlZ)*QFf|EIZ;(hs{q;Z{_gGxz!KxsFaUw)*Yt;w&zod8R(?6}$cJseR}56X*sY*_V%Vcy2bOTI0;L42o6S-98M+{=y~!@kIbh_mB+S2h?2Y4Huq*+}9Y%I4`wpW3l=4gU2+jl5x=)K8WCi4PPr(U-Q}4JSz&9x_$?x-EV42w69kq?Ap0LsWS^W}VnhuV`myAcdD2i&Ft$d}Ewb^}(owZCBnf*!8lVVhh7cMTafcJ0)iW%Xq|*lm}}a43?xt6^`n&56VIQ1x!+NZ0VfCEj!oHhneg{jz=ccgv8}9V}+Om8I!2?IIn09_2s5!xRWRocy=YcV<<+_Wj6ShAiIfMx?1g_{ay^o%H-%ud)BgRh|SM7qv|5dKIlj^v<PB^$JrIybxjMLH5DJWsW%1@7jfmB7iP?8ryw9;`upki5cyR?V{aHTPCa;0sBAX~rt&;KS<kcey$F3UxEXhC)xaZtZv6&0QT=h<S%1`l@QgS7`Um=;*+9uu{Odm6&l?8mvX<64Hcs)YIv)l!Q0<5g=yK`ZXiK-W8*nV-MJQsNqv;JIrkZz`NQ@FzgmN9e%oaR~Hs|NY>axBW{%T9AtfIh5Qm@?~mn7dHa3EJIG%6(Iz)=|z+8-(`Bs2~x>Br1UpHg}CMiJBejm8L4)7N8xp5@#cf~G)4IAm7(gdo>Y!nm8<-jgrS-fzOu>zO)hc7HH_CC3~#Deeq2<|LfZ*T+v-0~Lg>f&l!Hu&NJ2Q9ayW!GvFAJ(=0xy4O)$>)6>3o%<fFpUGvn`)WF0a|f=6nZV1h>bAf4MI~=58^W;PY5DnWwfJ~6!~4K#*&2G^rZwZdkLNd1nXF~xDrv`Fmd$MaX4k7mb-3-g+4acT`tnQlx?aUd3ZhF#bvcd3YN9P=QjrAvSpRWe>tL8k!nVHWSbh`DdPA7iMepViEq~#<n2F_zaa_}DHF<yJz_7mJhK#p8z@x;yHP94tIGtle>RB!uN4EEEl4OKbjS_?jv|zCnxz?*?9}99M6L6L#yUfPN9Jt01-SSZ?mZL8T8n%nU{BV%^6HMXs_dkXe{s+ryo6*PCP;pRkiwhR$w&Yj9=jzL<hwtPtJ@(JT@40#P(emTH*S&oV=d>~xebJRr!dY1VB?qsT@7`8$;m756tJR<4SBrnWTN5$F!^*0ARG%A^rG{#^6cAq|L3}#=JI08kq>_`7Hh=#~YHk>cpPR#l!Mau{YT#W(UrVl8zpdfIGS_`=6vH1SADx$9ZG6{e^g+A-Ieup}(m6XG;kECR`c3UG-zc}$Emt)2sm^J~J)OPtL;kt`FMNR<8@HocqwAbBpI_Sj33V{dm@gjepF_q#5|4>TBg?6O*}{ccr{HKqP+#j{zx9UE>jSR5qe(RIZ~@a~QheQZ9afX;VyH7=#~H`94{Syr3#<EwFa5&I{XX&=)HhuJ0N6hRE{xi68nMCnD3ABZG+TmOLL3~58wsIx@IK4GTZ!<Fio*Tns4Iy!5rP^QEt0>z4DZ}*E^KO@)AslW)UklG=fo=$K09C3!&K!NgZhieP@cc158T7-(VidKYHR0~oal<7_iP~@)71<H8D=QYj{9MTWm`lm(Ua1SV6Z-!>sf{)Yq{fu*1;G_rmE%%=wFOBvYk9ifgC3m?qSO=dthRjUk(1|;9gNZzid?Ke$xQt54xO|GuoTd@Q68&Us`>+ZV)9|4ZQ?3@F}d^Y&i_XSKt}ru6g(Sl6UXZ`mA4=pHlu*ezMnV>ns1o@!?1iF+qNI2*RqzMd9b`ulD>?eLo;F!U{(9!!?X>LD+^#@`oV2S89tAs`J85QuM##6ZCIOS|8i6>&=s&(PcL&VIoIzm9T-2agL8&6n|_dlZ&GJ`z(Ea%;9P8M|dMjy|mV&>AN@8T!Y2%chRV0D42f8{AG!+M1zhJ*^p~Rxn_}{;lJK|Mqfkhkk$V8?OBk9C6~u;<u8%s;X0n|As;q7^w0kbf4+zWxu?(xect_kh}bti(U}Dqv?HB_-RKRbrz;0;VPy%}K(U2EiQ9c!h}TaoVwC=bo!}+!KZ8~}Y1;>$5P0>n2tRX^^VH{RL*dC2?lh0Q;CcG0&0m;)t$PEXz{!ep*TZx<$!npf>a3)#-wgCK<ZZG*A9J_y74z$pRbXS7s@3oCKaF>a9o(K$4=-~6>QSneKU3?uK@^|tgNx-qP+?3d@qeH~0;wl<VlXc)y~bo&MgG{h@SjUiiY8fvL=7vE+_PQfo|NOs2JYFBs$sVuTai=Eir!)6jkqA<DrhM`#|z`RKNAjx<nPvh1|%1_eN!J$_*@9hUH=u4ZaL|7Pl<$FNtcmeeb!#@d830r5cZpuKZRf#2q6MBtcu#O3DoB}PYl>U#aE$OJ)4pByNV{);ZmYLt51H2Zy~PzRRAGvN9GWT(}>XO!$G$js(JT+W3la1e4bsHzv=!L-bmK!<FDc;dntkgr*^_I!%IQ`ajF>l8NPGuX~L{TS2X4YUQ&Ua(qDe@8-h6DyI`>;wA_7B{7u3*H?hGSW9nt#uF8+5X@Uyamws5%CrJL~OP6c5*FN1}8(-5p1b*0pU&o0rurZC>R5n0U++MVQH1!6P61HXz5QNvJ`iFgieTG<_8YhL(p4xH8JSslxPm|<kH4^wGcY1!&*4LA$&9Bh8-FQ3LA15QPhajBG($^vJ&qH@-@*WND(fa?l3~hdiPLN7ryuENi{~zolu$#@p1x}P&|NDHczek9Hyl7Ij!L8T3C2^aJ7Sq?)7Tii$=YuW8<KZ=+|2w`2zw@ANV*&Vtsr4jWFx!D#>$_NfL4VC|q6G<@OseEh_Az{t4r<Sb^6L=o1%BjX0ePjukb1No(cH9*`a(r_OHSvozUg;hS3?_zw_xJJ2kwvo4TA|dQc8g)<q}R-izgoQ;ww_NY3FN|Q{1LALu5<~Axf^MTm%||u-=DSJW!Ax3;9J@Ye6*q$c{75vFrqNq`)5ftKbnhA02D)LcvDYN-J<(-BzY)+XmiZ<!yv01=t_l+muA~|6AYZ^m&JBioZ*`daMu$;pgvRB<+-qEMsz&NAva#bM?uCw)T9)f0TSJx>o)~NvCPzWEe^E?D;>26!%hr1|E~^K>nyNu>R%ppV3`IF@H-5dRYSFw12FRAT^#tv!1Z?E|O(U#2_1yv+-F_Vx_HoiZC}vjHHY>p~iLF2ZO-*Aa#h${=}aHsi)lyAze(tGv4c0F_^UQ;y!zJvylRv4~~NTn8ueZf3v|jv$-#ZnZBc{P#B@nQy9+q|0aa<mqQM&6*zFdLevMHd4m-+%f1(^)-R-LloUwrDNmOEOFLnePV?iflJv0B9)c`Ez?521&PyLCiM-kQ^*!fQ(Hy@i$_-Wqr2>u0ayq{JC{hu$tv47|r#fFkV<n)2{j53Fiic{HXKtAcM(eR)&-K?H9HtTNFS7Wy*1KU7+$||bCZ4CSBM_f<G83srl}PV|SUSg-`N8y_e`Q*!^XTywRLah>dpaQg)T{uHx&FLv-uK}C8sjLUjcKi0hq);y_W=S*dA`iKa>=P;E8An+%YOD+z%R<k7aJ<^Cx(Mf)2tTg%T#|Wz7m?EgRo*2hnGAx#Poj4405DiaJ#=3$w|8a{|+;3EdlGBw_9@B?DP|T;5ylX7($uk<tP}=Svfp0P~<?ET;PAT`!ie*XRagC|FTm}=kFsvK0O~Y=*X{F(m%Wv7&KdCT~DXSQSctpHD)F~rYwF-lP3WS_3zz+^UD+syAa-*lm-0KuH&6dYQ1jk)#|U5r1#R1pGWBGwpsjqXZ#S}wZd5Qc&qe*+37bBU}686_D37Zso`aPpg%C(B4X-R`7ZR|+Vg!mw~T^C%fGFZ=l)#`{21#A#e(=>Jb!+3`~da&aky#1rkb85z&m)b*jBfcc-eN5{m+5*L2ng<{>=Y|8o~YJxF^v+56my2eaHp?`~L@m@9*YOB1`ne^`O6UPEK^eWAZjF^v_fM&CoeEledQYmmT+z?r&g!OWI!i24ixK5@ix*QtNX+(9$a>({Byw-ytRo<Ii6)7vJ+`8-9V_EDazfhCLqktzS7>NF<q;i(7VxgW}`FP)N7=mT`;e{`Im1Ex5%{i>>tYslVA;bCR>gNX#&(AB>xiw_uK_%6fIc{=AR4!sDRgk7#hdi}l1&{*7l>nlwK8dVQ1ZA7}kcl7LV2DbC+W%inXfinLGWS6~^kTzG$@nBLZcATWBII2FVjMPF~5kDuGS@Bla;8&W5jK2>@hV*$ie`S~80^L6+}xfOZL{eB>Q?`iG(Vb3bpf8)FQ0t`}=g&%ArzinW0tf-gRPof!;+=p}cdmMyGoSpB95u!<QYakLhaNG|{&Wo7m|Jo@L?4>4?u$({=5TD@!!A~&7R~<WtcN@g*D1Cxu9YhC<LHr1BM^ktw)46M~qk-H?z2;W|^wb@hJs5g|Q7~_*aje(<9ft7kS$sfShr?&}UFL)Y{f+dIit4rhBx1fky}`1ZFj1iXmIDn+6R<zZkknzkpo(y#H-?(5tU3z=G-Q9Rek$&6VF-SY^@Px0GWl0=TK?8=D|<(F2l46Uz@D2wV3Z+S(u_Yhdv#feYr{t1qvp*QApeY8$E-N@;YA-9zKy1VEDOEzpbjO{=Ro2*1m;B$rxM=zU^hP9s%n%Zxkmu~E6AUtwg^u4Pd;lP{a>>`@*gW}qd3gd2Ux!Ys}7fS#cIj5$eJM?ZkybJ7)Al-4|^e`VMhN!e$DV#j7c&I1}vzRio4OEK74vV-N8Bi3in7;+}Vre=eEdDK%X_cLbqc=Ejg^LeoGM5%fci!bN7>B46nF+sy|cjn|8<=kUw;ETDlBM>T%$Yqwl@ijLa~r9s>DIPz%j*u_91^oeyQs)33<l|6s!#aRHKVzO7K)-b>-7J`kur*SDl;eF$m|0pri~(#3Q;$qS(UV`@@dcunEn1^PxDw3b|jwu1bg!N=nMt6Pl(`yc4PK!2fF4b{$XSnfaHEYLT0J#MpL?YHI9rYV2B*nBbP4>{?Hpg((I=UQh9#s|q*#Q(a?yk9+hu^W}9E_(y&>&iesC-fro4>?6%JgK92r^P?CN~^DKS!M1>>$&&Gh5e`Ds2>au&S!^Ujo|(F2h@z}NN!NR5Suez8>cIgUWar1(D;c!lX?0Gv6;hH>Vb7Iy@}AssrN0=zYGk)F!j87`7@$E{epkS?N09=QcC!Rd>pQa5$b1UH0jl13+J4SbHPIL9YB0dy}$1o_&~#SuXP~)9i30kfX(?^ZYA#4>tIQ?R=+t-Xsy4m7Tk`Z0LiC3^+o^l>HJF)U&pBhOL>#z4i(-F)Mpy#AGwu;ThC%<@cSD@Np#S=;@_;YWc`@VGsHZ{&&^Md-(qFIZ<y6b79=at&kN|c@GVDlb$>014=d{P$0W0ukroD}8*fJ=P?}3T+VYS1HXl5<RB??KCUEljX<LpO1?)fVil)AHnEn4^RyC?C>y$+b)_T<NI|GTFq)vphXwHA81P?r;`)F{%erjkr^|lJ{`bWAyk@}J;t-<wAs8JcJ!Vwr^-h3YCX=HrfnpI?QV>pPIA+H|Q;ehiemt=5RdN+{aS=mBhf&K-kgLcm8|MdI%nBZ<G$>4C){rAoIQ1vPJgTV;Nne8=CbtMhPQK4$9>F+fuGxHZMtM>;~TEv+?8VB@$EVao+>Ypm2bIMPi`tZDu@1ryCpPpfqQfb33B(%8&LDB>DValILXZQu`kNuKb;awFTrD^gs#6Py=Uk2wpke`8PM=_okqTmFz?Iqw}YCPmhHcyYz?<BseZXOCHX2}bNs6N*y--G&mM08h4b3bsJ2cu{#fEtrmy}{%pWmUfa%KrjvnRuQ"))
-    exec(bytes(_v ^ _dk[_i % len(_dk)] for _i, _v in enumerate(_d)).decode("utf-8"), globals())
-except Exception as _e:
-    _s.stderr.write(f"\n🛑 [LICENSE ERROR] Invalid enterprise license key: {_e}\n\n")
-    _s.exit(1)
+    from backend.platform_ops import guard_ai_reply
+except ImportError:
+    from backend.platform_ops import check_ai_reply_allowed as guard_ai_reply
+
+logger = logging.getLogger("OmnichannelInbox")
+
+
+class OmnichannelInboxManager:
+    """Enterprise unified inbox for salon owners."""
+
+    def __init__(self):
+        self.default_tenant = "salon"
+        self.autopilot_settings = {
+            "whatsapp": True,
+            "instagram": True,
+            "facebook": True,
+            "sms": True
+        }
+
+    def get_all_threads(self, tenant_id: str = "salon") -> List[Dict[str, Any]]:
+        """Retrieves active customer conversation threads across all channels."""
+        try:
+            from backend.database import get_inbox_threads_from_db
+            threads = get_inbox_threads_from_db(tenant_id)
+            if threads:
+                return threads
+        except Exception as e:
+            logger.debug(f"Could not fetch threads from DB, using fallback mock thread generator: {e}")
+
+        # High-fidelity realistic mock conversations if DB is clean
+        return [
+            {
+                "thread_id": "wa_6172718180",
+                "customer_name": "Victoria Thorne",
+                "customer_phone": "+16172718180",
+                "channel": "whatsapp",
+                "channel_badge": "💬 WhatsApp",
+                "last_message": "Can I push my balayage appointment by 30 minutes tomorrow?",
+                "last_message_time": "12 mins ago",
+                "unread_count": 1,
+                "sentiment": "neutral",
+                "ai_suggested_reply": "Hi Victoria! Absolutely. I have adjusted your slot with Marcus to 2:30 PM tomorrow. See you then! ✨",
+                "autopilot_active": True
+            },
+            {
+                "thread_id": "ig_chloe_laurent",
+                "customer_name": "Chloe Laurent",
+                "customer_handle": "@chloelaurent_hair",
+                "customer_phone": "+16673070119",
+                "channel": "instagram",
+                "channel_badge": "📸 Instagram DM",
+                "last_message": "Obsessed with the Japanese Gel manicure you posted! Do you have slots Saturday?",
+                "last_message_time": "45 mins ago",
+                "unread_count": 0,
+                "sentiment": "happy",
+                "ai_suggested_reply": "Thank you so much Chloe! We have an opening with Chloe at 11:30 AM and 3:00 PM this Saturday. Would you like me to reserve one for you?",
+                "autopilot_active": True
+            },
+            {
+                "thread_id": "fb_sarah_jenkins",
+                "customer_name": "Sarah Jenkins",
+                "customer_phone": "+16175550188",
+                "channel": "facebook",
+                "channel_badge": "💙 Messenger",
+                "last_message": "Do you provide HydraFacial MD for sensitive skin?",
+                "last_message_time": "2 hours ago",
+                "unread_count": 0,
+                "sentiment": "neutral",
+                "ai_suggested_reply": "Hello Sarah! Yes, our Medical Aesthetician Elena customizes every HydraFacial with soothing botanical peptides specifically formulated for sensitive skin.",
+                "autopilot_active": True
+            }
+        ]
+
+    def send_direct_reply(
+        self,
+        thread_id: str,
+        channel: str,
+        recipient_id: str,
+        reply_text: str,
+        is_ai_autopilot: bool = False,
+        tenant_id: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Dispatches direct reply via the specified social / messaging channel."""
+        effective_tenant = tenant_id or self.default_tenant
+        if is_ai_autopilot:
+            guard = guard_ai_reply(effective_tenant, thread_id)
+            if not guard.get("allowed", True):
+                logger.info(
+                    "⏸️ [Inbox AI Suppressed] Tenant: %s | Thread: %s | Reason: %s",
+                    effective_tenant,
+                    thread_id,
+                    guard.get("reason"),
+                )
+                return {
+                    "status": "suppressed",
+                    "ai_paused": True,
+                    "channel": channel,
+                    "thread_id": thread_id,
+                    "tenant_id": effective_tenant,
+                    "reason": guard.get("reason", "staff_takeover_active"),
+                    "taken_over_by": guard.get("taken_over_by"),
+                }
+
+        logger.info(f"📤 [Inbox Dispatch] Channel: {channel} | Recipient: {recipient_id} | Text: {reply_text[:50]}...")
+        result = {}
+
+        if channel == "whatsapp":
+            result = notification_dispatcher.send_whatsapp(recipient_id, reply_text)
+        elif channel == "instagram":
+            result = notification_dispatcher.send_instagram_dm(recipient_id, reply_text)
+        elif channel == "facebook":
+            result = notification_dispatcher.send_messenger(recipient_id, reply_text)
+        elif channel == "sms":
+            result = notification_dispatcher.send_sms(recipient_id, reply_text)
+        else:
+            result = {"status": "sent", "channel": channel, "recipient": recipient_id}
+
+        # Persist to database message log
+        try:
+            from backend.database import save_inbox_message
+            save_inbox_message({
+                "tenant_id": effective_tenant,
+                "channel": channel,
+                "sender_id": recipient_id,
+                "sender_name": "",
+                "message_text": reply_text,
+                "is_from_customer": False,
+                "ai_auto_replied": is_ai_autopilot,
+                "created_at": datetime.now().isoformat()
+            })
+        except Exception as e:
+            logger.warning(f"Failed to persist sent reply to DB: {e}")
+
+        return {"status": "dispatched", "channel": channel, "delivery": result}
+
+    def toggle_channel_autopilot(self, channel: str, enabled: bool) -> Dict[str, Any]:
+        """Toggles AI autonomous message reply per channel."""
+        if channel in self.autopilot_settings:
+            self.autopilot_settings[channel] = enabled
+        logger.info(f"🤖 [Inbox Autopilot] Channel {channel} autopilot set to {enabled}")
+        return {"status": "updated", "channel": channel, "enabled": enabled}
+
+
+# Global Singleton
+inbox_manager = OmnichannelInboxManager()

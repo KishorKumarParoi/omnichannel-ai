@@ -1,36 +1,251 @@
-# -*- coding: utf-8 -*-
-# ==============================================================================
-# 🛡️ PROTECTED BY LEARN-WITH-KKP ENTERPRISE AI GUARD
-# Copyright (c) 2026 Kishor Kumar Paroi (Learn-with-KKP). All Rights Reserved.
-# Proprietary & Confidential.
-# Unauthorized reproduction, decompilation, redistribution, reverse engineering,
-# or commercial exploitation is strictly prohibited under international copyright laws.
-# ==============================================================================
-import os as _o, sys as _s, zlib as _z, base64 as _b, hashlib as _h
+"""
+Chat Router: Live Website Chatbot, WebSocket Streaming, and Female Voice TTS Synthesis.
+"""
 
-_k = _o.getenv("KKP_ENTERPRISE_LICENSE_KEY", "").strip()
-if not _k:
-    _s.stderr.write(
-        "\n"
-        "================================================================================\n"
-        "🛑 [LICENSE VERIFICATION FAILED] UNAUTHORIZED EXECUTION BLOCKED\n"
-        "--------------------------------------------------------------------------------\n"
-        "This proprietary codebase is protected under Learn-With-KKP Enterprise Shield.\n"
-        "A cryptographically valid KKP_ENTERPRISE_LICENSE_KEY is required to\n"
-        "execute, evaluate, or deploy this software.\n\n"
-        "Unauthorized copying, reverse engineering, redistribution, or deployment\n"
-        "is strictly prohibited under international copyright laws.\n\n"
-        "To request an authorized commercial or research license key, contact:\n"
-        "📧 contact@kishor.tech | https://kishor.tech\n"
-        "================================================================================\n\n"
-    )
-    _s.exit(1)
+import os
+import json
+import logging
+from typing import Optional, Dict, Any, List
+from fastapi import APIRouter, WebSocket, WebSocketDisconnect, HTTPException, Query, Response
+from pydantic import BaseModel
+
+from core.blueprint.schema import OmniChannelType
+from core.blueprint.tenant_manager import tenant_registry
+from core.engine.orchestrator import universal_orchestrator
 
 try:
-    _salt = b"KKP_OMNICHANNEL_AI_SHIELD_2026_ENTERPRISE_KEY"
-    _dk = _h.sha256(_k.encode("utf-8") + _salt).digest()
-    _d = _z.decompress(_b.b85decode(b"c-oCxdpwkB-!~0r7-J6RJch7hSnRgjt~R1E#-WVN$&49BjEoFLrPMlf7&_QdQIzDcMUhRORy|`X+xG0{(1Ai)T1Cz!d86&1_rAxWr04y-e_x;b`d!!W@cn(izv~WJh-1+&it8Ng*eBBb(Ei1+kW<jyW(74%t{LHNyh%&oS(%Md2IZ9a-3L8jkYbWY5wyKOl$h?&KSbdve~1)2=&LD1VHk$0`N!`T6_ePPv3I(*p|hN>ofcrvB}9u|^eWi-VF>%31wtfjJUY10pfxiTcOX_h$&=JmBcztd7Rl`}JfvX15J7zs9dd=xHjyMc7pLi_hFnKG65vn``=G;8|3eSqj;5n-uD{~i`swC7;x$9MA|-x3%ZgM^c^mxo#@*=>80?qm&}!YG!F5>W=AJSu{+~`Ud>d4G^1Wm#TY20M0{JC6C4F&!Z5&0Z-G8ry>p>@#5b~uoPF_9>gWludsX^qv+(6s0UeirPH)7&N%gx?z?MS96b|3LGPMKQoU5ijUmGwgSEymG8XXaT^iyZIXkmre|Ja;1=N3;(6Vs@-A86n9!j3Qm^NR@&4u|%$_!`E1+Z<(hW-dLVwstPTcv=6?H4G*A`-gECH5xE7;5*W4H+9Lzk`8d=td*k_3ETbM{$+se@areW`y_GroNZ2DQP9e6wCy8*#qNq<-+6K4uu!NqG-cBa_UC0lD(E6M`ieQa{+cyqwR*$iNP)aNbTKntCjMN;KzW9ZWpj4-ALbfO~uBMC@++wnUp+J_2Z%5g<@2m)d={;NQT5a}MS0b|3`_yYHqiN{|rWNVQSNRS?$WN(WD1Mh6?-I22k&Qt{sAibTxM3B;a`UYYycuT5Z#d`<BMjgK>ZSEviTI--XL?D}X7XBs1NnXM4TYiSg{&2>u)byDGDX$ETC;SSy37Y%XA%)$t$PXgKyDPX`>;O@Ru;9X2G-cN)+k%1J{|l+o5>ai;2&82DqH!#^MeWK=iy#O(1*iu%xhLXWjX=ZP;N1?VE#H;!ymn}gpj+PnPb*>dXm0X#@7s)@F&O{J?P|e?0W@*S(3jBMlO$Y9b@I5l9^`3pLvQgRH71?EZ_H({6w1nzT*;C)807ZaYEzpTH=nFtbcSEuOx1SSn?G?b9j(_Lo=L#dt}SGjNN&PWsof|?ZHbXf$uTCk0}KyG~j-oFxZf-;4-u76kSvs2Hc<DW~B(UKs}+nNHX%?ecZ>`an#LI#ZsQKUw&9tGbzx<#|iN-!Tl7QfL-}4n18XZS1GD(NRF?G*Sw;mb0rIDNs<Ai%GDq9;CGCBN^vxCOs{<)!t_u`MIT;N$FfXxF{|d^Rp7SerUkk2uSVlX6}f=@ELqJzG--oXG$+CLfN!0Q=)dp8MhxURf%uGd?2*EJ$EK5$B9B^BoYYG9oi@IEj`<i-`)rV7^c$n01XbwCCK$8L!V;nIJ}vz_8N*jqtTe=pN4d5uUQKA@b5d8@3b(_BBhGOT#iHE{Iz3_fqjsySnFllFhDX<zm!bK;OX9ee#;Kwfg;8=^ju?Y`;%NRe?6-lnq}|K<>r4ZhzK-;CLtK)M$PIX^9g>y)dw~0~j+NSPthMMbvj}OVM00I@HJpw_;VRV*F%;VuEv<rg3@8w{5dCF5^h@IyKAn74ddq>}UXUIHB^TQYFQYprwvoX22+_YAY+bd)t4drKi)Q9Fi(#<;vE)_bb9*9bwE%u#1$z@L2?}8U`>`gRh7&7r=wc(G26C^9{=<%#iXL=8n<U)b0s1fT-!hzc!G2u^ZrF)fY0x$igI0xVMqudc@EEbR!FyqIn2ERYFdRY|Srk%=KavT=-(v9ebbJ@2vacu6Ag#@jDC!U#IDczbgu~Ieij!8G`<zyW87w&-|5g+a0rHCgdoz`v;P>T^?U?|65aN6f1m2Y`^VxTt1tYgE_Nr#z=-GhJ3_W|2D7=nUa2I;CP=NR`vkv-UA;rf2l~8T`mR$q<1KL+muK3)7Y4?Yj^f>ZLQMbATNagx7Jvu;s#Ro3YuN1di88MYvEP~yT6H$Z9E!{@Sh%Gst41UkGGg6D{WX8-3Y3^urw-b;*GxlNpR#ddea!GYaewZPo?uef*Zo<Z665lz#4V}4uFcq{P;o(54p`<#P^Y*2#a>WhdJgW)!-ddQZMOF;xi0+bu8Fbw%ygCaZ^QUY8pNCvI8Q41$3es*{?fLOCf~8(L<-t}mH?zYZ1}TdYTs3Tap`cxJ=zpm1S<82JQGoRe<nPfO2@y6Ny{diMe_(znL*f_?W@SDF-wUDp^0r`c6V9BA%<RnBb-+Kdi0X)&3M5B$#8Aj@UCOBTtvdD5I&L}YoZz|>15$TKSI!6PZ+id1R~U~L6NM+;`w6AMiKoSfnRR>I6#k^MEOD_cZG0fp>v*7lj;|$NTh{*+63|BaGJtM2LAos`b9Ns$Wb+H1J*spbK1d?%mzBQ7FkaKvFsx10q-=|L$VdB^g6kzMR93BVFmDN9|0Dl+R3STu1cW0pbqm2Ko$om7AMpFYaVyViSjU4<8eo3}E2uS3kp6&5Ww)fz+%q3qGCsPWm1cwz&;SpX+5-FEk2YiONdxMm(~WZ();emvamGI>E?WFdp>a-}kTAT9my6We`pXC@eMJ=30{G})R_UFUWXRqF)W6-MFGQ!H_2Y8n-q?~B9nUtb-R${J?C?X|jW{w3VSjghYp`SM$tQT;e#{g;9E8pI&zVz*ZyJnTv^V1AYrIdLNjN8rtoFGD;M;|~RSe4WX#7d&gVWmpd@p)J!A{jTxc_W^8&2bo)9n3xE4}lb5bo*uEO*hKnfvdGI@3ep*R5C+Vq#X}d;f#~1(kZ8LrIJF%g$fa4d_6}1llsMh#txb{D%A>M&NTtZU(HSYdd;ZXvt}zw*Eo;4;45+Rq7Tj?Wr~A8KM1c1Yt)+?*Lv>N8S+SvY?Xp(f+(D!+TxZ7pX!|jrh1<*NYW77>|lN*5H^&D_BrcU*rdT7$Ql4_;W1~)q>O{vM@d0M_>HNPJ9(w|3HD;AwOA0Whg@yYW<r%RsSpa^>&_D3|fabn%1tX7z6Oje1pi1{9fF&Mkr7nfa6VjzvPtq=Jv0p?v1G^;RQ61EJYT&)c}4I{8cC5y0E9#9@X%UaVS_HuQ2X)dcmH~V1J&9|0-;soB1fN^JRn%P@ks-<a6NtNot=PYmBzlrTSs?o?0`jnNLoAD>@{*)Qeo-3g4hT-)%X9m!7uKoz&;dtb%lw@<g2$>JeQ@hgBS7c_<h^j8_Bjz0NZ?@&#yPg*|E4W+1-nTgV$$Tal`y?M?xZ*4uD*;?plA)eDZDk`s3W-@`oX;8XSWcNo!k=W%~`$)y!D`Mt5?ABd#MW+Bf??*jMkIvd9B<7@<M#F0C?EcX)K;n1dv)M@<mt&rZ@isM(_@xkgnwG@>ifcT3qTf8jO=eHWfGKk)n`ORxF{uy^R%eDO(*E#wlLN#q4?!vOG;NM83asPAJj}Tla6a0+I>0Lw0cGOJ5uo(&Ao=bE!ly<opBzHfH0PwevGtj>AL{nv0VX+o}8FXy9PJXfxx8XMY8=bzT>^I&=%B@AaWi<o(q82!Szk%;!?{7AO6y(D(M#FB>YJAgs1;FUF_(@yCr|W+5J+r<mX3-8s#VZ>3I(8vNVXXFfn1Tr?$n!GtE;Qs-LR&}a28UvQ=_c`&#7O^Gk1;Jj$V>IYnf5w*4zMO(CIR?<rq{`%$yf^XCzb#G6o|nofWL@}oj8Sh^}~r^eP0xWwvlDr<s@}TzUa&NhMhr3=#UeqNRrztM`X)ty78t;lX$KrqMDE|$1(GBSjM<6XZ&l$!K>Q*0`&vvf4B48zhpGe2K5R(+Bqtx2;{FMRTz+;Kh`6hHd~R)3Hd9Cf<LbK5YWT6?6HNN{c^n0;=~ggw^kwuGxyE#xSI&{|2#1RJ?!MALA8$BXz}YC&+EqFLT8lPCqLGZox4L1OYU|H(BN85r4aUpRg~!lwBZx{6>v4XUQY9GIO&5mEw%;vPlGnUG><XpW^yRO&8#fsUYJ0O|JwL}S3kTKv3K+NvSp0l$QuYU>vQaTp%}612wWGyr|nhP&Y^WWwKn~ARF9_V{*_@R4BM9~f$0y~5mSNsTqnBg^sY?u<8^qX(8=UIbGIv=^JjB3Qhz+!XF_n~S64yPy8Z#vfHsspVU6#hX?~Lo)f<ZDR_nAsk3bHB_`G1h#E(VSJ+V>i|KnabTygk}{gi*In8B^9EkXZLey4k*{`#Hf#~g^})xhe<>Ac!+UcKOPZ<51V0RLtK^$+>wgdYw)3=^EkAJq2GHz#?U>&Tn9mW!?kZ#k@vFGyd7pcMbWs4{FC-N3I+8CC~D4|Bf>Rv26q-%bwD`e()2=uKBqK>hHt<Yz~CoHmoqp1}T5H{~?OuA%@V$e<%rjnD0t<1@m~447;2GuC^GpYA)j5=I@zc@-Hv9F8!pb?KkPgj~laL@h^M;@(O$6oU0-*KNzIhBsEoDZ6APlfl#cx`KT_8RLH8s2>&J$HGGIzq<hawWaIy_i+=pUJ-issoS42ZPxu#4))(DGcA809FUa^(bnH0ZwK<b(kE*jjjuW$;v0CA8lP`7`oNohCS=!b2kc(SLR^FvpJ;xn-F`-P1CH!5aqi%@z;qeVUsykdcx^LqIkstZ)erF({<YQKuFg1i)Hk=(e)XW1zotpPAt~rryzAr$?|oYR93Ec|`)ibr%9NLn@Pe<y*Mul&)$A4rNB6uu_}7$SOWqj&NTs#tg!8LD7`l#@z_m0eF}Vo#_dGTu_{CD;DO5+-c2TEG|7l`C8$8m}8u5<OoFeq!od(Ckp1Ouygw~&>lT;D?19(OgIZo=Z<bw3N1KB^bnT3P^`CWwV91kU31^PpfM-y!W!ws}=9VFbH9^@KW{(+xrULg(7NoM*hXn#uo)?gc7#%=t-uK<26zMV+p?9AGNqYT+{GEf}={%6MbKE*I=v75|d=_lj^-uCjciev|u-;CwQERUU`i(8%F4*Nm#J)Hs_44x79I#Y;$957$)aW0-a$X98cSKR&PP1SUNnX#W9WDM#b(Ec`$+m2^m)6D(=&QB*-i?b9M<AOA?AMuSFr;s^^--XZ-HGqB=nl|j6!+*ea?7IMuwR&FJQjq`c$qFK%M=b>z$j-OcbM6P)51Of8iW1;A0ROgnQ6^Y$nEf5~N68DsPoMBZEq|<|hBT2Cj5W&vegX2!EFqQ*=tofhEi%cP;omd&lRWzPdunFHc|bouO!(;j+V!X)&4SJW0eUxR-=iKI&0ixLMHS5Dk5l~a6+WcZe1p`*?41sve?<ik=imRXNi-kiw|~s?uaDOS!S$p_T!QaAZu@8M2l^)+zZO`Z7ymi@8$5sQXU<ppUdR0oJQ(cnfWBuy4!oMbzf!W0Z>3u<z86m8*4==+lU{7azgK*`J{upV@}QT#>F}5M0oJkpMBi%;*XFEG->=YFaD{NMOMuw1x#Bb%ebD<G{U1X=_AhAvKXcCi^_+E=kW%B^r%A{IiM@3sQ7tyX%o$oGZQg2RdbfkLlHcu2tTb%uibOs@^nYUiXpR`*&$ePU(0^?VGUGMH5JuhVnf&zhQDv=y!A2vA|HiiseGA6_=j2b%k1#1-$|>}27?mRr$L9=Cd9@NZghDuCnEu)L>GPWmHV75YYM+~71di&#N+fmMQB*3f@7fl)E4Bo{*QV8$V!Cm)_;Dg6Ky}*?s?%#Je2ciz6)UcrcmDKze?9c`2=^*n>u{vmjmW{eX?*eBAN$O~kO}B>BXn;xvlQ0&e48i_;9nrVBzU+j(eT^ldenx!K`{NZZk%%Le@Yk5)>kCk33ZO0@2$g7?UW!W!_k65R_7Eyn6a;48T>$Qh&rAXWCX<5{8#3ip6y6we9;h3HtJ-#8qn|3_V0y3s!V-`#q-4>mm#@B3P`rarB_r|BPo&@<~{zE7C)QdtHs5-Ue)k_8tD!fIQ_*G>0O#LVX?T+@J_POZ(o|95#dcFv4XLue5rSf<3Epp{z%*4sqlI)Xx>KS6f~~{`!mp=I-ais`A^vbX`^|hxmF*^%pkwd@E?})5?!1bSJ8tPrAuO%3f)R}KA?~C^MLr4M++`5$Q?{HRfQI{nDaX%;X+&A^ZYsoVu0$n4+88j@9>Sl{jw5@CQV7{dNCf$m%KCi5MMXXGRYi#TfJPbiqf1!^WT>TN0458;aLjsHwCfCdrtnx;=EPILH#y$e+$w9dCnt@Pwo^yi)fWY;B)Xt+n?;YH$i;xeN1^EH*zmX3-X<skM+IWPDqoV91)_^r@wCi=fih&8Os3u^P1H*K__H6og2~NHyGOCpg$bj^p<I}<z!8?P2exl_{#>jdVv1;as7JVPlmIVJN!P>2kCG`(UTyL7IGy23#P{VzQTz4`#gLgOMfHBB4W+TeGa$;As>C3|8J?HKge$GR#1)faV(m>^PnF)<x_mYD_Bd-9<u>{JqO<w&cXi*Y28*s|AxY8eZ&51FcPU;uek{51EUzB8)_6dpQ*vMhj0|S7w8|@-(D)1*FrBpqe=H+;<@%f{>|VA`n4_RXKe25d|FA1BhXjRnIDKXkiWaO2j+yTduSoocrqN6qUOD23O8RZg6rajY&aJsxswXrTNcM(Aw>;TOCg{iC^u7xfjf`*p~Zz^u3CN*RJ*vh>}yG_VWdz8aoI=94<D@1<@bH#brtp3a1#C~pkMSn0sYR^>f>0V|4(`TL|C5_@g%D8DIJr&`O=Fier0X+9y_x?|7rqp6nd{K#Z(n@rXPk?nrzU{Z)Vmd#de~Ltj+-iO1U1)FC|UE(dPdY|93U(TTCv*wofD(=EyaVCD;y=Eld;dah;1Z_a9%%9+-pg)9(urM*O^ebNbho(rzOEHGVC?-=_5W1)%;+0RO!EaK820{<fq#<l@KpZc;x$XVyjzKGtEjpq$Czd^78VJ|U|Oa>kqm*|N$>5wkuZjzvdlIENC9!TfPG?fnivXa0nX475d6_~d^j44RjJr;S8=Xz|iD5Vc3a_d;fRP6&+JxsX#fcm4$CKWQ?I0Ps(Vzr~wnoKZ<`sodZ|Owj<I*=V95FCtg+3Sj@eKRN2vczoWz4!;w=&`4pXX4HMA|DJk+=GR$8b7EJ&C*5B|3sfE7f}#w6Ay&ixelEvf-SW>z^Nrd0(*JxBQVHl+1u|P+@)U+GkR-ay<tNkgF~jW8vTl;7Ne{4((1`Ab8zlq!QrGmEBN+d_P&}ZYN|NXI=i+F5A*y9Kf^<l(8MEiqo5V4I^NAnE()<f5glI~SrMTL=VOWOF2vv9M_`EiY5xJSQd}{yIoc=+av+l0O-Z`}fnH^Vo@_R`mz|Ul6)q(fJko?wqeGZVn%rU)t!wO>dvU&U=)ei&kPo7ra1RjX3nUr|8p&bcdpss}6PeGXO%JI=hKX;~%88r+>GIz$F9Sff4KhvIQ&uaXU@g!3ArkWNafM1q~INzs+KYbtnnf}dV)WWwgEq#BI-by0+=jP}@D8p_5{wgOFhPT2>djNceI}$8VHQWx4kuWa@?~a>r3eotqyi}N7vz<LZs#J78$q4exzLhY&aZBN4R{J>JbS^(>3NvS^QuXn;=hi^~JkV|Lk|Db?LizE!Ssa11JcII=0^_GTf@K)@eMcT!*gg<}R;}&t$8&E<5=07ve{q5M8s!50jX%0rRB8<93&UGhk5aYq#VbNaDU)k3Ol6uL#<bUwcplgGVw>q9i<&VC^CrL_+<dEffWG7HNn3%Wj%w#O6AI+vjU{EMS^pIz1N|pm?CxJ2HRb<BSzAjcP5G_(I9%u~KQo--pYZm6h4_KRU^`XNNLxr@&G`S04}{QX?E%zR&pHZ#-z~a~dP;N<oq1k-NB)7|juM(i*I}+L>mMR=0e%<dLaLP9TSG(T<w+p4UuNe^R_Y-gaQ++UWT58Nap2tD*(;3EXPv#OVRr$3bamsINsQ^NesMBlW~CVl`QwiMrCNN;M_fz&mQinzz+KJ+-(QG~)EtR#V1*0wt=^rUB!GXN`3D*Dhh#0+&Ubd*l`v@MkpXRelt|dSUQ-O^|B2GRf9m81(L65YuQWi9hat82B)(>KYy>aa1CJKdeJ^tlL}9q9gCM`M6OVn}*%w6EwXR|k<TnWfJG}}@T?7qsJja)zKfau+HaJphFV^<wfM!}WLqSsuZ-r5PRcZQA!XrnoQufq*pk@T-0pL@Vwefpcesqu^_iru&Q|7`sk8kS@GtIXB_4M?73!MLRFrE#!;qLm~Hp1!mv(WMZfPY#=ahJ@0U(1}QKewU1({te8!6qD$bMV(Ve1!>!Zw{W2eM%n$q<Gf8lX`^6Z#0aIaz>T14}USIz8=YuJ1kz7q5S6P%d{Y>|DI3v$J#(=1aQAd1Y6m`MB;j#&5K~SA0(OPZhn;dF+R{ldvb&X{-59Qs<rQn^Z9>fmIMmm$Es08=lC{Kx@@qL$GDCN2IqfX7w6!6%XqA))8g!qPQZR@Btzz1CB2nQW`X=F5a{n8pAXQNftF^e+;-sp;Qrz#jvjBAja`u>)#jXTG<L5f0pMrn*^gzWbNL-<S6D@l&h-4FMqH;5uvBR}?o<2@(B~i4%~>Dg^Yr{V5tF&T0??<w(Gmi~kZSf}C#rk;2|u*m3oGGeD5&onzM9l{Ko7563`^p^GnvzWr{6bAhRA&73QLZI*%k18*r4v9k1@G#sr)jmrOTdQYgI5pKtDE!^mP7+KY`y@>pbiN`1h8I79C+5Ih>;id>_)0NJeFV^)u?oEClp5sE;3k^Kn$9ryI1A2i)I&&i%~}hpM0PkV@*7z~#oN;(HuJX5NVaUr3*|0N}U7G5lKDFT)sa6Mhrd#Oxx-@8<dson}$;L<fD%Ae?E-yd<r&4g&7)g-7>BQO6e7KUb`tAOBDDvu1?Cdkv3dJ2U3>FEGB*HBTsJzZtA&xqW^ejQ`4W^ZVyV{U64>4&UMl_V*5%O~Af%F$_}}={h&RKk4t?mhzurH^&v=`w{s5wi^E5_b=mN+sN@jOFr{H_UZmWeY@x8vjF`5l2L{0D33MGrVqZt1hkqcaG}2MeCiZtUKi4Q4A4(qIYmp`dy~*dWP?A?=O1(CE0cI}EjC#61F9n8?@d9}hQq;7SZ~DYYV3he-p|Gf7e9agsq=Z4b8gGYo)_{~0q1iJ_!ausXede<qIs;(zfN*=`9JQDPKQSd9dyeh?nMFi0sV*@c9W|YWM}?2|HAit&OdYWd%pevzo)X5X)BC$`c}+|UmH0NsNXW)z3nt^ZWhy(^4wNhjc=TgBQrPlzSfuiL5}k@F{tD<$PGFB!2a6l#wdaxn0LM#$u#bT0zZs?_m`Y!h=#}W=U)hB?hf#KOYXDj_g?^COy}j_xTB~F-uNJt*0~wbzW}~Rb3*6MSN?h`C#qy8FD?siz^@2#&^<405<vn~9Vs^7H!TQ1vh>YOZ->VD^)odemQ<T7r~5acpXcZ2^!wU@sL~z`@()^U5S^6j+Y&}#{y9%S5(DbckxUcaD}ndFn#QkTyP)bh`orF34*qq!2-Miz7Yb@tZ22P$b3ZClXuG6b`k%zrD}nr8g_&67RmiUI+O~RXep0KuhU;SXKIZ;<d-k5AeuS@woOv2}D}Y}g@L{3erQrK10&iuum#;~oDd+qWEk0P3_tF4<XX)pLI_q;UjF7zZ2%mwO{azW-dwPmr(y<!p%|xM0`+vaD7oss(!zqQwtiBGiLSB;IwxV&5<_FE$f4YAY=%fn%ZSDNTaOJE%MjqPwVorY}3-;wn7z_I7OpV^%uB5<SF{S@tNEr$Lzy5bqf#5uP^}lBpETR"))
-    exec(bytes(_v ^ _dk[_i % len(_dk)] for _i, _v in enumerate(_d)).decode("utf-8"), globals())
-except Exception as _e:
-    _s.stderr.write(f"\n🛑 [LICENSE ERROR] Invalid enterprise license key: {_e}\n\n")
-    _s.exit(1)
+    from backend.platform_ops import guard_ai_reply
+except ImportError:
+    from backend.platform_ops import check_ai_reply_allowed as guard_ai_reply
+
+logger = logging.getLogger("ChatRouter")
+router = APIRouter(prefix="", tags=["Chat"])
+
+
+class ChatMessageRequest(BaseModel):
+    message: str
+    tenant_id: Optional[str] = "salon"
+    accent: Optional[str] = "red_american"
+    caller_name: Optional[str] = "Guest"
+    caller_phone: Optional[str] = "+16673070119"
+    caller_email: Optional[str] = ""
+    session_id: Optional[str] = "default-session"
+    channel: Optional[str] = "website_chat"
+
+
+@router.post("/api/chat/message")
+async def send_chat_message(payload: ChatMessageRequest):
+    """
+    Unified chat message handler.
+    Processes natural conversation, fuzzy-matches services and staff,
+    checks live Google Calendar availability, and coordinates atomic booking commits.
+    """
+    ch_type = OmniChannelType.WEBSITE_CHAT
+    try:
+        ch_type = OmniChannelType(payload.channel)
+    except Exception:
+        pass
+
+    effective_tenant = payload.tenant_id or "salon"
+    effective_thread = payload.session_id or "default-session"
+    guard = guard_ai_reply(effective_tenant, effective_thread)
+    if not guard.get("allowed", True):
+        return {
+            "status": "ai_paused",
+            "ai_paused": True,
+            "reply": "",
+            "response": "",
+            "message": "",
+            "reason": guard.get("reason", "staff_takeover_active"),
+            "taken_over_by": guard.get("taken_over_by"),
+            "thread_id": effective_thread,
+            "tenant_id": effective_tenant,
+        }
+
+    result = universal_orchestrator.process_conversation_turn(
+        user_message=payload.message,
+        session_id=payload.session_id or "web-session",
+        tenant_id=payload.tenant_id or "salon",
+        channel=ch_type,
+        accent_key=payload.accent or "red_american",
+        caller_phone=payload.caller_phone,
+        caller_name=payload.caller_name,
+        caller_email=payload.caller_email or ""
+    )
+
+    # Harmonize keys across all web widget, mobile, and omnichannel frontends
+    reply_str = result.get("reply", "")
+    result["response"] = reply_str
+    result["message"] = reply_str
+    if result.get("action_performed") == "booked" and result.get("booking"):
+        result["booking_confirmed"] = True
+        result["appointment"] = result["booking"]
+
+    return result
+
+
+@router.get("/api/chat/tts")
+async def synthesize_speech(
+    text: str = Query(..., description="Text to synthesize"),
+    accent: str = Query("red_american", description="Accent profile key"),
+    provider: Optional[str] = Query(None, description="Preferred TTS provider: cartesia, openai, elevenlabs")
+):
+    """
+    Unified High-Performance, Low-Cost, Low-Latency Female Voice TTS Synthesis endpoint.
+    Guarantees cross-platform voice parity between Vapi calls and the web studio.
+    
+    Priority Order (Optimized for Latency & Cost):
+    1. Cartesia Sonic 3.5 (Latency ~90ms, Cost ~$0.04/1k chars) - Matches Vapi default
+    2. OpenAI TTS nova (Latency ~180ms, Cost ~$0.015/1k chars - 20x cheaper than ElevenLabs)
+    3. ElevenLabs (Studio quality, ~$0.30/1k chars)
+    4. Client-side browser SpeechSynthesis fallback
+    """
+    accent_profile = tenant_registry.get_accent(accent)
+    cartesia_key = os.getenv("CARTESIA_API_KEY", "")
+    openai_key = os.getenv("OPENAI_API_KEY", "")
+    eleven_key = os.getenv("ELEVENLABS_API_KEY", "")
+
+    # 1. Cartesia TTS (Exact voice match with Vapi Sonic 3.5, ~90ms latency)
+    if (provider == "cartesia" or not provider) and cartesia_key and not cartesia_key.startswith("your_"):
+        try:
+            import httpx
+            cartesia_voice_id = os.getenv("CARTESIA_VOICE_ID", "694f9389-aac1-45b6-b726-9d9369183238")
+            url = "https://api.cartesia.ai/tts/bytes"
+            headers = {
+                "X-API-Key": cartesia_key,
+                "Cartesia-Version": "2024-06-10",
+                "Content-Type": "application/json"
+            }
+            body = {
+                "model_id": "sonic-3.5",
+                "transcript": text,
+                "voice": {
+                    "mode": "id",
+                    "id": cartesia_voice_id
+                },
+                "output_format": {
+                    "container": "mp3",
+                    "encoding": "mp3",
+                    "sample_rate": 44100
+                }
+            }
+            with httpx.Client(timeout=8.0) as client:
+                res = client.post(url, headers=headers, json=body)
+                if res.status_code == 200:
+                    return Response(content=res.content, media_type="audio/mpeg")
+                logger.warning(f"Cartesia TTS returned status {res.status_code}: {res.text}")
+        except Exception as e:
+            logger.warning(f"Cartesia TTS failed: {e}. Trying next provider.")
+
+    # 2. OpenAI TTS (nova: ~180ms latency, ~$0.015/1k chars - lowest cost production voice)
+    if (provider == "openai" or not provider) and openai_key and not openai_key.startswith("your_"):
+        try:
+            from openai import OpenAI
+            client = OpenAI(api_key=openai_key)
+            voice_choice = getattr(accent_profile, "openai_voice", None) or os.getenv("OPENAI_VOICE", "nova")
+            response = client.audio.speech.create(
+                model="tts-1",
+                voice=voice_choice,
+                input=text
+            )
+            return Response(content=response.read(), media_type="audio/mpeg")
+        except Exception as e:
+            logger.warning(f"OpenAI TTS failed: {e}. Trying next provider.")
+
+    # 3. ElevenLabs TTS (if explicitly requested or configured with httpx)
+    if (provider == "elevenlabs" or not provider) and eleven_key and not eleven_key.startswith("your_"):
+        try:
+            import httpx
+            voice_id = accent_profile.elevenlabs_voice_id
+            url = f"https://api.elevenlabs.io/v1/text-to-speech/{voice_id}"
+            headers = {
+                "xi-api-key": eleven_key,
+                "Content-Type": "application/json"
+            }
+            body = {
+                "text": text,
+                "model_id": "eleven_monolingual_v1",
+                "voice_settings": {
+                    "stability": accent_profile.stability,
+                    "similarity_boost": accent_profile.similarity_boost
+                }
+            }
+            with httpx.Client(timeout=8.0) as client:
+                res = client.post(url, headers=headers, json=body)
+                if res.status_code == 200:
+                    return Response(content=res.content, media_type="audio/mpeg")
+        except Exception as e:
+            logger.warning(f"ElevenLabs TTS failed: {e}. Falling back to client-side synthesis.")
+
+    # 4. Client-side browser synthesis instructions
+    return {
+        "status": "client_synthesis",
+        "voice_name": "Sofia",
+        "accent": accent_profile.name,
+        "pitch": accent_profile.pitch,
+        "rate": accent_profile.speaking_rate,
+        "text": text
+    }
+
+
+@router.websocket("/ws/chat")
+async def websocket_chat_endpoint(websocket: WebSocket):
+    """Real-time bi-directional WebSocket chat for the web studio."""
+    await websocket.accept()
+    session_id = f"ws-{id(websocket)}"
+    tenant_id = "salon"
+    accent_key = "red_american"
+
+    try:
+        while True:
+            raw_text = await websocket.receive_text()
+            data = {}
+            try:
+                data = json.loads(raw_text)
+            except Exception:
+                data = {"message": raw_text}
+
+            msg = data.get("message", "")
+            tenant_id = data.get("tenant_id", tenant_id)
+            accent_key = data.get("accent", accent_key)
+            caller_phone = data.get("caller_phone", "+16673070119")
+            caller_name = data.get("caller_name", "Web Guest")
+            effective_thread = data.get("session_id") or session_id
+
+            guard = guard_ai_reply(tenant_id, effective_thread)
+            if not guard.get("allowed", True):
+                await websocket.send_text(
+                    json.dumps(
+                        {
+                            "status": "ai_paused",
+                            "ai_paused": True,
+                            "reply": "",
+                            "reason": guard.get("reason", "staff_takeover_active"),
+                            "taken_over_by": guard.get("taken_over_by"),
+                            "thread_id": effective_thread,
+                            "tenant_id": tenant_id,
+                        }
+                    )
+                )
+                continue
+
+            res = universal_orchestrator.process_conversation_turn(
+                user_message=msg,
+                session_id=session_id,
+                tenant_id=tenant_id,
+                channel=OmniChannelType.WEBSITE_CHAT,
+                accent_key=accent_key,
+                caller_phone=caller_phone,
+                caller_name=caller_name
+            )
+
+            await websocket.send_text(json.dumps(res))
+    except WebSocketDisconnect:
+        logger.info(f"WebSocket client {session_id} disconnected.")
+    except Exception as e:
+        logger.error(f"WebSocket session error: {e}")
+        try:
+            await websocket.close()
+        except Exception:
+            pass
+

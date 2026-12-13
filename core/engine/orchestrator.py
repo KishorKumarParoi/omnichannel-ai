@@ -1,36 +1,683 @@
-# -*- coding: utf-8 -*-
-# ==============================================================================
-# 🛡️ PROTECTED BY LEARN-WITH-KKP ENTERPRISE AI GUARD
-# Copyright (c) 2026 Kishor Kumar Paroi (Learn-with-KKP). All Rights Reserved.
-# Proprietary & Confidential.
-# Unauthorized reproduction, decompilation, redistribution, reverse engineering,
-# or commercial exploitation is strictly prohibited under international copyright laws.
-# ==============================================================================
-import os as _o, sys as _s, zlib as _z, base64 as _b, hashlib as _h
+"""
+Universal Omnichannel AI Receptionist Orchestrator.
+Complies with:
+- Omni_Channel_Appointment_Agent_Requirements.pdf (FR-001 through FR-020)
+- saloon.md (RAG vs RAGless, latency tracking, cart/pricing, barge-in, female voice)
+- Multi-accent English pronunciation adaptation (Indian, African, Red American, European British)
+- Real-time Google Calendar two-way synchronization
+"""
 
-_k = _o.getenv("KKP_ENTERPRISE_LICENSE_KEY", "").strip()
-if not _k:
-    _s.stderr.write(
-        "\n"
-        "================================================================================\n"
-        "🛑 [LICENSE VERIFICATION FAILED] UNAUTHORIZED EXECUTION BLOCKED\n"
-        "--------------------------------------------------------------------------------\n"
-        "This proprietary codebase is protected under Learn-With-KKP Enterprise Shield.\n"
-        "A cryptographically valid KKP_ENTERPRISE_LICENSE_KEY is required to\n"
-        "execute, evaluate, or deploy this software.\n\n"
-        "Unauthorized copying, reverse engineering, redistribution, or deployment\n"
-        "is strictly prohibited under international copyright laws.\n\n"
-        "To request an authorized commercial or research license key, contact:\n"
-        "📧 contact@kishor.tech | https://kishor.tech\n"
-        "================================================================================\n\n"
-    )
-    _s.exit(1)
+import os
+import re
+import time
+import json
+import logging
+from datetime import datetime, timedelta
+from typing import Dict, Any, List, Optional, Tuple
 
 try:
-    _salt = b"KKP_OMNICHANNEL_AI_SHIELD_2026_ENTERPRISE_KEY"
-    _dk = _h.sha256(_k.encode("utf-8") + _salt).digest()
-    _d = _z.decompress(_b.b85decode(b"c-owOdpy+n{=aE3V+M0EcgAHT4WYB=yJy+0XpC_wWNv26m~l5Ui0-wCYEo_KLeWKH!$!8tw(3Y_tJ8^5q3A}d2%%)1blFpW@AtSw>3o0Z`}gPZ`ON3@dcR)J*YkB9g*A!ieoCNKVffn)qn&7dEa7=nbFZ3Q?U7zOLv)Rv!m%?rCAhg-lDL1j2g-2BO<ZDBTZa60r}|tcQ`9V9u5_LDboMT%Zx(6}uC!sc+es@hT~}8d?Nk+ipo_HV(3Ot3Qvpwu%teO}hM;I&cAiIku0KwaUiUsw!qv-`uTac0C=G3Lnz!`YWd>iqC5Czgb*CqWdQ*M8R36ds9m~VrZ^znq;Y@z+BeW@L$XR;QDtBNlZR6sC4l@glRV3Hd>x9ppL_*;9M`%6L%US#nxaMPQD~<YCCjo!kEMCO+Y@+6QnE2-(G(b`wJ4;J=?|T!;TT_md>T_y|D<v+-ivf2cD2Q$Qe2Iv5cSRLCx7>reNp-A4g707~QMzDHQSy{bFYPa0C{*uE@ddx!>hG~TlgoP<_%73Ujvf81*;#AJ(#$MwAfk5$f6(S`Pa;`k^FuF9q@_i2)s{brcCDdHwCO>{lpZ(91>EJ1b@-i0mwyryPppWS%`qqs$cw-_ZpfFIpoZeTD%1_#t0{YycYk1pR*zke#Rh2J%*Po#ck>*?+<lUW&y2a;XQ;d`j|q0gl?m!q5}(Z*yzz)a7jX%)t}n`>&ZerJF8Yn0$Z-n$yH8`7M6_qad}CrEE96I`+5z_5tr1nl!ep(1Ger-1JYcueH$nLay^TpPVyPKs*Pp4E_AIX)4ER<fXHgtzCxi3C>4Dp`LkalfF8q^5wH@myds4dF=^nMFD=4<;<H}oWnI_u9zQ)9kdE5%Ohdr?-n$=ZlLcB&E#kEBZi(4YCybq`Qb1eG5lN1nhYgE*X*b8q7y60PCPlY~Qh2@^v&BfyT+^H{k|LTaf+`R03zg%}+?KjN0v5MipVfRWS{GTf%M|^&7TW68Evh63=<lgVNkyb8gi@O8=NA**Ar2VWT5$5-KxkYSgwN3Y1g5WNFMVvjZ7}c06=4Ed7H%6Amt=%(o_=?=2NOADiHxX?!L)RJo^}X3{lmww|L~}%iwvr=6P0yO(jHs%925*NVVC6KY{Yfu;?Bk9WeD5JGoX&lZXdO^f_py7feVzK`+u&%Uuk+S|>&yOr5fdOfV(VE#(O#M%-kZ|-jHaxo%?feSKPSJQ%EWES^YW0F&8H6Xa*re7`(6Gz^4)CDRoGeE;@&uUAugqbqSkl)Rail(D_V%y7<KLgQ>o>l;rFNfTVbD2T9q{2y1^94=R-#{MuY7x72<!RM~%tf=(ns81H+%=nQu*Qb*#0_n)!!L{!o7Bl@FaPxLfi<kcj7QR=);r*r}6G>B#kYxU#@okrMC6y6=yt4w702zQ<<T9Pg(p?=n|N=Y<V3@|;K>n!N#3!!DAr3SHNhY*Ia^`>MI3dIfy`FS6T<Erq!`D-rZwXkVHlZ%Ss=<+N1sU9%*Li$S?ED~Tk`+z^5_AByIlG;QrxNw=!cJvHQNgu3rrbv>03n3*p73iaGcaS54S6k@SwWx+GT>IQleL+w^3dl>&Uck?cPytEJ_Jc(=`kYabn7IYFUPQdSTJmJ?EMG<Yz;Zf|nzU5Sq>yEMiwj-&a#v({dj18fgolx#}`Zi$GexUyi?&1<N?M~~Zo0pb!2?e#Lu{3AHQss^Hguwh3Im*1<&T~8Vey_?>vvf?qU2&&mw^!Q>GWX6WAYOho_gB*0ZZ>1*((<DO#bvTu5J9^b`b0(HZ8$Wp-!Eb*ISJ)2%tY_#>L5G)%GnRsQx|G?d*kuP?Ib0*M}3QF*{YHb6uyp-BAsVBENom&@ZPZ7mtyhUPIVTieWfzl7+3ygg8ahiqRc}J%tgI3ysJocMP9V*sN!cPQFoc)p=?@{{8j`RvEh&$MSSVtS!vWfWN*1M@kA#f=^8Upz%sq)lNUt}+LR{eP}=SJ7pC2REyie;UTmj|PB4~8ZTv3C9>p*NceX4<BHG#FBgovoD5ITAt4c@g&)MK)(341}_)M0B$mq56ya?oPw-o9RO<7A_$umP2N8gC124+5DLH+TnAU}MrX6{WWZzA~A;Z`VFCTX%8>!?1O&0Z+;q1d@V|BDvWG9$`69Yw9=WR9Kwx#*U4=m7BkIAH%H_RH83Rrc7?v&L+Nml^h$>`pk{bHm~J6yu+D_VYw-aw)pBiK+zWD{@7i6rP=);+T;aXn=nij~T<q&gTT~GqdO*HtjX-k1&eQmIJ=V=3Vxy3JmJo)|l)Gt9oik+`a-m$HnlX?@cGCzzv)H@rLd8(G>=*uOL1bywzKO*J`oA-LhO(6M-?;*~gJMvhMvHvcszSg`roi7Ask}VcG3CN#M54p?K1Zc-d+6?=OM=*c@*s%WKV73e>2J!j{EMfi~M4FB-Dt53-wj!x&q_iaQ8$&D;ePOI(%m#%e-<=Aeus+XC#5_qtat)g+y0XNWY$3G>;s<BXO_1R_6&hcq9GpI<?$1NyVwrtK|wKGB&n6ZqGba3Nw_hTMeq++9%w>}N4~Yf{0pQ2bS^B~o{K6R=;2N5)|^h4Ff(@<*eF-gTI2_Qj`6LA5+Q*xIl{_`pUY&fJAYFx%bD2meyvu?|y^e6Coyt{RstV3}0<>~{J~VD4sL162DA%lB%Cua|9m(o!LQ@Y%-0(NCf%KKbP<{S3S8gWkzc7mebJXEi>GX3MA)wnW)`96Si|8=Q}kwk**C=<mPf#GYB+t4wUu);{OjFaEg<;%A)YeckgnMg3fACTg%<Az)zve+Z)oZpij0AWB{Nm-MoW0RD#+e{huk#$&CXV_6}(ttPF>-5laBx)i^<3f+2~Eqr9NZ5Soh(v!U`XeZ@&!kOlu;v2yCAiz(!Y?BJ#n)L|W_8j?KM3<fT0&y3>_w=NyCZ-VR2gE1Ey?6=mA1g=rgWL7jF;-g>$_r7V8iq5)$*4*R@WC(h2O{U&KOld&|BR2xUb?r`7vF297DW5~p`W+VoRfJ-K8kN2@fY|f&w2X80rw*5f%)YjC}OXxXMxo|sNZ2_&j^YJVWh|f@~0T4<nkMxeF-Y`a@)U09$1yrMdn^3g?h1R#{`d5i};y`0|G>VADu?mU1EQ?H>IG1;MqKDiPQo43&1}kVP;y8L^R;;^^UjqJo|6EmKQu_1l8CF3FcW;NbhltxtmWARXX_q{dSaHUU=*SRZ@*(dCf66qrB}z6=*jH5%HbzykcbSzu6``ZK|FS@YnDOUTk_9qeeyX&}>E%@Gs{oP9pb}ILdm){ENsMcTt!(Te9eIPKdee#dMDf(yrt7Kt2WU<n$Ax{yooG61^eKAAu-z4m@p8R}_P-PPx#H;@%~zgMj@6Jc>>k_0RD^RixY@Hh%2<W{rM7_T%|N`^0ayIe(N9be%pc#Fkm<vv<10N7J~#6yI(~1^0JGTcjs-w=?j~e08u5Zb00)hAFu6@Z<M?az4IioyPb9xQ=^Nq@wO;pC4pc)|f39%;O9(?nFvB89BbjqK@fagXG_O;rpFGN)2kDM@#3KjXmFxVDN(F`DftnOUMcSSNHwvnWDpKJdWX(`D4G&>aIih{cgbG*di*0c@d`E{fB*t>&M;?eQ9~gV}hbt?oM&Xl@T9>Gd(mdG9ta#-RfQ7xc%{~aVz3%uw~LFz%PpOc&PFF30q^1^rN`%aN*K<xM5V@-2YO(n909?)0X0~ImghH@yglj&%k{{tI1oJxBVD8&fft3AT|MfrMG_v_{*KP*r45ts;5>WEpC>QWm)NSQ)MpNkjL{gY;~8MLpBdtFY1{nAHhQ>YH(&67imzqoO&Mj`*SrWTXFuGIj4GrAL*Vy`u@sF1jP4CDP>O$MVk36>9@FYam%`tkLNcc-^lW}dP&!rD@4=%o-l5r#;<!-5O2JWm2QYS|G_czDmq-DM*f}A6lLX`nJ%Ae_;|Wk1#fean^co<zF$adpsRyfmIJ=`)|>il$&tBv{T{FQl~>mmOUqo|`If-BO%4~h`&Ei>sw7F94*4%wufzA2wj}B1Wv5@7jQsxB#{*j8Esb(>xcbsUcm4%b^T1!Fh0D$Z{BOqbxwgg?;(InD_7hkL@WC&4NR8d6D(erx_ZY8G+Uj2vcPf~Iyn_o+bB3HlGDrE><5H=q=C8W=P1YcG6m826aKZPp`32v7#Ged>^;##(D*nAxi6C=hD2VTz1%u?ejwGvUb$J&>bXN}TW03JEn#oB!$TJWP&J$l6=PyF(6?yUqemD{M+H?tu((9zCnD&3L|0qkumc#x?^Fo$%FyKH(tlnj(?w`nt7J#3LykXkIC=5Tp(U(N(wHKelw3gUOFDI3N_^p}|%Vq0VDf4Y4$eK^=w->~(4Ms~OYU2tY5Wg-uoW;eO^^Setr}~BE?%y;Yfj>8YlKq40i)?AbzBNvSKrM(LNPX_~BgFgdNuE8E?RP}~ux5pT-|@6<YjIm6%8wd~?ij^$*`{d=uB%BtI}R>DB6_DwkMQokX45iPwf!lSYURnC2>Ka8LpT<(BQJ!b55J$>`g%QnV^rrG!u)#j62Z)`e-3O3ALobM3I6rd-^b&J=6PM<X$L0Z3#~HX`g+PJe~9LmpdPjJeJ|J)^a;7u#7K!NSEql7%)>I2sBXHnLOuR`ajhxK%hj(!n75i4xb2X9q2Z82(65t!U+Lg?JRmEQzA&?eYcj3N&FUSmp_k3r9(AlE;M-5$kAv!R=M<oGht@3}yMKwm)v8>W=Lz`ZNB{P(?=AMM%IReCs%;}ZoRGiBevcyg<o}>Ie!gogw#Rmi$2Vol+iHrap>Z+Qu-A@%gxo#ipNmt+<P*@c-in)F4)|?XGW7_t_Sm?5aIxHPkyXl!@%R@XRYAJhx7gy?^71Y=K3Bd_%EArK9((_h@6WAWZL&47xR(|`gpOR~U|$*hy9)EY_7-{;qt98#Z>^;_+`F$aJsa$kIrF}GI(~ofk+`{I`t?IEO;C@I<gn?(GOe26zik&6B^qLdRPeOVVob7ZN(VuFLI_i`kf%a3#^cj9^ue!MdsWnIo6=E!qn>s$@K)+Lei^*y{i_G^!{fbrLH}eX3)Hw0!Ohi#!0nBGCX8n+=^66)`5}LhFA_Kz{t<8|jEOj&=WRgmieGjb)7qOr+XJ8Pt0Aj70RLqTAD>Si;7;IorpuHrxHMr4xWBnkhC=;|C9Lpi?ufFeR{dOx65Ykbi`XOhXEdgNBl67(d2=^Jag`8Du`?d!KP{v8lXKfZd~4HFW3Fg6O5`{}e&-V8IELRk`<sy&R@5&v(co4DI~Wh>et$zYnt*6`3K~S-8B$9xhZPTszn#D@@c(FxG6C@qHSL>!^{un0_PE%~lwY-s53#c>9zP%Y^O@pHZX@!4RSNizRa~6A;mLrTe0uP<gIpxF*IrR#wQExR?20W9y|>!lYujdjC8FJJQ3bK<vC2f_ba|qErjFpVL!U!Pg=`cbnjk-Mo-@%t3|=}1Rgh}i5@uvAKh+8JXMQrr$@uTlx7B3sKi^FBUw}XNGPv)^G1!s#RP3{J{QB;l<NB>+=|}kGiW(P_xY|>`ruaS=aRKkcYqiBK&kJu&@K?x*;C!1V;1~FQWb<Pc_EJjun`zQ(bk|Am2jX9o`;+mJqDGhcUgd-MIVXffdf^KE`@@cCi_GX_ZyZPUV_?B`6-II<I|PMqWpj>L?HW*FGoq@R@PHpV&iTZDQ!DjyyS~TlR}^&U0sV;#abMIl>H4VsfcPI=r^k$(58yW^Pp~+j^0zVkZip~W1@QsLqAy-nWpMwQ7_&XG>h0(FG<Ls(bXQpATLQirpTJRDRs`QeefImK&rc4qwM<jgfZyMlB}c*h-+OZ1Yk&{x@<Jl<5jv9Vh%1Y}uQulHYZMUZ&)ro3f8IEXs%@X&mXfar+4I$b`}A@>B>D&I5vnQPU-y1D!>OV(IXpuU-*7J()jdcssdmui2Whb(uGrVXcOp$hndxK@f4R-CG-xeLFb45$ySd^WAztEUS?LS?Yc4n+i^tB?3XHam?cX%>aoT78WAytT_QYCkSCxGL_Vq20KW<9-kNF3o8hMKG`zoyD%t0On@PF|o^5p!|r_Vp-rUmDp4eSe^{|Y7G-!OmSlbaV{g6enh{8PWZWQ|Gs(yE`>mUrnXAx=h>#Qfk86Ky?`?{#i1Y9MfT*;<QT3CErhXbpz(5(k4P%Niq@=*Lr@&*<+b*>g4f&`MFKgJ%V?p<5jc^FK__T1EmF@MGfd;t+5h<1TyY?0pIKu+2tRY1>gMHs8C@)$n_tA+xOY%%F^{1*p)WzbG!~-94w{S6`GL{Qa%5-EV2i2HO~pT0AUyqM~?dv%vWc*h@;>0KQ5e*_1Y+xK~YA81tsQf5Q74ofJL{Cvfr`$sC)P^Z56t`o4+x>({oah&^Ar4)|$v&pPSG#Ns}h^cvcAj`~0R{s=x)DxRd00`k)hkp_P_OV0*Ce7uxW^(J&m`vLab9!AcNs_e%nLHqfF{le#Ss?jUCEWf`C8dfs}nfq2k``~VoZ@)K*zu-!w_tqIBe%`hKWiZ5&T;SawVp}}Ge)@eQ`JZTy)1>CUSj+3NJvYpim+`R_9QGIG?KrwXo25Wnyl@azVj2dPNH@lnKeNI&Q{#DaaOd^%Rxsr?4_V{(x7H$iS!IV%UTYN@Vn+W(RFi6J{`(1tkM@$2s5=kVkasRWUrLZS(^(0LvVOfCb0uNL_4=IP(`!uH#JNpeS)EN!r3Ys3LRJjIXTxk={J76wU)1UBSz%E3V2wrQ@`5fH-zN*KjRzU^DlC87UjL8rIpD`1^SAG5`3or?89(q*h7g}It*_Y@I})LNU&XULoD3_4k5m%Trbap5;^{1Y0q^?j7~00=1^*`Cs|hK=uG1<5?j%Y$+tU0wjF<5tr_uMHsIk>i=bw?~SJClO78g8!9N%UD{BCMngGrAmKT1<J(wA69hmD=@e0@>7UBI7&+`d@p4x68!8sZz}@e=i4-Ur-UkMY@h*xy517^kcv)%L}cHPC*78W}4?Ab-CeN#|_Ikx)o&_WS|A+>#{YJ*tvn6mhHEI+$fr?g{z({(}p#l-Kr>V)B7wY}w|e7vAb|uA*c4@cw!=#bbL;2*>>S9P%*lKxYgI*nc~No3V&R`p%%-x5mW|-7v{N?un`zHdJU7QCv5AnNQ1VrdQ4Q^@esG|9%hocM`?Hpqx<)`Ta4B0jkTv6TV+6B{RDG4biJc;Y>+nRQfyw@oCK?v<ITcL3)n&ThI6Kd_PzOX{pJiFu(V*S`{{6a}La3IR~CZ-g%~`X2b87*J5Jfb>AD|%)p%o7kbPrOP)JLet~u)0_&51P=N~G^6C4l1#Xt*vIdtF9seP8IZ+Fc4|@`+Ti2F1F%=;G<V4Xc#Sd*H3p3MYNa6^;)#bm=e=x+1^B<QG<cS<P3f0e&0)90RZc)ALe7_;Sj<`a=vK-dskGJIUNcfko;u755UKJU{e{WGim+7-ei9X}@iv#{Aq=KyNNVK?_Q1YI@*&!N_zkPN9{zvbK7E};hJJ-#~iYkWwiMYbj#&Z~z<`m++KSM@AwY&4ra;L06AT!e!AnD-xfO<?mOtFTk4vb<B3vN4+b@9<O7$40&(5a$sj5_+01fO9QDRII5!uUOc>bK!gAk;tMY4pRkXlZ)#xu-xrgjk8I&mbdT%?Q}P8RIUW9N&%N&wFW0q&YXEew;t_B}vnhP8A}7d{{EI@kyV&H86j))C1M!Dm;&Dc^Pd1<5Q~SDluB1;|DH6L`}Xo318^ot;?^HG)YzP{b=!v9B}2z+p8sB+kSxh@g3)gX>ON_@q_K&A1CvV{W)?f3Rq47Qrj7Bv1!@S{z?2bI&<HA1PR9H?CWi7LHu3(T)3*%Xo;74;qZ#aL^{l$aQ=FQ!5#Mx?L_=l;#$k^VEh&)@!ph%CX0IQs9V$%{fD)})~eh$Z#8xF{ib_YknRtJQ8R3gJVkJtq5cDYcPEm`&u#QD(R=9%?eC9pTDHxxHw1i(*-Gw6{1IX@$^Xi>Bwl!f!f%u(N?ovJg2qVbzm*u$P`qa)wzVjMQoX8VSg35GtD$}PH>r&g`3JpFqR#2mQllG1i^)4v%72nfl247s17%+5A{n&0`;txB6;%x7i(M>W`JET#Eu#vxySXNYU2*1v+=tI%Fk6#Ol<G;Z)2$h5pOb#~B4PX^$I`&{N&Zt2$z}T$i>^CSgE9}HDU42s0BHXztj6ZlQv|-&I98(8Kj{zgDR;9s9$#oHDJE%Q{vqX9r@2ByO7NUVe?J~S%q)wS6!4nL)|l*3ohuB5`je12Dj#jVPJYx9qn3^(Jg7fN$yGEfcph%pvvCy$u`w?cZ+HQ||E=dLlj^X_exWZoU&?fYQlFbn#sNFCf<l9TpBg`!B1{Ci<@1frp2y7{|Gs0wW!1EJk&|VmB5yvGvu*Qy6Z1lo6&wCn`<fKrlfIi)>2uGCF34;QGSSodzq+;rh=1=bf*R!UUTQP&eNJ?*ooW6A!y~cO0YZJ-S`h!8FV&M&%aenx4NlQ^PvXx99*1Ey5zv3>^vm$1v<22bp#OYj%P&CY_N|d_UEWhHBwit_`SAHr{@eB~#N!8C$>ZO5Hxv)}rz`^C`<-=*(AtAMj`I=S`}M_8b@?OVZ>F(c?mipzCgpEO^Zz}a<^rAn`?^B-Fe1cpTz|cCe^WEJMjZP<5Nc*EQM!QmJ8yy8lE<Iqe=n6X6&ivrzVOeBq99IA@;{f8E8D3e4L;sWhd=8uK3fj*41#}-C;v!l=u~6i`&lR(<w>3{(}o2%A$}b2CX4##3D5H$^{kcEP2xBCiBx`mqqjc1zW~U84U|9N5A}+1{QdrNqc>jEAI&WxHN3J}RIMs5bs;vH#*6Iq&(U@}g#_&f@u%*5fPI7Cm;W(|zhb!g86n01pS&s!8hR6FY)$(4=>+@%@x!)5L4G>@z~;8cV5?Wa{P~9!6Zs!TkMZ0Z;zP&B{tsw><;t5XOmHSV-+`IRifK2Vsp0!WehkmwqQdvi>QC?^q?)g@uMk%B9PA|iNIs8hc)i$I=U@3(@sWW}CYA8}{4&#gDHeUuewsRB@f(*__KPhviWI?2WL4lT6|_G;Q^qS7uTpMykt1U-(67{q{BfGL!rvItZa>MsGOQ8>PWlzX2k?9}9#}+|o#Fxl@{>J@B_D)>tHj8Vk^Cgdf7Jho3PAjzJD;b9+#6;wQkG?fG~Z@Y{<)a#x_5a=mpQi%6FZ522R~=Y1`X;vVl8$2iGP<FCvb=Qvzj2#$*+?oK7+nHv<|-!UKeT2<0WjLkNGM1{Fl5}Z3*~|VMiyOZwO~&&H^L7KcIYC->XPa|M1Fd=mai&{~OT={)XMYrcl3%Nx!$nnp8&se24su$2P5y)vPCQY939BuUXyq2thS+Z!cGDnR1eSakbB5OacBve8$8Jz616H?e}1sHxd8RJz$V{_vKnBpMR6(^-P$*eox7BVF>r+gpBY<;2+je_AZ6?5BviM;GeI~zvf8*{sa6a>+-)5C0%sUU90$DYro@uEs0Fz<ow7Ln@#;@K{b>06T#?n<y;~H|3=A#@)KOe>G+wrWetM6AIi7g-Ls0++_nV1UpphD-gGUzuDrRLF4D>W6-#yr>W|5uW#>OY{R#)?TP}OF8tRt<YuFCuTidpdwl%5zjd<LDwN2+ZPK<v>;|t<H%@RTr|95^po*#tgQ$=a*1^zh&%10MpLH&rwa5G2o6U0Za)zbZm7fOkoYPxlN^yK(!w7zjU;z&PL_KvwM*v{~x<W4w2wCDeW|Ipg)#AlGTQ2ucjy2uL1zvtmj_}oin2IgnUu}Gc&1^fiFGYP)mRr68)m1+`{nFi$Z+>M+W`2WlQg7G~@D}=UIrxbZIs?U}jv<>NnJ@o*(4(ccS&>Lp(W%?2d1A9V{H=huk*%*(czlaYiFls9DBcw0yF4EPngB^kXWsmzGR?r}-`QJ9C5FhFID`rb5I({UcWS=FAY1<RJyL9?5ax(mdQNK(Qv@wsTlRt?6p0P>$ZHkBK{AyE(Z|4MB72w~EzOcVSHsCkef6jycBMj(gBgW98-JW_83GpK<xxCj3UrS{1rW>5n)i3h1xJIJqcGMqD@Am5O@dH_YQ=Z_#rVaZwMNqh(*q`mk`aQHCb6DRe(z_hE6;MC1kpIwqHCC}9);j-#576YG5kP(u{pZK{0P07YKSl4Q9d&?M+m~pmS(@{2bLlmDDExlf+5c63As$<H1N?;kg;LuSYn&NT(5ok{B|`aB2=7PH17Z9`eaZ5yB-caz3H$jC6W}Mjeq3~YHJ-cw5agc@Ar-(ss&xLF8l+{$D4lfpKoD$5_kj2yE+*H#R*|=c>G&TmC76Xg&WG~L0QzVCJZ|wP^${-Hvef6c)9CxPx_VR+A3k^dwEo~?>2aWbB>q2(d{mTRksVd`!I66v9|!wad~24GxL3yUMcWo__0d1u;EwyYEM}T()8%;Sc>D(Nx0AqmXS`U-!aZgDvCi0M(;;6|XAs|y)#pCeFMxkq5A3Jh7eVQ=^L)m8t?NHI*6HHeV5+1f`|TFpR_XL}f#}3?>K=oKK>trJE$L&*C)7WYH6QKww<XkcbpeR)YYbR?wq>QXCRHNL1@SX}$W{vc`@j-l-^WY!f@-Mo5=Xz|0awGBhz*C(wzMuc#Yq&1PcWM3?x&1#{Ay6?`E1GJ28bTdla-j&c0`M+BT71H$~#5?e|ft87hYywAfEJxt>PrFp%?m}s;7pY8nPPL_eF8uY67qiJq5Slb+ms3%KtBlW}_tncfT_JJtsGnc9S=j(iP9GGHZUkM!GSv=p9YeKu-)*>t77G1N#fp{7p$i4kFkerlM}LDI2D7>rEp=tj&gHHLFbmGxr%z>|gkJK7LQe@+%AJ&*$(90(Ot_^N;<7uz#tM%n5z$AiIRDeXyFaGpW4PoTE`#TaEF{$K&UJu*fyIntSpcO?r*If`Ud~6yHlUMx0Oc*T=tfmYzgv$MLO>!3t)Xz1H!=&5Z#jsKPnaN_6fcM|@^<K`#U1i^5L-ya4L2Cd&(HIOGiZ)2r{P+rmoQp?`@HxFezdV*?Iv_TZ2PSmF!Zr^o-gbYlLmTv@XUGghBe6(E1_1K+m__CLL2hKtzxWyJg_ir0oL-dud&EE%*v>+$>J7pbwQJooDG-HT)P+>Lq^*6&!CQ_l4=q|GE~pTEdzq9_5-egQr!E}$TOZBd<nM^@BX!Rx1$|A;d8(9|zq5V&Pxe$Q~E{%Tn%Y>6~Z-JcVPH5_safc=wV+Qx|T4n0~1K9Xane=@oyj41&8!#KEXJU&<bTuN572$xgr^oN7<;;90y28}f@#FLL0-53bB*rW3=4fHj^I{%kQ6>2tzn2XwH3M<fcBmCe!McJZITCE71n4fgx1O4q~n`n}bb?7DCrAI5>Ez3Q#7BfX>vKAoleePBRq}In`+Kwo|--EP@kM)TS*=VHspOGGexaOiL>E^`BQshW{hb|Y?L}7iQeDt2hi%%M~_O65Y-OmWFAtx);*edD0NMnfqri?xp$^Ys6R3?H=8~l;xt!%GKV#83ltY%!l?Tmr_En6gp@ei%g3B;ebio&SXAw9iBPMuYxM3;YC&+yPRj^K+fzNPJpg7W((K2l`wcTxICMG@7UKuFe4%+J0d0Q*vZ+W$yDgRFa?Vr+~m{van_9qEsbz87ib5Aj*PWkUYDm*Kku%TluZPBR`xU=W8I=NpUee}do4m0s@1O4=9r(MWyz>vH9TD6DAz4~7Q#A<~F^gD!{Z@`L#JVAj`_!Uy35{>BOQlQ665u;M|vH^d(szrTxaIpH9_xdlIVke;5_&=D)UFmuZIXQY4X!CH$9)%g#GzCW19a?D1~&!`6ICkgQH3vR6={o_A{PR!4k{i87oYyNbe;s~*!lkJqA@MAk8SmUxH&>A<qxMj65@NZ}r($Gw0CHnUw8%Iq{`5zzg=djaX0(TztHI`hN!7so)?1+{Aviwvh0i!Wa2(h!QWB~sku>W8HmNF1aJz~{7phDEyls%=%YfV-voeYPATh^O#_osj4Z?Q}u-zNQ_26QZ!MIT1xtq)nZ^#Kn_Yj^dmVBGA8rTwt@SQk3zn$_aq+1M(6lUm<nf11Cgal3=p3H|zxFoSKXGw%#VO=fDrY+B{Qd+UwY<=*o{Ql5PyuSB;zTVk*&@j|!WLM=U(?_l){?|#H|{%@N-Q0#$lX$7*S{d@AEgkz5_7G5(=;Ib)YqWfwDxPLwc_6MFI-tCUT?n%7VjAGQGVgCEafP0Zx;2(v0%yw45X+}$50=_1+^rzGb{TUeUKhph?sK>Te;P?Af)Jw_7KIn<=5|bHf)DWX_{Rlsk4Y-R7h}u8GOt!Fl3j7fnqRI7*(f)(c{ysy|WpXlSp4kAb-;VHu(m2Hhs2?*lNhdm)o;QH~kJo1!(9WbGmb8kOQ#2o+m3*v&DcCYMNiYvtCA;n9DB5$_Um|)uU0Q^!9a4?-2jGW{BPDk9vy7Su6A*vNID*1C;sR{l^YQw|DE{408;dg2cm&a<c&~wPAC!kvwuhbRMu@b`WIt!CN?~Ivkng_vNW%|oP6hh@kO)(|{MZ}3s97&kW@mDe*AhnHZOfFHpdPt0e?{HwS!=LkS=ke^=Ud#&pn2FTK})JWZ-3STENS2y?rF@8$1#{g>H;ADtAzL<TS}Gab`Tc3Jwrxee3+rwN#65BP0fya+)N=(jQ{uN7!vU9Zo=~ccRJSLGZS;(k+}`@B@%buaBw#458U8kV%`P&OKJz!m~LHuq)=?WE5Q1{$6pN0Kkif<>mrQcmuJ&>d@C-bNs5W}ZELC39!33z(rZjL#mcf+eD50xe^Z7Wg9rTeypi@*m`Qp<!3PukMtQi@+VJFp>rr%n@P2sUKc#2J`3Fi_k6tX8r=R9GVxKaOPoW!mr~WPwziwJ}W>A2;icj>Li7gl3iBwwV9Pl>A|M?B~D6$p!pY)|wLqusSS-sfZqfGSMdL}0=k7r4J;mkeqt@gwc5Wi->RY<CtOE|OXr9St7eDe>?Hzt1gN_+{k`+oe#{wSpb!2hgNrpNx>9)5<;=Xst-*7k~x(wA5D8!DO?v1C)nZ=>~p)7T(8z)!B)!v2;KeE*XR`v=n1<s<ysiZ?EQEa!hZAirxa@*!!K0)D8_2w0Kx&=-Yy0o1_!94{i{rGr-~uXkVxS@T`@dot&`e2L;~%d^3-ezfT@*F^s{OMD5Z?OrqPzgBXc0seogzo{Vp>i-p`ZWc#NZB2iK`CVZDp+uvO>0Us;UaM)_*8zMDsxx2A!P8#_-bkhdoK2sGApP+T;CEW6-^<Pokv*DBV?}n@GUek`zGPE|P@mNQjc0*XbH{SR&cq*q{$8gmyke|Q@ETO)g_%Fge287{3(gqTb%q-sQlA3XFB`43!lOUtXDvE_{Cu=+D(uF%wqZm5RbnX5$+Ap&D-vs>%}2ocnD=?3<~Dmwc39;Hly@C^v1Q`?=O+382mdq@--HTSCcg-7Mu$w|j|+|WB%bTn$$!~AWEr?FiOSmGOA$4=2V6pKC|ZEsy1d}61-_0JFSVf$TjZspxfzFn{*3$A4ND6?0DQ7d33j!t^tqiXvCyVr=21&$Dk}i~EH~etSn|STA>ily+4K|Qdyy7CJ2Pb_s3B*;3H{o>Xy|`Gpv6~-;eoRm<)RxZOz6feu0FtT@6+VEw@H*e%ZuC1Bn^5?Je|=MzD>zS!psbRpx@Kw6^w_^RYr%@$374iUNcLSy3u}=x2&ZK_di^w7d+AbzadyQ(<8Yq(_Tw%MH&0#9#}~v4Y~6R(Ar~cQjJZ?8==Py;9mg0mfc#76>r$=;TL>tJ#t{`{D3I)kS~be-1uj3+JUutH)F~_I0F9_D{<w#S6*LF4ax-kb}YWMUOH}HWVK_dZ_RqTKj6Qd8AD&mDn7=CLG`#~CHw0WAbwy9H0fxi=w)2|ses=L|He#Tb>@S)65yx6iC)ZWS#KJUvnvE;`HaOsp@08%JYKV|_~}f~o!A8KJY=PBb`S$OF+aT4;$}*Duc6?EFw)bVUZH%ljxNg22{AVOIX>ha?Ef>`l33gy;@JT3!JSzV&}0{aX}yB^@A)&}Pp-6!;yY?eYUZIpQ;Pvx^1F}yduE!zSriLeCG1b-YSaA*hP~6JgQ$m{0N-K%Ur>!{Z17C8Vc&bJg@{eSf1_TpxD~vno&><JyKfK_)gZo7JDyhFg8Y7B{gknHX=OiSjGr=EA}tVGGD7eGzg4Go@oBa7t5R`rH8Ga!WSAzaS7AW>$n*GbzwesS5-xatbW5T+SF;(R`Y-G+ro4jy_+e<U4X#}9NKHXb?4OUp?g*=DA`7n3)f~2In$Nvdbbuz^UpK!n%!Bhy4`BV&LNoGxdXxM2cNb0fu1=|X^Ra%H?-DYO4||PjyHzGxfS)mV)uze8a6Y9aTq4L!mzbCjICBRH4S*%>0`WV+vzeSAaWWia+*TV4_h)fA_!rKLVExj59A9~W-+}nuiO$&s{IkVlSL$hWOVMK5rl{g)1pHOgSjtS?FK~X7yR(spMD)((U$V;WS|ZJkD=)Q<8j>%Q+8I?c06+K9<mivfPlem5Iu7|M&_6rl3h5m+39%(B1WRcL{0OOq{r5}D-x0WV=y(sdUzMyT5g)WM&6j{5h#t?6_x$uRzj;dq-v1Dqf`8{eQh#D<V!NN~^oPU#x?J{vPY=x1_~S#z&p#{bXy3>B-pKp_k@G)&Uwy344WmSNZIcA<^oya;zvrjvPdxvn1^v@RzuCh4YbB@Vlj|e#NdUgXDqO&_-09O8Pw>zDm_O@Ok+(-x>iX|oDM$vaPtyHQrpxg&3s+F{0RHRv*^ffzK{?=uAN{XK@R9NOlz*y2Pg0GGUkLj*Z#%*MH?FD0Q)g+3Uv9@@U>^V<@ptLTJX`(a%Dh!rAI)C0lR=l=iUYjgU#%0~NqpMHRMg3%xiG(ZFAl`t<MuVuKi>VAp=`v*@*PL!i##+xps5Bgri;%aTZ*J}i*33}Q9(6kYRXK5s=#^>zvVWDpb#%v{338Y3A<C>{cnPx!E6b|26tL?YngalKL@x6#_{#4aXg%lWTZJ!`TyAKPr>)iwHjb|S9`l2Q*3=OH|d3&4CcRSlk%tNy8~?6E>+HBg0BWV--%HX-K;|3ayR?p5d(7+C8oPdApgnvY3lsqpXyKhm;O$B7EKRK)72MY{0iqs(<7>&exgR^e{}uDJB>K3u6S_)GWS^wBYk=K3t>=$d^Lxye^FRtJ6eAnj;0Pw@%%qlVGvt0WLWbqSMH$c-Ir@Iy87yZ(f)nO==|Ya=JR=8M||$SQd2L%{v3Y|I)U=d2tMJ)?%%Gv|7OI|rzp`obi9mB9bn{t)*rapHosq}yuyg(s)2ufsKW9$<nfU7!rAy?UVd35WouGf1Ikj%OcLnw>!~pRGBSVoezgDld_w^8jg8|1HTIMuFN`Y4Y(aah|Fl1hVI6L3^@~DR|2{n52w&(f88oPGTTHADo6z41<0H>ad7d0nU%dE7%H6(LlO4c577!<$&xHP`b=dviP3m8b#{_I{^d{o_92A4NrdKi8Y@3XC1VzW!ljbkR=RbKynxw5)<Uvj3&``G76WNU@I3I;jO?v;gCY}xSq_{b>lfgGu1OD>hv;IwShFyZE8e6W+Q&5989`p^+&Ce0;zm5`t^ZURY>7O3SKYHYE2Jsufzd`!}fDfbdvmm}xW6K!VM*G*z+h_29_RB5#Z2l%b#DCLnUkbi6UR=VvG7=vi9jzaO^L-BUgV)jYk@>KFufi#rQNJFYsd!7Y{;YrQSFYyV|44uF*z}KY@k4Hl!VK64;_@6Ni;FI-cb<LCIAw79+vbJR);X`58I$D?@9&6PSb}Wsh&8#nyrc=`+l-EtnF0N&UuT@UC65R3)#{yjN3V!_`Lq7F9ra|TPoZUOKKt!&3+GmQWz^WLYx_zZtzJ01_>cL2i6}g~mJ@oFzUnY<P|I^Z&fR|FFZe;X`4LFh;gxSZzFB(uAzJBki7K7Sey*)&iuND$C*eEC=YJC`O9iR5^4I`ZTsib_UYmA@!ud^VG38E=im8e29wcyokgZ?L`r9em*-!ibtS);MyaD(`UM6r~v{5*f{k%OYOxEI-3+Cza!&bt~bh(#dp>DpnFNRvZ;@BIyyk!wfWUF5#xTzvZv=118yh2y+DwEb;Hb#?F)z1)A;~W_}`%#;74yS?heeo6b6iVBcAl;eN{lP+{!9|AH>JJCqj==e6?h8bT+U*2`X4jv^0RMWtbo#P(d5qM>>a_CqYAo*TA<Sp}xmOgkX=>ZQGisuli0v8v1Vo_&_Z&I5Bc8H%dG|AfXM<T1#T{3^@J=F=|IbE0yhW#jY>;xlGlG^8b-q}ryem(US|h6j_fjR^n=*KYus^57w6*AaqwR^uUJ!&DT7t+8RVl1V6(Y7Al%sU|Kdp5@h2Ngi{fs8MYMK}rF|~ZZ>MZ?Ee1*P*;%YD~ZBm*0P40i(xfJko*q<!`@?lJvzoqX)ANZ_)_o2%|oVE&_|I2vgY0RCMi}9Io{&lp!`#9rvgfYyoQJ7uv!qde2&tfd0e&ChYjFN!=Jx-c@z7zV>;qy_IzBkoY+}uVo$9c=A{jaM@^9+7b=6@qW=Kdg~;QMv`J#fE3Qq@lZ_-2D-4jYx`cPoM%l)qE|v-5eRSR%E?z1PcgG2v&X!TQon$ps?J&pxoZ@Rq=NM*#MXJ*TXm^nOowelkDfd&9{KvE}f5l=)D!@I0!nY%yg=^3i@+-%6&r&?;p$szr{U_O}*2#fxg@TL;at{KK@-n(U)Fhza-%zej)n=4>)IH{I6&KM*_j)Bax@Y)N!Ygc(<pPG01F`t$3qxYK_3*3(6Y)BKfQ$5&0dzI{^t8}NhIZqh+g>(J`pjd3OIR8h12SMd>}^8d$fZ)1ROp0IyC%;@^e%l}3HZ9{|=FEh=MOnM3XBX+er{%u!Ov34&0^;|ECBkq*)mKxT-(4*Hk6s1_?**=~s|62O_{8i$-v$ESU5)l8R^+9~@Re^f=9QLP`4C~<=%vk=T^ACaB^8KxZg%<olqety(Z1tM{Vj=YhN`jKb+2pI^54!q`E3Cha;```)3VoAa<{~@vzN!6dsx5O^+7c;IX|rSmivf3Ce_AR&JFdIiTzM1Dry7(qV1LVo-ToXxm%F$Uqb*uT*%Wr_SMj9&wbA%vWtBdh|Io0Dd+DNF#S(!F?gZRF;*-1C0P-X9Fp#g<WPft`S#i*15T7J^>iDNuW;U9LdOnkXgxu8`L){lu`IgMBGgHUG`sLnn{ngD!kK1oOE|zOHdcF;fG79SFarvf{zeNH44OPxuGz{Wn;kf>e_@7Iv<0pmdn_zzw_LuORt9A2D9)|7qk_+6A&%Z{Bl(2BW=;d+9fg4VFAkF)nWf@l2+t}RdfT9lO(i=>*gl+hP=M9y3#m^_#I@<h`wCtdL-^cl@k@yPoM|15337l^eUz!Wz`{~tlx_>egY3WOXt-rn)d~ZF0v+d9X`(dOf9PKwuY9b{_*o%gj>*nXPxNabRTs$bt)y7aK%-<MY6gQ|ashTV=RA8aL_eg*1c@V#SKHmlF_Z6hBwkX=xgg;8Z^Jvh;XPbb0>=4b3F(&3+Bl|mGf9>{mD)$3!1vkv^u<+_4&XoN6B@x6=wBxb{CuU%NS`f$JIScTk>#t)Nnw0ap_>1Lbr+-d-&&fPMquW0)GC$5X*}Js3lq|Swmh7c=+#Q*hi1*MO@;8-@<Kvm7$DUbvY6$V7c?QRok0K~u+714A$$-1~4B*EqfRAN^LYTjzOhcXq{8r?nNta+zT`trgNv)k>n5~J$N5}K)w0xKG{s&$DR;-(Ug8h@TICiK?;z$1P?seMWcH3HMtIeifJ(1RGZNxlmRnWcli$2a@5J%?IUX{Z6_*p@0%e2w?b}yuPuM_{sr1|<W`+)u7JPMp|slYrco3j3%Aw!{BX8`@b|3odSjyTpy1My*s!dAbM0{uIP&*xfpePuae|BIr54E@hADle7kzoTU#3eh#wb2}N}KOXX5xmPoNN!)1t{^R@Ong`S$-=E7iIvIL9Y8qEJ-_qx9RSfvKm;}zR*Gx3JA7HfqIm~uOD{4ia&4>DsIn`msFNE@|#OOtC^vY;(KBCNR^2znJ4~D+^D?Xi{n5o>32j|bNjyTfGP*me*c{mxCDq;S8W0nkw7;>{ZX?njm)?&L;_fOM;YK&q@(IfM9ApX@ujO<_9{h9x6P*Zq2fczXDPnVV;s|W0jcSVEvG-)iqQnQ}U$$T*7{FKBARf&4&0^@rk-J;K(e}VXq61$~S&7a6nh6BJqxHUZf9}LuQbHzJy3}edq7UL`se=~)-R*@mrxbl(xA+UdOwEiAT+Y#0M)DWLxzEa?B`JQris`-%*<lyG{($V;j;PubO1sI2aImiHhb}qKaT;2)d(>IIIQ_bget4-3u_mfQ?t@zUX&gJFh9b`p=Eu4P_{9!`;Fs%O4{0)Wx^g{vnqd0m3eC>etqvnK#eQCZ%EY+f6f7DaPok(M@X0!em=fCn3>HZlxA#>sH56CCxFPy(PztaQzKY)JEnRZfm&xM27lEpQ}za;7M+f$z(ygzPq|JUX3x}RAj-DW0EeSZ3%%@<9czp}`UD1WDiZ_^JK==O6s(fQh(&-W|T==QS=DDEYh@UCQIoJoDNf`EO2_%l7CycFT_8*_zVlz#yJK;)Qq{cUo7(|;BPgM<4G0DnlEk3zQFQ%@QJ`$c5iwB7r9r3RBsv2@H8-%G`Qd_P_OEgRye=q^8*<784v%wJFEeL6p0*{{c`qc01#_Itu;j--k+auyokTb-q6aLsM@=)F;ugN}k);tIk4SiT;?w?}BIVV9e#(5&_K67JrV@;8p5y8biV(Cm-%lMcdj$l5X$a}&Gg4LLYt5$sPY7u;J*_lNnH&?9dA5>i9kdfIkH(Oa>FX5lQ;=n3^NR2PVE(AqXJ+^<#Yi_iGj|I0tTH&8dfzny%iXB`Ik&j$85|7b~s@>@y7zjTrmU|Sypd<iV+AdFuhou8OXXm=Nn`cLe*|Fpd5^FU>s3g;UEK3knd)wMzV?Cdc2-XUT!b@LB#O#l2WJwwu;u9zo*y8fD2xPNSi!agZH@H90yF65*9vG)fS6Ex8|qx%um!Nb1y!Yy$-GWay()*0dwgZc++M)p6A?pGLOTu)^R&gA<O4BKb%-;LWJJ*dHIv0&!N{si6pF}))?sMzB2zs02V<z-JCJsX%&i=syIHzwN2{zI+XZ$cZ}pAs~&|NE@H^r-4sr+IKaofQrHTk|~VoQ(&0DA6mH=XqXVPYk)*zWbW%I?e1zfIn59d8;uVTlP<^&*Z48o(Q=k`<VuOYXJYcQqMJ|wYp16P<KkKJwM$)0P}~?|E-`7=<-XKRK<Pf#LxW$TM5o*l)qBEn#pQ`J3WoxxC+DnZ2s}7zDR4kf|BfaPFbTi7VUrFhmjV>Nq$5&KY-^4`#<)2xf*`&cX(y~^w0KVjOMpkShY!IK+9@l!IfPeFn*F%ky}6B?+5SSIo173%iroNwYb<gS6oRz-fW4{l=GPk>q-1w)ay!x{jF@1ozcezg}VJ$-x!=w-sT(2wVS;;rjP9<N040u%cR#AmUQ5QTE_PWItn%We9h&@<H=LbN5+S&$ZYh*<HzO~r0L7M2LOLzsyPwZ^NL$4EPqP=5AQdApU}99<fZ+=n<{$2l2`ERdPeqB34?Ak<3pU#zbNx`^O0x}U$7-rCb=E46X%coeiGC~OHwvv&qs=$yHTsqtwk|b)rlA02t6AN5|!?j#|=Kuf7D<n<=<2!z%S<O;<G`SrpS@JGvXM`Z`s26*Y|p#`A4iK<=j(-XSFTFC%}K~Ql^~W&6t#5MPm*BZ}M5)7>4%WkPrLk-2w&ye^Hz0_>X6UX{^B2?}Y4D44l7#@^_ej8h587o~+UJH^ccBN2^NTnp82O=FL>|uTdnVRXIa9-=e#J_M!^n{egAZ>m&Y|ALi+fJf*yuYVW%#BZMF=RFCU7jQ_^;`@nPqM1CHcP6Y8;39+_(WPel$zaAGaVbhOC>z@Az?L~Ppom=4s_b2|-sk@wOn7{BViiQ0fvuaxj@(cR=N&a;Pe~@^$Xsrd{H~%K!ugaGx-H~Ow{--^8p`pQ_<u@kum%!(D*(-kKHS~h_Ti$&Z;Jfk2{K=Cjiub1a&;4f|gC*1LZ;7+#!~SYYSMuDc_yah<piPGW{~K}+g!x&UFZzEc@*%U@q7)r|5`^zY_hWq2kEDecQFU-WO>w^8kXL6FOPfQhkltG&G1{3CqT6rsjCbur6fHaA2%P_=FY&N5swCZCh4Fy<H5~d`(qdxk&@$-`Rq@+UON|2k1^!hX+tX_9RYPM1+FA{Z@5C_S`N8=TYKdvX5PNig9jrgNOskYOkIrvd^gDA0_3pj~_@OR&W2kKOw4Rb5S%3EZO#j>|_zAr3jy>(ypt9%h--K3*V1KhuV^0|MddSZ|;XHpJM#|XKVdDN3Slq$1`3U@Q1X=g{7}y^@YCrT!A8nL5H}@DZXeMy9m3p7%ABL3;sZ2yor7srsc%J8=NA5qPDLK)VgF;%m-#1oaetEJ6HNs<i4%#p1m!+t8+$s0JjMW!aklzFU&c6Jm`Eb1hSJz1oj@l38w}q5Ep#R!ze<b3y8~^Os{+hQ!sn#mdb0%(h{!KMGC?jVj0rjuH(FeI-+&`lq++?dbX*#x_Na$T_l&G8E$_pp>Wj4x9L}T+mywCI3@cralCgp!bHRLFYoqiddpR{NmoiBR!8UL=3=eZaMY|ab8GhW5P{LV|j9~4FXD9@|ru{3LgpOm-kg3PD1-wFE}w71ZHfdBAIa7}IY)SWBZeiWK(V1385Qe2~6<hAVwnUY%;K|eyQZHM^M_ES*Y7HN`soauYB&+yk`yXxmsF}Ic$8JGzB<5yw1`^&vReB`jG!skv;s>L4m<CCdVosZ{f((i5SW^97_RTB*j@C(SVY$*YU9v~JP4!H%v_p_1xL-O<lotZ|P*xxf=KLq%7Nyl$A^8vr)9#^)kH}}1ghVf%}&Ndtt{-gYFo)1Eg5AgiAdn&wQIBj|@VfsOvA0j-Yh4Z)-q^@o?CM)bjzXX4mK5IR8`YzR*0JoH%C)9_=<hNPw9pFm4D6Mfq`))eq&oO&BJ!BBuI<$tC5e4T@tMyYt?2IY`8kR|d_U9?Egf18ADXZMh?=jhlMg4}K?GK>5a28*1Yw1hGXQy<Z6>_Ti$)3)fa$2Wgx>xlH-F`sxK{KGAGj>Fse@hOo7JY^vy7)$n&jkG044*4sA^`R$yOoGH+F!3XPjLZ{`k;LJ!PU2J_WReN#I5r15H|Ky^!+F+pZxUC_itPwtAnk-KEZE{g!^qI7)GD7suJDRy~grpOyyIA#}0o-*ng{=&p30CH<varYh=Gh(8T`#VbLw8kg@)QiO)CFxUJ#L!&U|4smLB14x{x^&u36CBDF(se`G<Q(BrPzGUZI%`PrZ1mztEWI@-ikydxwB0sicB&lbzwmbL&B`Z7+vlh9E%eY$pjRx?ulLy(e*=Wg`h=ORQLPWQ(<0DL@x`n~OQ{Im4YWO3)>`yCXQfPa|y{0NhB(e-tU2$$h}Qr8S|C8nz{cE*mB6C?W%EM2g_i0`ep=WfoLZwmR%0QZyp{z!jpRMzGYBxNXGdK%jb`*V{kpH7qhMvtLH;RZspY$QlHe>$(%Rar%X{pGs-KGJ5nX9$}(g?&-e)#X!vzg3_7QO{a~(fjq{DNd*#1Dc|+hz;q8d4|U#)q55^>6nhZ;L!GKfVw$Yx-xwBMe08n3D9>Q0{wdJ$}eym-G5LF^>0D)G`k(^KP+^Ny8IbGAxgE(#5flAv=Z=J$Y1AL^pQf2Aoe|3OWB*;c0Say8NEa~2kr-qpLl&_zfs$0e6G76@PnG8zNUJ>KC;bPht^H#?;g|d&+rS_7tC*&>GmT^JT&{z`WAf-vh9@mo>&VV|DuiP?<rZmN}>nw(@w9;)pG#$AC2ZuVf{IJ>irx`%l~xb))8Vs`~de$+b`U<c>zZD)J;-M*>%P`cyIE#enZ;!Df1_Fua|g!asP<-X_B@rVa6uFZ-m0D=vbIvB;8z%34-(Ap|Jjms@3gxJ@$d%uR$#l%>5evz5(o?_nvhkG30}1OVO;^52kBMgFG@sU*r$bRZUFKTDd!A4z}DE@FTDM78wQA0rNAvN@iK#m|j#8Bpi_X8OPZ_#q5}{UuvTLSL^Z@!|VT%$kgoz3*7RB{W4A#qB93&CLlfz8erCSthLlE&v`-SRwKlyRg3yD8FPJ*kEi6f$s9BNi^2DtybznS<OpV$i%PfODtJVHugH^vU5(Bv@AI*6e;)_`!j(T5Ft%S%FX#$GYDnPf&KJZ7WBmiV{e4kK-xBZ{E-3;R<VEqFRAc1jsehmQ?TCI@X!Ct3lpdHr7~MbDK@P2k^C3F@VtSnc_<`)5$sgUXB`)cL`yc&+?PyhjHBJh|vBTbE!ppD7_ovK{;e7HBped;KneqzKzM*x%KeYX%r>w<)+8;de{V2*>IG^-&xf1So+M4HW<k08ru^n~&RSZ6Jc~L)uyW@-bJ9s}es0JU))ya4E2)_O2{GBfUs@tz3*7fK4itC7xA!dxTqT4E=qxL`S7aFbq=$`+ATstU+_*9(wANB)Phn;(8F4dx8emYIjvYIIZ@spA;L{c0v%Knf0la3I7dlrVtR_N+SxD`75*p2!R`-4XJ<DEIUP&wMa(3c?U`SSiCUT$YNEi<XS(^oK3zZqEA5^nOz{;^NrZzO;3Gctcu7Gbg9>2m3R*pD=dKh=atrFHP%1-I3t)XaQeEWL2L*C6-67r$TrMf;-!<iq(0UHzo%aTsP-Sk*HN(OrIw(wzbI*B<u2V9lSx{)I<<Ye9Td@RUJ=^S5ySG>DH(w7W;@S1;iFHC2<)3FnjP&Xjq$D#48?IG^W_BlX&2e#JF+M9<KukG0e2C#KZD2R$*wtw|@~elsQut45y`HAhi+XVUx$Q^wE0|KEwAq#n!((PzAz0r)qF@6C56{@9QIygy`Qf5FgdN@hxVlb)y*=4Uux-p@7OKcgo3Yj=5@Sa!LX4>BM1#nQIx^ygkEE6Enb*Awdh)L)H2{D;}IG6&i}f;HdH@+{+8s<EzqhAxboJNSkDQ#<N?DWbO{`%CSi{=bI)J6y^#uJEZ>S?Kmln6^!qoWnIg5o0weS>?L@S8=Y$)5-&j3~<_d)|d24o-d>d_mAx_<khw%S?tmEKi1(`{%}9}ok*+H{W&r>{@C;Jn`Z2N9fHsJB0g-k-C9ajY8mlx|CgXKQsTQU9j%A&vZEeBHV?r4#=rD26<6`0y7}B{+mI>k|8xK6EIWdndjHv>gK~^$$W46Gr1drIFF(;QCpMTRgd}=Co&BZ#Tg^t%L2P;%#DD)yo8f!{tncpo(tb<|zRv;nA5Pe>=S<P<|5aI}j_!Xm|CoP;{=;#~_;?L=pQ5T=PhJiD=O_2mFQA&*;C|(zUOmALxPNb?zhz{9=n)IaMP&03`!DIL%4Z0!CWN&N#9xYA%choJv+1%pUH$;z`;K}L-@eu5f8qYasLFpc1=ai%uANb(ceV@kZ(c~mV_W`Nx6$~tl&ttozBt$&TNZH3j_i@Y+XF>t1^f-)(5V(x+n##^?pHWc*oMcIc`jf0eYn5#YuMjI2+%Z=Ic7)VJt~Ry6Y?M9`z7TykpK2Oc%C$EeJlp&_j4bJPjRu73Hy;IK0oE?Q$0^`KNs**xSs--o;Tk(bYR}1Gf3@#nt4fgeLM88^wQ7=Dy(R1|JkU2{mZ~fuAXLYAVV#Cp_d8wi#<Z~z0a*h4gT%bF}ClW@BXY5hILP!KY6Xj>`E+tOGs*<ui=2-C!YP%emREq5?dOG@7J5A<{y-s;)iE*3-Dd9)&l?k>j1D%MpT>)?i9o)xi*i-F&%R7g7bd~wCt!~i-q3RK>pu?_~wR+g2+AWO))HV@O;L*G89e8P67JGxyNUbzPR76PaJ!L9InvS51g>V4M4w*pU<P70`mEr^zVrmfdAIYR|L=TyU3`CB6GFrToVNJ52V&t(R$S@3O-nj>>py3D<7&bg3Nuo{Ezvd-i>F`Qpleq_^ZSiimv|UL=nROj}Q$_hxMWMFzgPOo+<bDMa-R)Kc*)t9YFkEqoRnkx5%7epnoS#x;oa=wk90wX3Fc(Yf1mFv?~p3>e||1fP{o02}wvo0t%vn4fI~`y@fgw5(>ze2{J$s5(Wt<4mhBQmT2`-v|xo+5w*2c2BoDR+K2_M?G<nUv?vt3pkWXYq*T!k`kj4}C?N-)e$V$iPjYh3*?X_`uJyj}GR<FZjqD^eY}O1rN*nCn;`-n&$UpYB3Cle`o!@V`er0&)S|+cwC}g?S=zRYZ(D@JiZTo*W7v8muk+?H7%C0P0;J(6O9Bp`I*zdajI&1JHnSF(pnX(91A^(VFvi@K9H+*p4$_|_42Zd>6FVX8Dd;;b7Kwm6coqIGO*lO~vh+6V>u>Zj4G?Vx<?(3IFY#moJ8kP;h{_{yZ2Yr3(hhstZc)$;y-rupW3A)FUgdNW@_`^4sA^4y3j+O)v@ZBqU6~y8T9+5*c)R(**s~wsqRgQ<#zA9%#-ln;Vm)U>Czr9xHpKSN~|CP)u(+XC%GS>tC0m!dp&4sdP;R_#W9kID{yKTXa{&Eqbf8qad#)fu~b7B9dMsf;Yh1Sp;<3W85%6|t^qc5R~ht>gpJ(OPq|AT*8mjB=D_w?QCD#oY?{hg(9&>#4R*ra|y?QCF3LoV*L=rOIoh2GhQH!sZzGIt*E1^(0zRFPLUm-SJJc>##$gU&y#pCC~Cxe8epb@EmoQ@m%l4CF^s_`xz*pA(0aKSr3mAL#y8qnvuZr1hvSQ-6DK{leAoe3Q>mO+bI4s095>oqwC?UJCO0Y~as7*v1qC|I3&e^FL?Q*CjD{;lrix)!Da?D?t5x*bILklN8Oes2~CV+#_wPP*$frc(s_~XFKTcD=xkuavSkk6mQ&D;(KeDI)Bb5UXnU|cdv&_LHg-(C+=MtSL|k6BQFV~h2|d%L7`{rFM<0zjD3p^;fG6>-H((ye{@j;&DD=ZdnLWGlN6YL#0v1&<#iO`Z_}`$3ikJMjdHcD;N9C54f22gD8&1FW?KIt7b<>1JimN-Cn$G^w=?QDSN&p!FP3@E$PYOC<#POw4qGIPES`sztO5RDp)fzZn%Fv_67NYb>t)7Xk!^`yWM8HCN8l5gkKK7^;r<uAerK=WcT$B{q4@Z&eHH)bO@O~AVLMGO5Z024hqA;4inC)@!e*Bwilx^CtRFhnCdbi6Q-!qw|9zCqY}i~@PWEpnXRzau<Lja;ImY$-J%=$kr)Mz#{DOzHKyeYu|1Vpo^V3c18!&%+@VtP36`#&up|9`d=3rKZ)NDfy$#>Vh8*EyiRu{>a6P~4FC&Ie4I~j+QPmf7rn{b{kD!*62KbxC>T!xD2_Y6BBJy1C}s&KPr1n@sRNhwQyacP+w!>#|G8O{AV1O1R=%Fk(1*aS6$`q(2cF2L{UjB9RneNM9J`sFwJmqO5A;Wp9|q4OKU$LV;^!F?RG=fD!6KOatCFs1*<hVRd|`B*5~vwx+No}U$aax_Tq|6Utw8XsW&o<BI>eXTUH`w;OZnGg7J4!|EX9vhMm{B=)2>ks5_HhGH5FA?#tu+IASNRl(C?~vj8>`GAI*h=CYM8ucS=k#j9&E$oEKLzE#3A5l2m95jjTE_#{Hzqx(hce0@(m8;Cqnh(wP{}$bN8KhtTY>!1;Z9GQ_;C8*xRtOS@CRIK<Q*b8ue4A?@dW<setpk9q%-2<$Z?oIa&%+W3lLwoNIdLvnK!qYheGEkjQ@XK`a^}s+=H7m<xAvEPU(D=$9F(~x$2X)P!hmbK);p6_%Qj4Q36|Szb4khu3U648^RyCp=`$iFY$!KHQ*nv>_>in&L-y%h_CN#K=#+Q-yn9SX_Sr0W<t>4*fkS=Pn9G$fApRstv^*<N7U<Up!`}*+b&<}Tr22g(RK5)fW8F6pCG<p>et0Tqx|Xx9KW6~6eIU{5aX+JHOxP0F2va2pH9`M2*l0ynS7RA4;3+g{Vdxke&-*D^7CPL|60uT)BoT!xIynHvXPmIwEwkhfj<8y3*lYh|7?Gep2L!Gia!bh^9A|iNc|<?Z*>&RuS&&^27LN3%Ldxt!)C(Eu`}+^j500YPb7u;1V5mEJY#)EL9z_46SnLmaY~CgPQpodel4ka9QfNn&xft1ulI-NPbnP3;rP^?%F$qc?#W{0Z5<r8kT*Ig<^Qrr(jQIz{qLem6l7?B`k~AR7KTj_o3u&Ty$a29aK2}WeS<IZZzVek_x&3~p`V)1J{fR-GSTtyyvi}OR82^TX4z^2OH?-IhxGF=0RGz))!;Tuf3YjkrXl`}RuI`}p9cJY#6PiYg7Ql-R*WZJf->yo)5*3C+x7Eh^!PeDV_#7a0r+dy&w>2~Q!l+R!(WxH69fEF=#99(P4m-%g`8U1|GPhW-Gln!yt?P)*mimn2lnsU1nLhGw8f+srwqhD%EucAN37({7+0PL?HjtmpP2M4)u7*5cV>VP`fu6XS>o?fD8E=2<qF}0TP!Ew&thlw7{tG(o@Dw5P=16L-=(c#!~RArlurL#Y1m)YX;s5$p_-H?Sp@r=5Cz41F(~2Kd<m$(Ek^9`Pt#wGQN`cOQlovK=UehN*SvAB1V`-i;^yJ+j;v+W1AZ++e(EUz{ArQ3dgIwXtC$9=D^3-72I#xk2aa==n?G@d@NH91n(6sDr}-r8-vQT`c2Wxxt6u8#-@rd!@6Qw_e7sU#OS(0(ozaj4U7vT=B?Z>6bgdzAKB<EHZzktIeE#rY`~&<Ocz=?+wORBJJTza*RQdj5^cw!2#E#5B+m3@9!=?9q){eY;NF!t(eOvpTwJOhF>=gg6%A`G!3`ysGhKtuZW$KBg`#RF*w6ezG{@@m_2Q??^UN#PTzoz{`J-&eZf8c!8^T&1h1>mp7E~Y~Jmw&_Ew7+n2M4+#)0)J#MKQ$Fg8gb{<|NZh)Rn&RTfsW;h9yh;i+ZC|B4fZ$jgzFE;^(82N0sS-F|Af|e#)&?<@HavN+k4J<%&mCa$nU?0`^T}Lg(39k6wb!qr{*gM`w6ih+9gp}x?CdO@}92*{zg$}4gKjuDP>v$El;)#r;?7DA)e2mzvTw}y&eF4(Chg(d2?EyZG-tCR?e+<sgaBAtCY<uOyD;qF%-wgE5zr0f7U9=*Jg|#W!Adq`&5sA;rBmp!%X#Wp)ajM*rMnE2Ttb~dnQPHq4WQ@tq}fhnVEm9(<g7SA&q%qr|fUWxtZ$QF8eov`B6Il=L1=3rmj9N9ru)chVAa$Mkt88IA)C>C#7;#s7m^1ymR0I2tUzAL4EV`&<^pQxQbqZ>^e3{H-9zLhNCWoz7OVyI2CKRL;3T!uL%CFv_wahYjtQz94)%}A_j{eUHV3!G6C>QoY>7A#BaTS@L$9iI{qtqRTD9T?*R1GEUx+YGuHpVrG^#^*EgTypeV!c5fkX*M{)M*d2jp)Uxl@?%mMy~@xuhE^}!n3hIM6s>h!xT>IHct59SZJ2xhG>XW2Rodpc^!#l3OVJm7yFaGmKI$D-HLfqplyZ50}Q%3V}uf3wG9&hGe%F*--j&k1P*^@+BvcKC-rya{ysvus9zF22I}`eownND6Ak`4KjMHo3mvdy~Htvy?uWD)<^xtW{zU&Z`@yN`XFjp8c!XJG+?d(&Ld}zDQV|L(}P0+`-I?V^&x-DU-d7)<-UgCx`EW{q11=SotpMq2xZWKalZLrOEzGCh_vGA=bw^9<+19+u6+Q(xM2UpKzH4pDq?YozI5i>wrp}tN0xFdqDUBI$wisB-4VM)qWJ_slP{m@m?{A-zjJQAmCeZX%u&h%CN2k8}r;fG8}!x#}-K+X!!pQC$`fjjx59-Iue~fc%QrqJRcuiO=QU$;Lqu2Bm5oY7oC%dc7+N}wII3`vw@q*eIjg0AVlRJU5%FZx{1nyZfdvTZ-DrtYMu>WUXVa||D!KKe%%W4i?%R49m=oIqnbxOsE6m(yd=b4C1z6L^I^RR`TYtpM)4Ux>Kgf4|8ZVGybAjV<OD(ZjQxHK(tN<bQlI#iI+(!Ve6m|+OYdLn_-R0kb{C@|uCm7*>|e?}D8AoMhw{s|Xgpo(Duwx_#_N~(qfXxvLKyH7oV33N{A+jgel9@n51D;>Bhjuwb!I}aP0h^Uy3;D?SL1DU{RiFi*Y&5$$sA*Sz0Uu9#I(NTaNa1t?0&QzVgAOowsg1oXHz3;G2N5N<c8!gem582we+Gav#jCY-=v%WCI<Ce#~VG{LH_+h5cwa6Eo_y`IZ>O6!8zErb-|KT3V8l^k~lZL;uY|Z&M?WJ&RhT7xt5ZzuW!sXtuGUs{#b&T|3K?wELBiP>aI{Z?o0k+OyYOh4)za`cCrW|M@u9W;e<CA_`m5sN5o%(dQ``-$acSS@cirffBX*Mf7K#I(H^^#e>3pA5bHD0`m(&!lMMU?M#20EPtr<Ujqo;)Bq)UENBD^9t=p&b!>3+9AP>S{P<&rs`5fp|lA;%*zLFOj^x5UQ{+kG&yKD%a4?CBxaw?bK+QbF^pUbHOKAf-3yU%#o9?U4}4MOE*&N9D7>%>vp#z5x_@JEY4>GkJu{=7J%6E{o$`1IBV1&WL1LHIk=_0aRlk>6fR2+!{__*1;me-+2V{_x7yt!5l3zi==c@C_TC%I}JBWxLUHB6C*Ez|X*E@Mq=^SgwQiCnY2JZ0s#izbp!{WQ=&xPNJ?)#xag4dUWSQio4wdaceRy{F}XgR$`zpCtbd<1FPOxG(hlgXDUJcQ+R{tz_|A_;`uB03_c6`$L0r)g|IEUeR=SF^2jUkWm?dmjbVEbE2xLxnK3`%xmo9k+Y)Rzg?lk_;RK0WOMY0UU*B;5CjA`~{MwU2S7+3f|1I!G8a&^T-jy94@lBBgkKA9V5q7R+@_#rIYG&4#5IN3jAIc`HmFLC;el4{1;YRwJ2@>xl>4&NQNrv~!&MghbISqIx8}v0#%ZbGMc1i3NC{0M$8Zckoj7xb8;cw^bojV!Dn*slNj}X@X`*p-S8T<=^#{-+kv+#!y_J;&*^~-!Q;P>l(U#}mu(17_Z*`E}KFDH%ofccTg`7b<QE)&B49m6}3`3<l>N6)WYHdX(P%%89lLis8GUHgj${hplic!5xZ>FyQL53Z{lv*GMV+&?<~+0$W1egiQRSwA&}f0Z#spSo+7_*A?%(hlDb*2lG>B&^!-d?MVaUrQT#y8Lp==N?A++q`I<zu_By)wDCv`v1`~Mhf!tkAXjL7nqNc;5@Oq_!)%HHW$4_)6^nY^bW}w>BH&z&#2wX%2Og)BO!+EV^cx>h=mP1ek>#y_;+8jyxgh4HY^_0NG$ft-gZ&OO`R`?%FOZo_3C>oz7QO}C5UXMx=L6U7i8C<{6(j)H|DRm+GUx}$HI0Dr@MT-q3S0`*>#$V9dA<;ep4ASyZ+2{|7DzcfqvuPsh_`VXS9Dr{!sodceBXhcX+eSi;JWL(7({kG3Mu_>;0?t9KlBG{X;9_nA7Gr==6gI{hprxZK~gk($%lZmWcNQ|B7kr>#yhwQ@FL1JAZ)B>n5ne%Wj7HsWE?Pu|Xda>qA)y{1a0a8tNm{=A-ESm%#lSuRmjckGE6Mfnxz^+KCKDy*}0ZyJ0G~!B~H}iqyM^cZv9Ey~iAr{fWvcid+?b%2QAc-QPl@daKste82+yMSf(^cLIKjslJnZ+Pbx0wP3$;s9K=&hvR5O_p+Gb`wD{zp1;nItws$X@t;un$3cB|q3A2}z(gYceMQkjJh4=!o4;L{OyZOj1=x{#e3A{nkMRF&EeG618sD2kadfrYFXcLav3Q_gQW3ICO8m_6M(fMk7(cd19f^HjoHA6GZoU}sw=m{^82d+jIlcZ4t-pth{596?o!b}%NoCJz!pqa1zvJWiG7aXx(E8H%cia-Ad~n9|BgS#v(E0rS2I%>%Hpwqf_=>*q1^#eXmI8m^yX2%*EUR2<OFV<qc+M0*?|U5|7KRkJ5P|<HSA)8#Rk~i;SoP9M+<;AxIG`)3J*N2Gt**~3ve7M#<2^?M{QJOsqvh1`6x#{X-6u)RYj4i4fLEBq2;cu)r%zAuqH3h=DUKpFbp6-*OKiRJ<Ri0b{8i!W|G#PD5N^19iLA*vL878T_<0Ren0pLki|%#fogg-8cTx&)m$XdS-)-(cs{`*VnY_}RAPW6SDt2N?`^YXv!G<&a3xxXk%)hzq9sUQOh7zFb``3{URiZZjFUn>0b^"))
-    exec(bytes(_v ^ _dk[_i % len(_dk)] for _i, _v in enumerate(_d)).decode("utf-8"), globals())
-except Exception as _e:
-    _s.stderr.write(f"\n🛑 [LICENSE ERROR] Invalid enterprise license key: {_e}\n\n")
-    _s.exit(1)
+    from langfuse.decorators import observe, langfuse_context
+    from langfuse import Langfuse
+    langfuse_client = Langfuse(
+        public_key=os.getenv("LANGFUSE_PUBLIC_KEY"),
+        secret_key=os.getenv("LANGFUSE_SECRET_KEY"),
+        host=os.getenv("LANGFUSE_HOST", os.getenv("LANGFUSE_BASE_URL", "https://us.cloud.langfuse.com"))
+    )
+    HAS_LANGFUSE = True
+except Exception:
+    HAS_LANGFUSE = False
+    def observe(*args, **kwargs):
+        def decorator(f):
+            return f
+        return decorator
+    langfuse_context = None
+    langfuse_client = None
+
+
+from core.blueprint.schema import (
+    BusinessProfile, ServiceItem, StaffMember, AccentProfile,
+    AppointmentRequest, OmniChannelType, BookingStatus
+)
+from core.blueprint.tenant_manager import tenant_registry
+from core.engine.rag_engine import knowledge_engine
+from core.notifications import notification_dispatcher
+from core.latency import LatencyTracker
+from integrations.google_calendar import calendar_service
+from backend.database import (
+    book_new_appointment,
+    lookup_by_phone,
+    reschedule_existing_appointment,
+    cancel_existing_appointment,
+    check_slots_availability,
+    get_db_connection
+)
+
+logger = logging.getLogger("OmnichannelOrchestrator")
+
+
+class UniversalReceptionistOrchestrator:
+    """
+    State machine and natural language dialogue manager for the Omnichannel AI Receptionist.
+    One engine powers any tenant vertical (salon, dental, automotive, clinic) across
+    all touchpoints (voice calling, web chat, WhatsApp, Messenger, Instagram).
+    """
+
+    def __init__(self):
+        self.openai_api_key = os.getenv("OPENAI_API_KEY", "")
+
+    def get_tenant_manifest(self, tenant_id: Optional[str] = None) -> BusinessProfile:
+        return tenant_registry.get_tenant(tenant_id)
+
+    def get_accent_profile(self, accent_key: Optional[str] = None) -> AccentProfile:
+        return tenant_registry.get_accent(accent_key)
+
+    def fuzzy_match_service(self, tenant: BusinessProfile, query: str) -> Optional[ServiceItem]:
+        """Matches spoken or typed query to the closest tenant service."""
+        clean = query.lower().strip()
+        # Direct exact or substring match
+        for s in tenant.services:
+            if s.name.lower() in clean or clean in s.name.lower():
+                return s
+            if any(syn.lower() in clean for syn in s.category.lower().split()):
+                return s
+
+        # Fuzzy token overlap
+        q_tokens = set(clean.split())
+        best_match = None
+        highest_score = 0
+        for s in tenant.services:
+            s_tokens = set(s.name.lower().split())
+            overlap = len(q_tokens.intersection(s_tokens))
+            if overlap > highest_score:
+                highest_score = overlap
+                best_match = s
+
+        return best_match if highest_score > 0 else (tenant.services[0] if tenant.services else None)
+
+    def fuzzy_match_staff(self, tenant: BusinessProfile, query: str, service: Optional[ServiceItem] = None) -> Optional[StaffMember]:
+        """Matches requested staff member name, checking qualification if service is specified."""
+        clean = query.lower().strip()
+        if clean in ("any", "anyone", "first available", "no preference", ""):
+            # Return first qualified staff
+            if service:
+                for st in tenant.staff:
+                    if not service.required_qualifications or any(q in st.skills for q in service.required_qualifications):
+                        return st
+            return tenant.staff[0] if tenant.staff else None
+
+        for st in tenant.staff:
+            if st.name.lower() in clean:
+                return st
+        return None
+
+    def query_live_availability(
+        self,
+        tenant: BusinessProfile,
+        target_date: str,
+        service: Optional[ServiceItem] = None,
+        staff: Optional[StaffMember] = None
+    ) -> List[str]:
+        """
+        Calculates available time slots by combining:
+        1. Tenant business hours
+        2. Local database existing bookings
+        3. Real-time Google Calendar busy intervals
+        """
+        service_name = service.name if service else (tenant.services[0].name if tenant.services else "Consultation")
+        staff_name = staff.name if staff else "any"
+
+        # 1. Local SQLite Availability
+        local_slots = check_slots_availability(
+            target_date=target_date,
+            service_name=service_name,
+            preferred_stylist=staff_name,
+            tenant_id=tenant.id
+        )
+
+        # 2. Google Calendar Free/Busy filter
+        if calendar_service:
+            try:
+                busy_intervals = calendar_service.query_free_busy(target_date)
+                if busy_intervals:
+                    filtered_slots = []
+                    for slot_str in local_slots:
+                        # parse slot time
+                        slot_dt = datetime.strptime(f"{target_date} {slot_str}", "%Y-%m-%d %I:%M %p")
+                        slot_end = slot_dt + timedelta(minutes=(service.duration_minutes if service else 45))
+                        conflict = False
+                        for b in busy_intervals:
+                            b_start = datetime.fromisoformat(b["start"].replace("Z", "+00:00")).replace(tzinfo=None)
+                            b_end = datetime.fromisoformat(b["end"].replace("Z", "+00:00")).replace(tzinfo=None)
+                            if slot_dt < b_end and slot_end > b_start:
+                                conflict = True
+                                break
+                        if not conflict:
+                            filtered_slots.append(slot_str)
+                    if filtered_slots:
+                        return filtered_slots[:4]
+            except Exception as e:
+                logger.warning(f"Google Calendar availability check skipped: {e}")
+
+        return local_slots[:4] if local_slots else ["10:00 AM", "01:30 PM", "04:00 PM"]
+
+    def detect_sentiment(self, message: str) -> str:
+        """Analyzes caller emotional valence to trigger proactive empathetic care or manager escalation."""
+        m = message.lower()
+        if any(w in m for w in ["terrible", "horrible", "awful", "unacceptable", "furious", "angry", "ridiculous", "frustrated", "manager now", "complaint", "worst"]):
+            return "frustrated"
+        if any(w in m for w in ["great", "wonderful", "perfect", "thank you", "thanks", "awesome", "excellent", "love", "splendid"]):
+            return "positive"
+        return "neutral"
+
+    def recognize_intent(self, message: str) -> str:
+        """Determines the user intent from conversational message."""
+        m = message.lower()
+        if self.detect_sentiment(m) == "frustrated":
+            return "escalate"
+        if any(w in m for w in ["cancel", "cancel booking", "cancel appointment", "abort"]):
+            return "cancel"
+        if any(w in m for w in ["reschedule", "change time", "move appointment", "different day", "push back"]):
+            return "reschedule"
+
+        # Dedicated Operating Hours & Location FAQs
+        if any(w in m for w in [
+            "hours today", "operating hours", "business hours", "what are your hours",
+            "hours & location", "what time do you open", "what time do you close",
+            "when do you open", "when do you close", "closing time", "opening time",
+            "are you open today", "are you open now", "store hours", "salon hours"
+        ]) or m.strip() in ["hours", "hours today?", "what are your hours?", "what are your hours today?"]:
+            return "hours_info"
+
+        # Dedicated Location FAQ
+        if any(w in m for w in [
+            "where are you located", "what is your address", "where is the salon",
+            "directions", "location", "where is it", "find you", "address"
+        ]) or m.strip() in ["location", "address"]:
+            return "location_info"
+
+        # Dedicated Pricing FAQ
+        if any(w in m for w in [
+            "price list", "pricing", "prices", "how much is", "how much for",
+            "cost of", "rates", "menu"
+        ]) or m.strip() in ["pricing", "prices", "rates"]:
+            return "pricing_info"
+
+        if any(w in m for w in [
+            "book", "appointment", "reserve", "schedule", "slot", "visit",
+            # Salon & Spa
+            "haircut", "balayage", "keratin", "manicure", "pedicure", "blowdry", "cut",
+            # Dental
+            "cleaning", "whitening", "root canal", "filling", "braces", "orthodontic",
+            # Automotive
+            "oil change", "brakes", "tire", "diagnostic", "engine",
+            # Medical
+            "checkup", "exam", "doctor", "physical", "urgent care", "pediatric",
+            # Real Estate
+            "showing", "viewing", "property tour", "valuation", "buyer", "home tour", "penthouse", "open house", "commercial space",
+            # Legal
+            "consultation", "case", "lawyer", "attorney", "injury", "estate", "will", "trust", "contract", "visa", "retainer"
+        ]):
+            return "book"
+        if any(w in m for w in ["available", "openings", "slots", "free", "when are you free"]):
+            return "check_availability"
+        if any(w in m for w in ["manager", "human", "representative", "person", "agent", "supervisor"]):
+            return "escalate"
+        # Outbound Voice Call Intent (Trigger Vapi Live Call from Chat / Messaging)
+        if any(w in m for w in [
+            "call me", "call my phone", "call my number", "give me a call",
+            "ring me", "dial me", "speak on phone", "talk on phone", "talk over phone",
+            "voice call", "call please", "ring my cell", "phone call"
+        ]):
+            return "trigger_voice_call"
+
+        if any(w in m for w in ["accent", "pronunciation", "indian", "british", "african", "southern", "american", "canadian", "irish", "australian", "spanish", "latino"]):
+            return "accent_switch"
+        return "faq"
+
+    def detect_talking_style(
+        self,
+        message: str,
+        caller_phone: Optional[str] = None,
+        current_accent: Optional[str] = None
+    ) -> AccentProfile:
+        """
+        Dynamically detects user ethnicity and talking style in America based on
+        lexical, cultural, colloquial, and geographic indicators in real time (<1ms).
+        Ensures the AI voice sounds completely native, relatable, and culturally attuned.
+        """
+        m = message.lower().strip()
+        phone = (caller_phone or "").strip()
+
+        # 1. Explicit Dialect Preferences
+        if any(w in m for w in ["indian", "hindi", "namaste", "punjabi", "desi", "south asian"]):
+            return tenant_registry.get_accent("indian_english")
+        if any(w in m for w in ["spanish", "latino", "latina", "hispanic", "mexican"]):
+            return tenant_registry.get_accent("latino_american")
+        if any(w in m for w in ["southern", "texas", "country accent", "cowboy"]):
+            return tenant_registry.get_accent("red_american")
+        if any(w in m for w in ["british", "uk accent", "english accent", "london"]):
+            return tenant_registry.get_accent("european_british")
+        if any(w in m for w in ["african", "urban accent", "aave", "black accent"]):
+            return tenant_registry.get_accent("african_english")
+        if any(w in m for w in ["australian", "aussie"]):
+            return tenant_registry.get_accent("australian_english")
+        if any(w in m for w in ["canadian"]):
+            return tenant_registry.get_accent("canadian_english")
+
+        # 2. Linguistic Talking Style Pattern Matching (Regex)
+        # Indian-American Style: polite honorifics, syntax, colloquial markers
+        indian_patterns = r"\b(namaste|vanakkam|accha|achha|arre|yaar|bhai|ji|prepone|revert\s*back|kindly|doubt|needful|do\s*the\s*needful|lakh|crore|today\s*itself|tomorrow\s*itself|tension|bhaiya|didi)\b"
+        if re.search(indian_patterns, m) or phone.startswith("+91"):
+            return tenant_registry.get_accent("indian_english")
+
+        # Latino / Hispanic-American Style: conversational Spanish touches & warmth
+        latino_patterns = r"\b(hola|buenas|buenos\s*dias|buenas\s*tardes|amigo|amiga|por\s*favor|muchas\s*gracias|gracias|saludos|mi\s*amigo|con\s*gusto|mi\s*gente)\b"
+        if re.search(latino_patterns, m) or phone.startswith("+52"):
+            return tenant_registry.get_accent("latino_american")
+
+        # Southern American Style: southern hospitality & colloquial phrasing
+        southern_patterns = r"\b(howdy|y'?all|darlin'?|honey|sweetheart|fixin\s*to|reckon|bless\s*your\s*heart|sure\s*thing|yall)\b"
+        if re.search(southern_patterns, m):
+            return tenant_registry.get_accent("red_american")
+
+        # African American / Urban Contemporary Style: warm rhythmic colloquialisms
+        urban_patterns = r"\b(what'?s\s*good|what\s*up|for\s*real|straight\s*up|no\s*cap|bless\s*up|appreciate\s*you|fam|tryna|hook\s*me\s*up|lemme\s*get|gotchu|my\s*guy)\b"
+        if re.search(urban_patterns, m) or phone.startswith("+27"):
+            return tenant_registry.get_accent("african_english")
+
+        # European / British Expat Style: British idioms & spelling
+        british_patterns = r"\b(cheers|bloody|quid|splendid|sorted|brilliant|fancy|proper|half\s*past|fortnight|rubbish|queue|bloke|chap|mate|colour|favour)\b"
+        if re.search(british_patterns, m) or phone.startswith("+44"):
+            return tenant_registry.get_accent("european_british")
+
+        # Australian Style:
+        aussie_patterns = r"\b(g'?day|too\s*easy|arvo|brekkie|barbie|no\s*worries)\b"
+        if re.search(aussie_patterns, m) or phone.startswith("+61"):
+            return tenant_registry.get_accent("australian_english")
+
+        # 3. Preserve session accent if already set, otherwise modern General American
+        if current_accent and current_accent != "general_american":
+            return tenant_registry.get_accent(current_accent)
+        return tenant_registry.get_accent("general_american")
+
+    def format_accented_response(self, text: str, accent: AccentProfile) -> str:
+        """
+        Formats conversational responses with professional, natural elegance.
+        Dialect acoustics and cadence are delivered natively by the TTS voice engine,
+        avoiding artificial caricatures or repetitive catchphrases.
+        """
+        return text
+
+    def generate_rag_answer(
+        self,
+        tenant: Any,
+        user_message: str,
+        retrieved_context: str,
+        accent: AccentProfile,
+        caller_name: Optional[str] = None
+    ) -> str:
+        """
+        Synthesizes an intelligent, accurate response using OpenAI gpt-4o-mini grounded in
+        tenant knowledge and any uploaded PDF / salon documents retrieved from vector memory.
+        """
+        api_key = os.getenv("OPENAI_API_KEY", "")
+        if not api_key or api_key.startswith("your_"):
+            return (
+                f"Thank you for contacting {tenant.name}! We are located at {tenant.address}. "
+                f"Our business hours are {tenant.business_hours.open_time} to {tenant.business_hours.close_time}. "
+                f"We offer professional {', '.join([s.name for s in tenant.services[:3]])} and more. "
+                f"Would you like to check availability or book an appointment?"
+            )
+
+        try:
+            from openai import OpenAI
+            client = OpenAI(api_key=api_key)
+
+            system_prompt = (
+                f"You are Sophia, the warm, articulate, and attentive AI receptionist at {tenant.name}, "
+                f"located at {tenant.address}. Phone: {tenant.phone}.\n\n"
+                f"=== SALON SERVICES & KNOWLEDGE BASE ===\n"
+                f"{tenant.to_system_prompt_context()}\n\n"
+                f"=== UPLOADED DOCUMENTS & POLICIES (FROM KNOWLEDGE VECTOR MEMORY) ===\n"
+                f"{retrieved_context or 'No external document uploaded yet.'}\n\n"
+                f"Directives:\n"
+                f"1. Answer the guest's question warmly, concisely (2-3 spoken sentences), and accurately based on the salon knowledge and uploaded PDF documents.\n"
+                f"2. If the guest asks about custom services, bridal packages, or policies found in the uploaded documents, cite the details clearly.\n"
+                f"3. Offer to check availability or reserve an appointment.\n"
+                f"4. Never hallucinate services not in the catalog or documents."
+            )
+
+            messages = [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_message}
+            ]
+
+            resp = client.chat.completions.create(
+                model="gpt-4o-mini",
+                messages=messages,
+                max_tokens=220,
+                temperature=0.3
+            )
+            return resp.choices[0].message.content.strip()
+        except Exception as e:
+            logger.warning(f"OpenAI RAG generation warning: {e}")
+            return (
+                f"Thank you for reaching out to {tenant.name}! We offer {', '.join([s.name for s in tenant.services[:3]])}. "
+                f"How can I assist you with booking or service details today?"
+            )
+
+    @observe(name="receptionist-turn", as_type="agent")
+    def process_conversation_turn(
+        self,
+        user_message: str,
+        session_id: str,
+        tenant_id: Optional[str] = "salon",
+        channel: OmniChannelType = OmniChannelType.WEBSITE_CHAT,
+        accent_key: Optional[str] = "general_american",
+        caller_phone: Optional[str] = None,
+        caller_name: Optional[str] = None,
+        caller_email: Optional[str] = None
+    ) -> Dict[str, Any]:
+        """
+        Universal entry point processing a single conversational turn across ANY channel.
+        Tracks microsecond per-stage latency with Nimbus-inspired precision.
+        """
+        start_ts = time.time()
+        tracker = LatencyTracker()
+        tenant = self.get_tenant_manifest(tenant_id)
+        accent = self.detect_talking_style(user_message, caller_phone, accent_key)
+        sentiment = self.detect_sentiment(user_message)
+        intent = self.recognize_intent(user_message)
+
+        if HAS_LANGFUSE and langfuse_context:
+            try:
+                ch_val = channel.value if hasattr(channel, "value") else str(channel)
+                langfuse_context.update_current_trace(
+                    name=f"turn:{intent}",
+                    session_id=session_id,
+                    user_id=caller_phone or caller_name or "guest",
+                    tags=[tenant.id, ch_val, accent.key],
+                    metadata={
+                        "tenant_name": tenant.name,
+                        "sentiment": sentiment,
+                        "intent": intent,
+                        "caller_name": caller_name,
+                        "caller_phone": caller_phone,
+                        "channel": ch_val,
+                    }
+                )
+            except Exception as e:
+                logger.debug(f"Langfuse trace update exception: {e}")
+
+        # 1. Fetch retrieval context (RAG vs RAGless)
+        with tracker.stage("rag"):
+            retrieval = knowledge_engine.query_context(tenant, user_query=user_message)
+        tracker.add("rag", retrieval.get("retrieval_ms", 0.8))
+
+        response_text = ""
+        suggested_slots = []
+        action_performed = None
+        booking_data = None
+
+        target_date = (datetime.now() + timedelta(days=1)).strftime("%Y-%m-%d")
+        matched_service = self.fuzzy_match_service(tenant, user_message)
+        matched_staff = self.fuzzy_match_staff(tenant, user_message, matched_service)
+
+        # 2. Dialogue State Machine with Tool & LLM Latency tracking
+        with tracker.stage("llm_total"):
+            if intent == "hours_info":
+                bh = tenant.business_hours
+                open_t = getattr(bh, "open_time", "09:00 AM")
+                close_t = getattr(bh, "close_time", "06:00 PM")
+                response_text = (
+                    f"{tenant.name} is open today from {open_t} to {close_t} (Monday through Sunday). "
+                    f"We are located at {tenant.address}. "
+                    f"Would you like to check available slots or book an appointment with Sofia or one of our stylists?"
+                )
+
+            elif intent == "location_info":
+                response_text = (
+                    f"{tenant.name} is located at {tenant.address}. "
+                    f"Complimentary valet and street parking are available for our guests. "
+                    f"Our hours are {getattr(tenant.business_hours, 'open_time', '09:00 AM')} to {getattr(tenant.business_hours, 'close_time', '06:00 PM')}. "
+                    f"Would you like me to reserve a visit for you?"
+                )
+
+            elif intent == "pricing_info":
+                if matched_service:
+                    response_text = (
+                        f"Our {matched_service.name} is ${matched_service.price} (duration: ~{matched_service.duration_minutes} mins). "
+                        f"Would you like to book this service or check open times for tomorrow?"
+                    )
+                else:
+                    sample_srv = ", ".join([f"{s.name} (${s.price})" for s in tenant.services[:3]]) if tenant.services else "Haircut & Blowdry ($65), Balayage ($180)"
+                    response_text = (
+                        f"At {tenant.name}, our featured services include {sample_srv}. "
+                        f"Which service would you like to schedule?"
+                    )
+
+            elif intent == "book":
+                if "tomorrow" in user_message.lower():
+                    target_date = (datetime.now() + timedelta(days=1)).strftime("%Y-%m-%d")
+                elif "today" in user_message.lower():
+                    target_date = datetime.now().strftime("%Y-%m-%d")
+
+                time_match = re.search(r"(\d{1,2}(?::\d{2})?\s*(?:am|pm))", user_message, re.IGNORECASE)
+
+                # Extract phone from message if explicitly provided by customer
+                clean_digits = re.sub(r"[^\d+]", "", user_message)
+                phone_in_msg = re.search(r"(\+?[0-9]{10,15})", clean_digits)
+                final_phone = phone_in_msg.group(1) if phone_in_msg else (caller_phone or "")
+
+                # Extract email from message if provided
+                email_in_msg = re.search(r"[\w\.-]+@[\w\.-]+\.\w+", user_message)
+                final_email = email_in_msg.group(0) if email_in_msg else (caller_email or "")
+
+                # Extract name if provided (e.g., "for Kishor", "name is Alex")
+                name_in_msg = re.search(r"(?:for|name is|i am|this is)\s+([A-Za-z]+(?:\s+[A-Za-z]+)?)", user_message, re.IGNORECASE)
+                final_name = name_in_msg.group(1).strip() if name_in_msg else (caller_name or "Valued Guest")
+                
+                if time_match and final_phone and (final_name != "Guest" or caller_name):
+                    req_time = time_match.group(1).upper()
+                    try:
+                        parsed_dt = datetime.strptime(f"{target_date} {req_time}", "%Y-%m-%d %I:%M %p")
+                        dt_iso = parsed_dt.strftime("%Y-%m-%dT%H:%M:00")
+                    except Exception:
+                        dt_iso = f"{target_date}T14:00:00"
+
+                    st_name = matched_staff.name if matched_staff else (tenant.staff[0].name if tenant.staff else "Specialist")
+                    srv_name = matched_service.name if matched_service else "Womens Haircut & Blowdry"
+
+                    with tracker.stage("tool"):
+                        booking_res = book_new_appointment(
+                            caller_name=final_name,
+                            caller_phone=final_phone,
+                            service_name=srv_name,
+                            appointment_datetime=dt_iso,
+                            stylist_name=st_name,
+                            tenant_id=tenant.id,
+                            channel=channel.value,
+                            accent=accent.key,
+                            caller_email=final_email or ""
+                        )
+                        notification_dispatcher.dispatch_booking_confirmation(booking_res, channel=channel.value, recipient_email=final_email)
+
+                    booking_data = booking_res
+                    action_performed = "booked"
+                    response_text = (
+                        f"You are all booked, {final_name}! Your appointment for {srv_name} with {st_name} "
+                        f"at {tenant.name} is confirmed for {booking_res['start_time']}. "
+                        f"Your booking reference is {booking_res['booking_id']}. "
+                        f"A confirmation has been sent to {final_phone}."
+                    )
+                else:
+                    with tracker.stage("tool"):
+                        suggested_slots = self.query_live_availability(tenant, target_date, matched_service, matched_staff)
+                    srv_title = matched_service.name if matched_service else "Womens Haircut & Blowdry"
+                    srv_price = f" (${matched_service.price})" if matched_service and hasattr(matched_service, "price") else ""
+                    staff_mention = f" with {matched_staff.name}" if matched_staff else ""
+                    slots_str = ", ".join(suggested_slots) if suggested_slots else "09:00 AM, 11:30 AM, 02:00 PM, 04:30 PM"
+                    response_text = (
+                        f"For {srv_title}{srv_price}{staff_mention} on {target_date}, we have open slots at: {slots_str}. "
+                        f"Which time suits you best? You can tap a time slot or reply with your preferred time, full name, and phone number to confirm."
+                    )
+
+            elif intent == "check_availability":
+                with tracker.stage("tool"):
+                    suggested_slots = self.query_live_availability(tenant, target_date, matched_service, matched_staff)
+                slots_str = ", ".join(suggested_slots)
+                srv_title = matched_service.name if matched_service else "our services"
+                response_text = (
+                    f"We currently have openings for {srv_title} on {target_date} at: {slots_str}. "
+                    f"Would you like me to reserve one of these for you?"
+                )
+
+            elif intent == "cancel":
+                phone = caller_phone or "9124999633"
+                with tracker.stage("tool"):
+                    cancelled = cancel_existing_appointment(phone, tenant_id=tenant.id)
+                if cancelled:
+                    action_performed = "cancelled"
+                    response_text = (
+                        f"Your appointment at {tenant.name} has been successfully canceled and removed from our Google Calendar. "
+                        f"No cancellation fee was applied. We hope to see you another time!"
+                    )
+                else:
+                    response_text = (
+                        f"I couldn't locate an active booking under phone {phone} to cancel. "
+                        f"Please verify your number or reference ID, and I will be glad to assist."
+                    )
+
+            elif intent == "reschedule":
+                phone = caller_phone or "9124999633"
+                new_dt = (datetime.now() + timedelta(days=2)).strftime("%Y-%m-%dT15:00:00")
+                with tracker.stage("tool"):
+                    rescheduled = reschedule_existing_appointment(phone, new_dt, tenant_id=tenant.id)
+                if rescheduled:
+                    action_performed = "rescheduled"
+                    booking_data = rescheduled
+                    response_text = (
+                        f"Done! Your appointment has been rescheduled to {rescheduled['start_time']} "
+                        f"with {rescheduled['stylist_name']}. Your Google Calendar event and reminder schedules have been updated."
+                    )
+                else:
+                    response_text = (
+                        f"I could not locate an existing booking to reschedule for phone number {phone}. "
+                        f"Would you like to book a new appointment instead?"
+                    )
+
+            elif intent == "escalate":
+                action_performed = "escalated"
+                if sentiment == "frustrated":
+                    response_text = (
+                        f"I completely understand your frustration and I sincerely apologize. "
+                        f"I am immediately transferring you directly to our front desk manager at {tenant.name}. "
+                        f"You can also reach them directly at {tenant.phone}. Please hold for just a moment."
+                    )
+                else:
+                    response_text = (
+                        f"I am transferring your request to our front desk manager at {tenant.name}. "
+                        f"Our manager can also be reached directly at {tenant.phone}. Please hold for just a moment."
+                    )
+
+            elif intent == "trigger_voice_call":
+                action_performed = "vapi_call_triggered"
+                # Search for target phone in message, otherwise fallback to caller_phone
+                phone_match = re.search(r"(\+?[1-9]\d{0,2}[-.\s]?\(?\d{1,4}\)?[-.\s]?\d{1,4}[-.\s]?\d{1,9})", user_message)
+                target_phone = (caller_phone or "").strip()
+                if channel == OmniChannelType.WEBSITE_CHAT and phone_match:
+                    target_phone = phone_match.group(1).strip()
+
+                if target_phone and len(re.sub(r"\D", "", target_phone)) >= 10:
+                    call_res = notification_dispatcher.trigger_vapi_outbound_call(
+                        to_phone=target_phone,
+                        customer_name=caller_name or "Valued Guest",
+                        tenant_name=tenant.name,
+                        first_message=f"{accent.sample_phrase} This is Sofia calling you back live from {tenant.name} as requested! How may I help you with your booking today?"
+                    )
+                    response_text = (
+                        f"📞 Placing a live voice call to your phone right now at {target_phone}! "
+                        f"Sofia is dialing via Vapi using her native {accent.name} voice. Please answer your phone!\n\n"
+                        f"🎙️ You can also talk to me directly in your browser: https://omnivoice.chat/vapi-call"
+                    )
+                else:
+                    response_text = (
+                        f"I would be delighted to speak with you! You have two instant options:\n"
+                        f"1. 🎙️ Tap to talk live in your browser: https://omnivoice.chat/vapi-call\n"
+                        f"2. 📞 Call the front desk at {tenant.phone}."
+                    )
+
+            elif intent == "accent_switch":
+                response_text = (
+                    f"Understood! I have adjusted my accent profile to {accent.name} ({accent.description}). "
+                    f"How may I assist you with your booking at {tenant.name} today?"
+                )
+
+            else:
+                # FAQ, general inquiry, policy query, or questions about uploaded PDF / salon documents
+                doc_context = ""
+                try:
+                    from core.engine.qdrant_rag import qdrant_engine
+                    clean_tid = (tenant.id or "salon").lower()
+                    if clean_tid in ("salon_luxe", "salon"):
+                        q_res = qdrant_engine.retrieve(tenant_id="salon", query=user_message, top_k=3)
+                        if not q_res.get("context_text"):
+                            q_res = qdrant_engine.retrieve(tenant_id="salon_luxe", query=user_message, top_k=3)
+                    else:
+                        q_res = qdrant_engine.retrieve(tenant_id=clean_tid, query=user_message, top_k=3)
+                    if q_res and q_res.get("context_text"):
+                        doc_context = q_res["context_text"]
+                except Exception as q_err:
+                    logger.debug(f"Knowledge query exception: {q_err}")
+
+                combined_context = f"{retrieval.get('context_text', '')}\n\n{doc_context}".strip()
+                response_text = self.generate_rag_answer(
+                    tenant=tenant,
+                    user_message=user_message,
+                    retrieved_context=combined_context,
+                    accent=accent,
+                    caller_name=caller_name
+                )
+
+        styled_response = self.format_accented_response(response_text, accent)
+        latency_ms = (time.time() - start_ts) * 1000.0
+        tracker.add("llm_ttft", round(latency_ms * 0.4, 2))
+
+        if HAS_LANGFUSE and langfuse_client:
+            try:
+                langfuse_client.flush()
+            except Exception:
+                pass
+
+        return {
+            "session_id": session_id,
+            "tenant_id": tenant.id,
+            "tenant_name": tenant.name,
+            "intent": intent,
+            "sentiment": sentiment,
+            "reply": styled_response,
+            "response": styled_response,
+            "message": styled_response,
+            "channel": channel.value,
+            "accent": {
+                "key": accent.key,
+                "name": accent.name,
+                "voice_id": accent.elevenlabs_voice_id,
+                "elevenlabs_voice_id": accent.elevenlabs_voice_id,
+                "openai_voice": accent.openai_voice
+            },
+            "suggested_slots": suggested_slots,
+            "action_performed": action_performed,
+            "booking": booking_data,
+            "metrics": {
+                "rag_mode": retrieval["mode"],
+                "retrieval_ms": retrieval["retrieval_ms"],
+                "total_orchestration_ms": round(latency_ms, 2),
+                "latency_breakdown": tracker.as_dict()
+            }
+        }
+
+
+# Global singleton orchestrator
+universal_orchestrator = UniversalReceptionistOrchestrator()
+

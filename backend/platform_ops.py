@@ -1,36 +1,3147 @@
-# -*- coding: utf-8 -*-
-# ==============================================================================
-# 🛡️ PROTECTED BY LEARN-WITH-KKP ENTERPRISE AI GUARD
-# Copyright (c) 2026 Kishor Kumar Paroi (Learn-with-KKP). All Rights Reserved.
-# Proprietary & Confidential.
-# Unauthorized reproduction, decompilation, redistribution, reverse engineering,
-# or commercial exploitation is strictly prohibited under international copyright laws.
-# ==============================================================================
-import os as _o, sys as _s, zlib as _z, base64 as _b, hashlib as _h
+"""Platform operations backing Master Prompt Tasks 21-100:
+- Tenant website builder (versioned drafts, publish to subdomain, rollback)
+- Custom domain onboarding, DNS records, and anti-hijack ownership verification
+- Agent config versioning/rollback and staff conversation takeover state
+- Billing entitlements, Vapi prepaid usage ledger, cost separation, and Langfuse span correlation
+- Staff RBAC invites, access revocation audit history, rollout flags, and evidence register
+"""
 
-_k = _o.getenv("KKP_ENTERPRISE_LICENSE_KEY", "").strip()
-if not _k:
-    _s.stderr.write(
-        "\n"
-        "================================================================================\n"
-        "🛑 [LICENSE VERIFICATION FAILED] UNAUTHORIZED EXECUTION BLOCKED\n"
-        "--------------------------------------------------------------------------------\n"
-        "This proprietary codebase is protected under Learn-With-KKP Enterprise Shield.\n"
-        "A cryptographically valid KKP_ENTERPRISE_LICENSE_KEY is required to\n"
-        "execute, evaluate, or deploy this software.\n\n"
-        "Unauthorized copying, reverse engineering, redistribution, or deployment\n"
-        "is strictly prohibited under international copyright laws.\n\n"
-        "To request an authorized commercial or research license key, contact:\n"
-        "📧 contact@kishor.tech | https://kishor.tech\n"
-        "================================================================================\n\n"
+from __future__ import annotations
+
+import base64
+import hashlib
+import hmac
+import json
+import os
+import re
+import secrets
+import uuid
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+import httpx
+from fastapi import HTTPException
+
+from backend.database import DBConnectionContext, init_db
+
+_SUBDOMAIN_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{1,46}[a-z0-9])?$")
+_DOMAIN_RE = re.compile(r"^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}$")
+_ALLOWED_ROLES = {"owner", "admin", "manager", "staff", "viewer"}
+_ALLOWED_PLANS = {"free", "standard", "advanced", "premium"}
+VAPI_COMMISSION_RATE = 0.20
+REFERENCE_TRIAL_DURATION_SECONDS = 600  # 10 minutes free Premium tier trial
+
+DEFAULT_APPROVED_REFERENCE_CODES: set[str] = {
+    "OMNI-PREMIUM10",
+    "OMNI-VIP10",
+    "PREMIUM10",
+    "FOUNDER10",
+    "VIP10",
+}
+
+TIER_MAX_ORGANIZATIONS: dict[str, int] = {
+    "free": 3,
+    "standard": 3,
+    "advanced": 10,
+    "premium": 30,
+}
+
+PLAN_CATALOG: dict[str, dict[str, Any]] = {
+    "free": {
+        "name": "Free Tier",
+        "monthly_cents": 0,
+        "annual_monthly_cents": 0,
+        "annual_savings_monthly_cents": 0,
+        "included_minutes": 15,
+        "overage_rate_cents_per_min": 40,
+        "phone_numbers": 0,
+        "concurrent_calls": 1,
+        "api_limit": 500,
+        "max_organizations": 3,
+        "tagline": "Starter evaluation workspace",
+        "facilities": [
+            "15 min by phone/month (sandbox)",
+            "Up to 3 organizations",
+            "500 monthly API requests",
+            "Customer directory (CRM) & web concierge preview",
+        ],
+    },
+    "standard": {
+        "name": "Standard",
+        "monthly_cents": 2900,
+        "annual_monthly_cents": 2400,
+        "annual_savings_monthly_cents": 500,
+        "included_minutes": 75,
+        "overage_rate_cents_per_min": 40,
+        "phone_numbers": 1,
+        "concurrent_calls": 2,
+        "api_limit": 25000,
+        "max_organizations": 3,
+        "tagline": "For solo practitioners",
+        "facilities": [
+            "75 min by phone/month",
+            "1 phone number",
+            "Up to 2 calls at once",
+            "Up to 3 organizations",
+            "Zapier, Webhook, and MCP integrations",
+        ],
+    },
+    "advanced": {
+        "name": "Advanced",
+        "monthly_cents": 7900,
+        "annual_monthly_cents": 6600,
+        "annual_savings_monthly_cents": 1300,
+        "included_minutes": 275,
+        "overage_rate_cents_per_min": 32,
+        "phone_numbers": 3,
+        "concurrent_calls": 3,
+        "api_limit": 100000,
+        "max_organizations": 10,
+        "tagline": "For growing businesses",
+        "facilities": [
+            "275 min by phone/month",
+            "3 phone numbers",
+            "Up to 3 calls at once",
+            "Up to 10 organizations & locations",
+            "Zapier, Webhook, and MCP integrations",
+            "Priority support",
+        ],
+    },
+    "premium": {
+        "name": "Premium",
+        "monthly_cents": 19900,
+        "annual_monthly_cents": 16600,
+        "annual_savings_monthly_cents": 3300,
+        "included_minutes": 1000,
+        "overage_rate_cents_per_min": 22,
+        "phone_numbers": 5,
+        "concurrent_calls": 10,
+        "api_limit": 250000,
+        "max_organizations": 30,
+        "tagline": "For busy offices",
+        "facilities": [
+            "1,000 min by phone/month",
+            "5 phone numbers",
+            "Up to 10 calls at once",
+            "Up to 30 organizations & locations",
+            "Zapier, Webhook, and MCP integrations",
+            "Priority support",
+        ],
+    },
+}
+
+
+def calculate_minute_overage_cents(plan_tier: str, used_minutes: float) -> dict[str, Any]:
+    """Calculate billable phone overage minutes and cents for the minute-based model."""
+    plan = PLAN_CATALOG.get((plan_tier or "free").strip().lower(), PLAN_CATALOG["free"])
+    included = int(plan.get("included_minutes", 15))
+    rate_cents = int(plan.get("overage_rate_cents_per_min", 40))
+    overage_mins = max(0.0, round(float(used_minutes or 0.0) - included, 2))
+    overage_cents = int(round(overage_mins * rate_cents))
+    return {
+        "plan_tier": (plan_tier or "free").strip().lower(),
+        "included_minutes": included,
+        "used_minutes": round(float(used_minutes or 0.0), 2),
+        "overage_minutes": overage_mins,
+        "overage_rate_cents_per_min": rate_cents,
+        "overage_charge_cents": overage_cents,
+    }
+
+PLAN_FEATURE_MATRIX: dict[str, dict[str, bool]] = {
+    "free": {
+        "crm": True,
+        "post_scheduling": True,
+        "team_invites": False,
+        "jira": False,
+        "photoshop_helper": False,
+        "video_editor": False,
+        "ai_exec_assistant": False,
+    },
+    "standard": {
+        "crm": True,
+        "post_scheduling": True,
+        "team_invites": False,
+        "jira": False,
+        "photoshop_helper": False,
+        "video_editor": False,
+        "ai_exec_assistant": False,
+    },
+    "premium": {
+        "crm": True,
+        "post_scheduling": True,
+        "team_invites": True,
+        "jira": True,
+        "photoshop_helper": True,
+        "video_editor": True,
+        "ai_exec_assistant": True,
+    },
+    "advanced": {
+        "crm": True,
+        "post_scheduling": True,
+        "team_invites": True,
+        "jira": True,
+        "photoshop_helper": True,
+        "video_editor": True,
+        "ai_exec_assistant": True,
+    },
+}
+
+
+def _utc_now_iso() -> str:
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
+def init_platform_ops_tables() -> None:
+    """Create platform operations tables idempotently in SQLite/PostgreSQL."""
+    init_db()
+    with DBConnectionContext() as db:
+        db.execute(
+            """CREATE TABLE IF NOT EXISTS tenant_site_revisions (
+                id TEXT PRIMARY KEY,
+                tenant_id TEXT NOT NULL,
+                subdomain TEXT NOT NULL,
+                version INTEGER NOT NULL,
+                status TEXT NOT NULL,
+                sections_json TEXT NOT NULL,
+                created_by TEXT,
+                created_at TEXT NOT NULL,
+                published_at TEXT
+            )"""
+        )
+        db.execute(
+            """CREATE TABLE IF NOT EXISTS tenant_custom_domains (
+                domain TEXT PRIMARY KEY,
+                tenant_id TEXT NOT NULL,
+                verification_token TEXT NOT NULL,
+                status TEXT NOT NULL,
+                registrar_renewal_usd REAL NOT NULL DEFAULT 14.99,
+                owner_approved INTEGER NOT NULL DEFAULT 0,
+                verified_at TEXT,
+                created_at TEXT NOT NULL
+            )"""
+        )
+        db.execute(
+            """CREATE TABLE IF NOT EXISTS agent_config_versions (
+                id TEXT PRIMARY KEY,
+                tenant_id TEXT NOT NULL,
+                agent_name TEXT NOT NULL,
+                version INTEGER NOT NULL,
+                status TEXT NOT NULL,
+                config_json TEXT NOT NULL,
+                created_by TEXT,
+                created_at TEXT NOT NULL
+            )"""
+        )
+        db.execute(
+            """CREATE TABLE IF NOT EXISTS conversation_takeover_states (
+                thread_id TEXT PRIMARY KEY,
+                tenant_id TEXT NOT NULL,
+                taken_over_by TEXT,
+                ai_paused INTEGER NOT NULL DEFAULT 0,
+                reason TEXT,
+                updated_at TEXT NOT NULL
+            )"""
+        )
+        db.execute(
+            """CREATE TABLE IF NOT EXISTS tenant_entitlements (
+                tenant_id TEXT PRIMARY KEY,
+                plan_tier TEXT NOT NULL,
+                vapi_prepaid_cents INTEGER NOT NULL DEFAULT 0,
+                trial_plan_tier TEXT NOT NULL DEFAULT '',
+                trial_expires_at TEXT NOT NULL DEFAULT '',
+                reference_code TEXT NOT NULL DEFAULT '',
+                requested_tier TEXT NOT NULL DEFAULT '',
+                payment_completed_at TEXT NOT NULL DEFAULT '',
+                last_payment_method_id TEXT NOT NULL DEFAULT '',
+                last_promo_code TEXT NOT NULL DEFAULT '',
+                last_discount_cents INTEGER NOT NULL DEFAULT 0,
+                updated_by TEXT,
+                updated_at TEXT NOT NULL
+            )"""
+        )
+        ent_extra_cols = (
+            ("trial_plan_tier", "TEXT NOT NULL DEFAULT ''"),
+            ("trial_expires_at", "TEXT NOT NULL DEFAULT ''"),
+            ("reference_code", "TEXT NOT NULL DEFAULT ''"),
+            ("requested_tier", "TEXT NOT NULL DEFAULT ''"),
+            ("payment_completed_at", "TEXT NOT NULL DEFAULT ''"),
+            ("last_payment_method_id", "TEXT NOT NULL DEFAULT ''"),
+            ("last_promo_code", "TEXT NOT NULL DEFAULT ''"),
+            ("last_discount_cents", "INTEGER NOT NULL DEFAULT 0"),
+        )
+        if getattr(db, "is_pg", False):
+            for col_name, col_def in ent_extra_cols:
+                db.execute(f"ALTER TABLE tenant_entitlements ADD COLUMN IF NOT EXISTS {col_name} {col_def}")
+        else:
+            db.execute("PRAGMA table_info(tenant_entitlements)")
+            existing_cols = {
+                str(r.get("name") or "").strip().lower()
+                for r in (db.fetchall() or [])
+                if isinstance(r, dict)
+            }
+            for col_name, col_def in ent_extra_cols:
+                if col_name.lower() not in existing_cols:
+                    db.execute(f"ALTER TABLE tenant_entitlements ADD COLUMN {col_name} {col_def}")
+        db.execute(
+            """CREATE TABLE IF NOT EXISTS approved_reference_codes (
+                code TEXT PRIMARY KEY,
+                trial_tier TEXT NOT NULL DEFAULT 'premium',
+                duration_seconds INTEGER NOT NULL DEFAULT 600,
+                is_active INTEGER NOT NULL DEFAULT 1,
+                created_at TEXT NOT NULL
+            )"""
+        )
+        db.execute(
+            """CREATE TABLE IF NOT EXISTS platform_cost_ledger (
+                id TEXT PRIMARY KEY,
+                tenant_id TEXT NOT NULL,
+                category TEXT NOT NULL,
+                cost_basis TEXT NOT NULL,
+                amount_cents INTEGER NOT NULL,
+                bookings_count INTEGER NOT NULL DEFAULT 0,
+                calls_count INTEGER NOT NULL DEFAULT 0,
+                trace_id TEXT NOT NULL,
+                note TEXT,
+                created_at TEXT NOT NULL
+            )"""
+        )
+        db.execute(
+            """CREATE TABLE IF NOT EXISTS tenant_staff_memberships (
+                id TEXT PRIMARY KEY,
+                tenant_id TEXT NOT NULL,
+                email_hash TEXT NOT NULL,
+                role TEXT NOT NULL,
+                status TEXT NOT NULL,
+                invited_by TEXT,
+                revoked_by TEXT,
+                updated_at TEXT NOT NULL
+            )"""
+        )
+        db.execute(
+            """CREATE TABLE IF NOT EXISTS platform_audit_events (
+                id TEXT PRIMARY KEY,
+                tenant_id TEXT NOT NULL,
+                actor TEXT NOT NULL,
+                action TEXT NOT NULL,
+                target TEXT NOT NULL,
+                metadata_json TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            )"""
+        )
+        db.execute(
+            """CREATE TABLE IF NOT EXISTS tenant_rollout_flags (
+                tenant_id TEXT NOT NULL,
+                flag_key TEXT NOT NULL,
+                enabled INTEGER NOT NULL DEFAULT 0,
+                updated_by TEXT,
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY (tenant_id, flag_key)
+            )"""
+        )
+        db.execute(
+            """CREATE TABLE IF NOT EXISTS platform_checkout_sessions (
+                id TEXT PRIMARY KEY,
+                tenant_id TEXT NOT NULL,
+                mode TEXT NOT NULL,
+                checkout_type TEXT NOT NULL,
+                plan_tier TEXT NOT NULL DEFAULT '',
+                amount_cents INTEGER NOT NULL,
+                currency TEXT NOT NULL DEFAULT 'usd',
+                status TEXT NOT NULL,
+                checkout_url TEXT NOT NULL,
+                stripe_session_id TEXT NOT NULL DEFAULT '',
+                metadata_json TEXT NOT NULL DEFAULT '{}',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )"""
+        )
+        db.execute(
+            """CREATE TABLE IF NOT EXISTS platform_payment_setups (
+                tenant_id TEXT PRIMARY KEY,
+                payment_provider TEXT NOT NULL DEFAULT 'stripe',
+                payment_link_url TEXT NOT NULL DEFAULT '',
+                clickhouse_enabled INTEGER NOT NULL DEFAULT 0,
+                clickhouse_dsn_masked TEXT NOT NULL DEFAULT '',
+                webhook_secret_configured INTEGER NOT NULL DEFAULT 0,
+                updated_at TEXT NOT NULL
+            )"""
+        )
+
+
+def _record_audit(db: Any, tenant_id: str, actor: str, action: str, target: str, metadata: dict[str, Any]) -> None:
+    db.execute(
+        """INSERT INTO platform_audit_events (id, tenant_id, actor, action, target, metadata_json, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?)""",
+        (
+            f"aud_{uuid.uuid4().hex[:16]}",
+            tenant_id,
+            actor,
+            action,
+            target,
+            json.dumps(metadata, sort_keys=True),
+            _utc_now_iso(),
+        ),
     )
-    _s.exit(1)
 
-try:
-    _salt = b"KKP_OMNICHANNEL_AI_SHIELD_2026_ENTERPRISE_KEY"
-    _dk = _h.sha256(_k.encode("utf-8") + _salt).digest()
-    _d = _z.decompress(_b.b85decode(b"c-q9hcU+TK|36F&kU)S8vLPT#3<#*LEx3RrgdsBn5(q<PkN^UrMFoKxP^&mV!GS0(pdhY#qeWC|y{inXpn@n^C@9k^au@ATo^vH3Az;6~f6wdt{GPwh>$-BTb3Wt!{;Y(}#~W*3_k9|v>)lc+Kp^^^!y1q+6$#`o*PR?N#0=3=7<BT~x_gm?fU@?jaP477QeV))OHQ6oP|vI9^IK>VhJ;ox_$gYC)v_-XMR{TGHsSkI?-t#iNtLfKnC}gu{2eJ1)Vp6$eR6YL7_gTKtV+%9k!bSH<bi7K@Fq+|kOORT@jkm1yplY3H2;NV@I`b-MJy>d>GV5{u*Jxph_u{Iy(c#EJ$xv{m)~#2oj`PqNAPxt%STBeQp0osoqUG#FjEjzknO5z+-JkA*Xh`6DLfflJD`F2(NN-Vr9b8UcpJ)N`!QENT&<JfhVGMrb-2ce%3pcRHd?g5MCUxOMXbx&mFKE&RPG#j1>QL!K{ci}jB4=D1(<KJ(*BnFV4Z*^&2uGE1{ZLy;aX199dc4mR%<dE^`gQTdR2RNucN{8i@miluj5GPby~*hy3&->?+C0`LkU%ax)4_CO7YuW6pF=^JGx&)mb{2X9f<yBR72Q|LmEk(YC@hS2+~e}o4_z0TNPFX2k$3;8Cm-~0@F#^Aap?0aNDB<F2@hK68R(MtSX)6zpR7@lD>Ii<klvN4z|-jLoAgL-CBynP}o5$ULCu+HwjaiUi&T!mmh{)X+u6ARLZe-Kb{wg!Svus^{6`|TlB&A4;Zm-Arpk=lt+snMj(9;=OK0R;}#+Hnit2Sb@rw;R2zrhGDU`)QO|oc+2J_bkC~&$Z!F!a*qxJb%$}60cN$=S)9WbKj%**I_73yluXUQo>3RpnXR>jOW~@2K&ZOS=VFV49TPDy)OeSzI;(Ep-@KU>>546xm?L+}R;yaJ_2m${<F1Vj^#q*8@U)+>G?{7z`3Ar0B@W{(`$H2<rQTd;}f4|OnU;4@C)aB=>>xE`s*Fv7f(){*zd&6P<^uQDF62<-(r@k<h2<SS{`K|Dk=J`-zXA{D%p<ACM8jYZeyUbGiKJnY6WtlC0XXgexT&xYFzFHA>1HSLAt@YK2=dW3`V`erw8<$)s-Co5f|9Fne71m{X?LZuya^iJ~`u^pQ+r2R~6>fbzZGvMH-Et3!!JJtrxK3;vmINHII8?qy_XEwrd#n44xPwa>n|J-p;RvqAt~(W2^sS@j^!sgfFsw=J3kg4@ZYR~(z3wx^aleaCJeHmDExWfk`RymZX{KJkP=9nF1xky9U4-TFftOKjqqh7;i;7Wdz)i|}e1z9~&nAh9d($(d3w+exr4E1O9elw_pY8v)Nbj@YY}N<*lWhlwm*jcsVf&r9<6b3IV%njI%3&-oABK$3Uw$a&17n$_{Nxtf<*oRb154jmd@8)}@JD^t^4}ISzc5^MWXrI?Ci>Ei_|L3c4D~1GwY|tRFHEnm<ndZfHzqop)DlaRNxu2#(itA*i&sssODb%2i-3L+7~h9E5<icaqL$hTU@h&sFvP2P{fVW`uO<8uv!QApMk+GLuhcr@`%9LQXThOR1LLtpgkkpB+pWf}D8)K4$)rByJ_qYpdQ^naK9NE?h<G?T^Z5nv+K{r(1#!EMhaiMI5=hYR(}g!vPCVBL@4zRr4d>Md-WBV@+uD=hlyQ5bF4=mc+0dzZ!tW`G@pOYa-}Y_6MlF{-4YUX2R!u0@M@DJMjhb<ML)011hgo_q(mY)O|CUY233$<7X#HQ6S+d`^GdLacAc^MIbO%Y<R<8K{kT26JPWfWS4K{HjRNs%IjysD_Xx;Bk)Y~ntd>N=KUAUe}XFpP`BVAyFHo?2m9TO4y($tajyy#AyI4avq@%()T3eo?O^P6|xw>=Bvd$iUCL3v~EHZCe@+oC76yQw%oiN|Sfmzb1Q0PF|#_1x#};Mw8-78_;l$_YVfPud8pSh*FUsDsf1+0gnnDx36Z@#T1$drNI7k=SD;_{OPiGB%*e?D-{NKMfpLO2Gc^iS>Agk0G`3llIJdR8LJDv6$Y_PvQS;DB(t$)(DF%bXiA_d%`f)3&PIhJ0~U7y~$@TvnXE?QiL{IwL#q({>Z*}=GvG6xqfC4a?;N}*AD%|FxAb_<hr0ujMBN;t|j8PS_<n#7oq#H7&-Mhqmj0eE1`ZH(v(2r=C!-yFt26yf0C}B6ZOq21g4c77qU{TCj3DLUeI!s%~<dN0qkq>qgdUd*!ox2Ylk`W@kz4#!TROqZPF%HN6PL$3sV$7^wVc)%{U3y!K9A=z?bA#R_sp<tw{(x!R{XXB&|_#ezCkrbXEAXFZ5VHyhAeh<x2Up7-?FNKCsZ8NVYBA_|9%gTuVdTXZ+iSS=mcRD>97>A}T-FGFy>x@vG6Nxj#jd{7Tw2#H#1z?{6iWN9rv7iuy8qiKO~O3S;$coJxMD@7JWB*Bzyom3s*J+2SXrq*D4=h5Mp2KJxnm>(lbn9zr51{A=jSEBv8bE25=KgEniZ<ZpWa!2cDBs|I)(qYK?rbR4HPyb%hLuV0V$-8O4~QuM|kN7FOZVUPLgvhQm(*;3|pQGI`2Q=X5L^nm{jS!FtIDV$jPz9&?8*7sQT@|fYp_A6EUlmGsCe9u6p@%FIl30`!sWuQv_r}wAT+$+|X#uSfgV8)$-BPEvml1iC&iB-?c8MDsM<-SQ$xbwXFuwNv4up5`xf2OwouLE)U8>i1Fz;^ommo*RdrWk*@q2ZNi`ONccy02?yeOou`5PR&_nq?JcIjy{`k%i`Ic#GXhzuM`sq=jsvP2XzZpC3I*B<_hgIe@_I**Nq3q4zrot|Qt;>2?*uW7U?CV@sIP1h1lP17@i+&mY=fdhGxqtj!{UBUybUa@g*(q#NzApF91evQN|JyBuB1eHv}#Qg+l`&t}q6REI2S^ESI=miO=Zm{Gd#W|jS!et*ljSpQ(^(6c4taglch*=v9DxGT?g*6*9uzcLhdAlC=2URE3aK#X?DuMNdw%PFY`Y)V?#c8z|eKRROioLHME3%;W6b_yi7&prR}c3d3G5OvP$UZeqQZ~NLsX1DcHbJ&y3;Qo2rf8=fGUCxZsSUsh?A0e3a{fDCK`*FfXa%hmF*H_z~3+L{y<{dVmjS?GgXEK%aj=u<2acwJOMJHm5ntt%7^&5IWOsQXqMn6TLe?@X@qu8j)U(kv84LKISw|NUMx$OFJ31)1$`4{ljQ`?@iY}2o_dun0EoW<vLI{G6_ZfvT3hXD93g%~~OeB1i|H}BU@zn<5`A-d!h|C4@)ArRx{f@|#Yme7?|tRvOSw}JbO(pWIDc$R)wY}U_7zxKOKzlig!zM@VDK25y+4ms=oNZ~EigaAX0GyDg3i=w}+L@rw1k&uyR^Pkgjb^WH6Ch4+v<@spa^e!dkTlBVBrOjHmGvXE$iV)Zy8>YJcBWLQz8gTx~@9$H7-&H}OScA1AUxWzVF>`-Ff1Ul)^j9CD4tp<8Jlnq3lHaNsHDS@)8f^EiS<Q1QyU`#e$Ps>?_e%!FtDqE|Pmd!L;Lk~Vz{srq3HV=T`@pe1=3M#y&U15aFN^$3<e5g8YahoYq@3i2M>L*vp?eb0pLB448>+5r&avNZw0N%hvh#p{SThf_Z?(4T_{jajv%R{%K>Z);$ARe6zZ-?get+)%UT4s9(rbUU4QLYurr}pB?YG+g`c4Jn&P{*6rBXh*7d(32OQ;9aYs<4{o)5g~e!}9#KbWRYEdBkq+sa0d0-1cdCuuo-6<?Y`^V@Yyv<m1)Se0(ikc3o}I;8$Q^nM~{4B!i=|4Khnz8R$^w-Mr4|7ibE=eWOQ0(?>Es%_I}FRUVzw7T0>u=hNc+2=1P3ks>fd#sMQetj#$?W`+l*7MAj2G@Nb$N&BPI8m>LG>MI~cIBz--_4owV;Kx@QtHqCz0=QsZ?cH{DZ0V0N$js?zidNpGLGC^7Tqff++?ue2=zZ}1j*l2BCYLO$WhtsJHulAyrlX;TW&LYWBh#d)zHV=1Uh}Q?B7s7M(+QX?@4>@ZSzITcZn;6J7)Q3(MGO0>Voet(Z(|WC)1CGFPq%>bL5`^^jC}eTCTtJ&(8sTV77JGA34i^CGZ*utxpojh2pE#^V8oil-b7(L$06d&)MH7CHy{aW4r_Ug6~guOOkI~PPVo#*ZLx#J$c`4nF`-ezkg?`yAHtrtle6jujBL^J@TF{+0<*Vd_U~m<s^&wKbeyH=i&=t_gXyX(tdZ6(PTna>C*Q%y=@!)@}KdtUN80~A{`EI8FF0&dpg%Yu{vpMxrXqo|Ab$7?HM%L`OQ7wwJbWSCcKM7;kQ&KE;mztpW68vmN^6~@Ba_U^z#_bSCq|M2h*DHgKGMHq{?>rMb^$|OEBZBTsG@?9okyT{5-wo@_O3^9b{4!ykj6v|3+%VC@%01Y+Q&vy4LeiG?LTuWX|^qznAO(x>u}a5#QAy>5HGvm2XG%g^&js)*gFh@}H1#Y-vf0XxSONo3rkxrPvK_{3|~EBH{i&;m5bJ1gY7vdyBxj55Q-;HjdBLZz#Uv)}d~n=Hg3&#Kp=4;J0Mh-<<z??sBb5;QXlq+4=vye!G;Zf1jHC6*&aMmGbMSyno(pPMj}Yr`q?imD>KRY(u{0?rE8yE?vmnpy4o;_NUA~B`#mtW*R*~d^nJ4x;L%j5y9<y!p3;IG4S76|DWrx%Z@yE48Ox5IbZ2N1j}dHUk1JpitqgsK5QM>Vj@ldCwy4(N+aNV+Qy*&BYe>BtZrY_@G;CK=!EkA7Aob>;2QpMI*oBW&&NwmK7jvvVeh_)>@bz|m*1z+EmxBmEAE<-4y_*V2(_8USL=oIwa@!CaZG%69SmWF{=Yw8_xwV?RVIV~XdgM(5Ko3BwErXf<##up!Y??qNkgyPH1(^cMSEwhQ}1LNyOb4sufk6zL>*cU{Lg3L{(g4cx^oV{Fp4>1`+KLqu!gn2TEuF^MF||2)rIZ1gT8;04(88DHT~ZmHXpC#S5M8w+g{iQOgJ_7t|J}*{0hcvMcQ!e{in7(*uaC86|><+llZX9qLRr>RIAzPVU6%kwz-=ld4k$4<99fQ_N0^11g`6Cl5x?Bq2DzaJ4MM{M-=d%5(aGV(KST-ac8$F_V1(XEoJe8tY%!Cp6vJIspx`TJ}`|*d(*BN_dB*UAkAd;RN92_bJ)@2o<zf!PQkkocl#prZ$w{zMP+q}Y{D0^r+gnrQT)nkUA2YfHoPjGW+;9N#RrY0$S9UAx`tR9LF4Z_<VnQ$n6Vm=MHTB%(ujsvnB-eX+nM<P(@%dgNzG>OtG5#VY&Y~T0p^ImxlV*vFR^rK0Kh*gd}pSHZ@(jVe_@=pFFzE8J+qooKW}&K{Gc7t=i7W?g=X9E>iXpj<fCIe5VKv~zDkVv+q2d2BRF5cFVy)ltl!DM4yP_33n=G#h4K2{M{_jLm`NM%MO@cuy6)bzhDWCSZnSgcYSVf{b^JK^I+J=Mx$3>Gu*1;CRJA{t-2VDq+zY2k<A#P{!X|QPu$|@=(VZ+>){fF(4CYr^eC0_5?T(VaZ1g(gd(TYZd$c$h4jZ);4g-F<h2I!m`GLmjo?f>U=sju=AtJ80PTSA4+EER@lxEJMo78*Uk0yGQ<hjCx<wjXY);xPFF>Z{kdZ*2AqHPSf(46wTD<Q(l>yVn%*9luLB7g4Rsw*`ctX|>LhzsP-M_&wY+6F@del9z|6Nrc7bXH^1)o%>>Z4`-1w8y?p6D;fW@4ij2wrSJdlFurtuqEzEKKYlC@JEUR--28l-X?+MR}0TN5lN{-J{?IkzGHFi1CCZ2CYO({Xj4{69x|LivLNuhM@Mf~Kw-o;9|V{m!ZH|i&Fg@lVcibh;p%G*It5mtJ4ZJ#k1D@^iN|>OgCvq$!4q8)Y#<gr?pIW?mRuPBO+V4310SWCA)3TL5^K2S9`wP&6!E7m#zh<I2Y7+`hRFge_iw@;uA_0vPUHMtfBuZnCAnBh=iOa2bTt?=PLTwen@lA>PDXi@6(i?sj9PQ+@FlgO<id4VtJ$y}eoIXy?r%t!5vgtkMMy0EKlb7i=+@pq+JT6(ALQ{3rT@Q!#KK<7@xf-j+?c9Cg0Mxd-!lGKQoM#}{L+dw%<djrr++oI;hg|8fZLKFmmdnFtTb4_hxA*rzrxbJG3Mm3MnVU2Jyl|Rf!X`H%zwftgEqq5gu8>_ep0UuVZ!gw5(JTy8jpvW{>XnHcPC(8N14d<ACqTR`CJ3@heOZ?q}72f|6y9Eo$Ypm!}=^t&+GOK#4RY?Q2n*9(!br4U^xZt5ucg08~B}v-x-e}7SR8yXBkVw)(DoPzU6i);xqj5)%?pkj|L)0H|73?APIL|b}q0x!^HP+*(QChaXj;)=EL620ZlS|&|;WQO!3P0Yf7^A+b-RN(tfGfpTW-b6CcYjR7a975=#0Km`eY_v1ipY9w+JZ3)JzM#nF3?=`R+Vrvm<zHsQNSWnbAJI@zC2`>&L6M|8Hw<1JWDZYdkfe*{m>u_&3`YP3D6Vw4spbv4&XQpaDa^QjCq{s_Mle1q(HyII&{R`|}y{X>}2|H13pef1ILPJ(aPZKHHruEW_^8r-|Iq~K^~t}=dLJTU!yPV$**4O#vV!p{#P^<cTjkoxn+?A=a?)chOE4t^%Q)NN7v)yw`c%o_-Q?7QIP(rPx+1><~gm>guKImP|Sj^cB;*i&1t+=+7n-aG;PXVisiLRd3$9e1@?P51)|k>B)Gd47EfLDG!cVHm5Cr{;fM7TiXp?ps>&Bir!|>uA#w^3bYaljQ&(Ka3<IZ?}`z@P8nat|J<sY%@M!R`7U5rW6?`u+yxGf%2D^vVHKzQ2c~Y((bzQB5UXaHtZJQFIEOqh|;CO>ij04D7tc#%KC#4ON~*T{~9GeAxSeD9?j!-ikyj7nl-qt<Usd=yfwPiF?-WLRvj4<!=U(4VB&5OotUY#zrhGN6n_XQ>9^J0nO^${?RK9KOLj7?3)^WGfc~=B-^uUWjCE&O{|!Dp?RWIvf@tY7??|}f{4V9V5-~kaoC<WySS+b<HviJeJ*3Hi4O#_W!wrrl@>Tj7;dMIvUKZ9@`V82IerLuBuaZd#wMbkwfJnZFP6X=>9*-q@ti82fM#A!iZgq&(-oynt=>yf8ZnrTBZkFh)G2Iyfv+-ll&L7RvCq*_2|H^|se1>$xzP1UdaxJR(jNiC=pn8q5j9)O{lgrfkL+uvhLt!U>6=2$A_Ai^;WhP+c7kld20R5g~cl4&{L+2~NK>Ld{s1CZD<<BYDFG5kr98IR!T`w|;2keFhjNEst@EcNjzq9er$M8i+p}65yFt3vq%`l`~_kJ87tlt9U$7a;QXo7Y`5kC*qmEz)j9hZUgGZVl|^1ZaFuWZ7uv2rWc5u_27j}UIRVYV~#Co}R#J7Y%9^B9e~p#a~^%nvE<C*+A)!z*e)3sQYu`z@W@fa)5H1M4*}umLR=DNOqr>+nG*7VzIyp9l-0&wsFGHyWt$MN^Il4twiJ7-k>o+d|GuAE{KvZ^%E1jrfrL3A&QNs?%zP<Yz{HY5M*>iC|sWfK}wjva^<dPl+b3G`$x1Fbk7aa#Vz{d2R1nPiPy7Q|XVM1la%mcDk(6qaomaK87zRsrx<=xaIB_Imz&)b;n;kxqTJ30DiSnQNM7hRDiXawBg@?x75y;;WKJ@JJ3Hv(;DF~QKZ02M?>^OYh?K2O@#gqv)y+-4{yQ6@uB$Ohe#s7V3){CRBpqXnD^v{lE086$aGx2@J<Fzoxg>A%i4bL^Jr<H`Fazp1Joul(M6iK32QuQFFpzXX>2oQZ}Qb@i!XZZ-HCGhA&97`n-TwFHLjj<zB2tgTpWhd2KZ?=y8AR;Uz&V+KqI-8Y)hSi&sF@|pmF8UuSAm{C>!~fS{K3(s_c8%zt|lknZg4}H_ofQpS$a52!h{i8ug_`;|qxnq`xA~gC6$8B&Ryx$I9~u_lGO#kJT%P85%QUDC{G-NQoaE`0wG3z3cRfqI=ci&%qn6*2RCecpBfz?3XtG0U-t8w=>jVJr==A@;r$e;|aPGu3c}}VRvq-{gsP(^Qn8Z&a{0x>do*d-#|LB@UQ9kw7xVXm1(bC=lMu%tlgv@zoDz-f0B54+W*xk`D0A=H&~BG(@hLIL(M-D@;>|PR_MyV@vm(LQ4@sLflR$Zv)`(@%KXt0GeN-deJqsrh&^{VqP5~v;m>AeH<v{AiV`@Ipee0V@6Tdd@_h90W6t9Gc_mlq?3?QN-iqjZ>=_b+`HwkEj-Ojq`pZ<s=S50>dLylN*og7HMHF)(yaso9CO@C|M4ewN^M7;rLwKh;KXuU_b>_S$-W`m=6vo&78mPht(E7Ch1M;aJzyF2|)yIJIaq)xj!78PFOWY}%@8*QO%D*qc`Ze7_VyM4i2qz4m^u^+H#FeM$K07~>UponJeZ7U$xLNId9I#OSeCGM6`KK~PeA)O#y#55PXH-log6zL~el90e1N(A8U_J844LWM?#==v;zLFC|?BEy3z3Tp>3i$t2zz=a{qV>WROWrH$gLIwM<1c~CHrhs}v&VC4S*AWS|7eIV=0&`E{xwV~pIOJVS>Sx^2v>2fzinpTv;P*tS0TXu8k`U6jwWi??bX&NkD0qRpr7_yQ+Gr(oSL=&+)xe5sAG8DyupD?V81J$!&UdQKGnAGkdG$+wPnZ+&8`=b3n2ev3;aWZo0ZlDoWlN~u)sc7;fpFV$p>O<W%eD?zvtA4QF{6<g=>h^*D0hExaKo--ZQf^{Up{0^hQ>M*Kyu0e}?RSjK|EGyOr@PBbN?~jY0O>^_~j*qDTD==&#e=@pTIdl5RYrF`IdE|J59==h;%X&Wt){#W{}y_I>%@<c3#ztUY}5AZM?ug8YBBAE{@rCz_d+uO%J)^zEH#``1C($TcL_dq0HmM-Fn?s@s%Q)%^qez%<`9&wjeT3-GgRv+jqd#JBn_d7c>DptHCF-aHBT!9rF3Y;v(WzXtj{jeiX#+-RoKexMA?tprty_}Ck@{p-5q=J+sHb(qE-GI`pYp}#Y!vfM>uzrQ)2jH(TNoFU*AY<I;1{zOvzzKq}eV7N)J&_nh6f#n*UI$}w03Z^g}s=t%h&rNY3WB`8Egw!|sbt$P5dFOQkVQ1=zYLZ*0L7c$R>zv=uYq6X!i@h0$!Bt@=0ROc9=lTR*$xl%JL2*7=Sbjk*z@MXzviiT^m6yz}eju>!qs>tgpX(maVz5C4htLf3W`meR?AG2mazT1=KL%4GT1C{iJWBm3gTg<a1J1u<1>=Hl+vHl~?F(l6HzmLE+OM)-e5HMI+u7|y#q_Oa*7>UO2Rvo@(JjLs0)D|UPd!+VV^|e@@T~;B6VhL%)WJOx;D?Z=FHo?Kb~H|-*E;NkK~JAOzcJ<75LwuPkK-7kYN*+E?y!dX#KnutW%#<@Rz1Fldk~49mJi7|y1R<!ud+WeN_@TvgXyz$yX@5UIuTPuKQp9;KV|V(VR<~O9@kT|g}6Jh_E%fZEz@{>gjY?-y>&GH`TMTgK|jZlPO%jAk*9nyZM5|Pbdzj_{PI=&0VPep_Ku2qrWW7RMPW~*kg5>Pzex12TAch9*kAQ^CBCp_s`AU~@uzrY{UyMctXl>#T*oEvJ?|tN`{ot8>Vf^K#Rv0s<5<oBAC-MB;P1-zL%_P?UF+}=f4C`9&p!uq$_hm!s6K1_@BGVs0g3dhIqNFC`-xcp<_ZXZtM;#D+xN~JVOS3C4>vd&p)U=qe>G3oK}ZxhGnDv17GL;-eefzB$bUl{M))IAD2qS-6$RT`cSnW~{=R-lCjTqLstiiLUjyt@<tq|YpP6o<Srh*641Z)xVF&};o1*;wGeg1r9?Dv#Bl@jc{(OAd`zG(@m&|^tUK%;F#9R^of#NTlrv29>-ToBo$UUAi{#v?NVA67J^Mb|q6Vi9F7587gIDOK2zIuI2wJJW?r_vuorT>3z>2iWCh3XgLYCn(!w=hX2a{1I{mE{NP@w=4x=cE4B{)9Pqe1&@aFiD9YbOrp^7=j|dBtCPBKI{IJ^+SL^90(ryeVV_&k5i8?&fq@=LcD^1!|T-Xn}yuI%-55Ux0B`eW3K;gG=<`SXUO@o`crKKYQF>PPkevXW@A}=m-z=VMQHAkJ1f3<<i!?aMgBX?k+^!vd*MB?EWQqhogn_L|K61+|NgHHpA1Ln?ub6~h``D>Q}LriO8fb2WQ*{C*~tMOqZySVTkl1r+TLl`@)MM2P$sPIPG%DKnC*T}324Qo5Z8Gf-SDfOJ?rpMUldVRUp*b4bBFElP>auDFwf0dRq*B~>+}lKs|Ia(&Df}Lb2)xh*gtcwJiaQkU-EVTDbJ>D^85_G&slI%&YxuVtCJEF?rc&Ua*w0Sk`{-<DLt!MfM4~;5OdOpF7sgfIV;d|`yi_?U4?(M!mR<*)AxxmH>v6c@UP3Gf}PP5i;L{|rY(nDVX!Vo=1H%TTX7oKR><VbG>L1c3HVJs$$QsPwm0BsVPE_1uZbZRN7t8!nsfquVMTpQE_9INKjQ%zzj)&FS*=UXE!)UmPI8c=&Sl)QwKNy$Q=AgNZXxeXt*u@eJ-*1@*8zRb7s!v!&o{}w{1fwp6^Mspi9$vE3l|kaSNPA|W3EJ-H`akw8l7*W7wk>B`bZ<-HYUzZ;lKU1OM!ptS<O7})G?B^U}tJod8iD3t$^2XN<EiHZa>CG5GMitwdx$rG%iW+{hAlh0sQAirTz5Q2pRl@bKbDE*X-l`52i8hEV%9@x3AOuZ=u%3kcUwM<CeR+zWnNiA$5q3)ARk6{)hW1{EY9zC{y6S!21X6ndc2UM<t5*BeXv&y{YhjN2B<;$NU)hF$YqeN!w&5rXaTPlrsKC?zIydtN2H*ntrcF)p<U)TbzEQJdsKqTmi-JYgc)8*$tgqEQ{|*;Ag1aYjs(>4h1lXzuJUdhj&*bXf#Fud?IKxP}nyI6@IVMdC(gt>@ll-Lu0lPBmpFk)8Y4`O+0oKLh%(mvq8US)Yh_5e6||v(Td&}ZmvHS-j+p!?YZxcHX4lu{-dpbJ@060?XWh#4ZVnA0juZz5<?UI@B?)XQkDOk@%(c&`}=qGd5Ze2$S=*I`YlC#!E}?Gqt?Zku1JDQ?y-<L^*P}A7@gHq9*@^yIc3?N7@ODj!a8i%aG+jc4A2ksPEn$(Il4BcI}^#>zTHQge<J}or~VTB{)pSEw6pEr`s99dA%rjJj%VFw#Sh_4bL$VtAJtE<l1othyXrla-)RxWUP(Uh{WxC0$_Mz;?Q8<?2E1$3N~nyVn5z4C_55B3GK%3u0lzQSfbuJPxUP6s6{7X^=8$Vj`J!u|3C~A-q(1O65BG>7;aF*2i2?l2W6#kwvi#1tWajt(9lli5XD#!N(Q*8W`XA<^q-ps)Z`d*(i@zbyFQDh-Pr>v1<ovOcHzR*(FvEThj>qDp$ph60)-B{Fw+OG=@Fze&4i^TmLJV4QzCk>EvQ>Ax-OzJ*SffE`&`N48zeNo2|8^gY@qjr8;J0xr;g_=f6X4g3m^t}xuz!b>KBf1pF?*Qy#5DGl)_yy8{g%6$46n2D{5GB4WHEATZhk$q&zf@)Su|bWEBxNyTqfW9?NIz(d7)TgxfACS8rX000f29){B~MWyc6Xrv2>-tV^6y~!D!G)e35wPZ7f<EGxUngY!oe}N;J>=6shyqGfMnyv7YOoRT~BXp<8aAhBoPJ0<#X;HJZ6#XUsq~f!k)do+|N>^Yeda`)C=DJ9AFLyQ{$WC)SQqjireB!WEkJ9=}MC0f$S&5D>m>z;^U*S&)-*<((0`k-W`RhEKN9_{X!^3<Fhtz5M=we|6BV4|$;4-wgcVI|Co9)=%KN#<%L;g!01yZ8|A4>f3`6xKZF=5Y11v7#Bp}7$qm)N5|qf{>}ZW;*aNj9*A|bcI65%)c@FX$3-P0StMy%@u;Rtr{M<f%=jo`a5<wM-_sXJD@ZMVhvhaK#JVN<Ppwspuh5Q+uh)@Uyr~XM$p`$+QtON_z`yXC`<jfP|Ja07!jIgbhjf1a;u^!G*k_SurbjvPZ=O#ZUFDaS#GWEQibU}N{&Jc3+e*R|z(-=j!DxWLaX&)-i*-KeL9~Hy?tUL{;)o4%+(;dteeO}iyekeiYPr94x!H+0(zrqABorSQd1MsYLf9a*(y1r!w+jy1bvzUibR|J%e>bT3jUqocjjva6PNJXv6-Ygp+VGr`EXQwemGN!Aa+!aZ>)&~(zTcj>l3efkI0}mIim0$2XTcSC#|^q}QJO-&WbxboHGJ@YGyZVOI(^v5HB#a-we=Na*>wJmS4n6ciC!Sb7abygmX6~Qs@#9b;|mkMPlqMs0=vGimH6DFeKYXyhrGNE2c3CWbvk;@RQ^5O#_IyV$xhezSi3t0!tXm+O8$&{C$d1P;&(VT|5QIp1N!e3NnU=0@l1?_;_qIr7q=Nru>O+ai=kn1Kr7Z<U|}*PYX5@h)=~uCKWQ(#h-|HzujKy;{=k0tmc|fVc66`NC%>_At8?leOENA@@0I2MHgH$NzvDiW<-a!(sl)cd@fC-9<EVRMYRd!N+Ncf&Nz4iA-EA~Z!7-?Q*V(VisdXgMxWM7+2W{aao-LWK*}(4-`@@gt`TF^sh%^~i^AGETtSI%=--L@&&hA=+(1P%l@9uvs=QmpHzGaPRMoGA<DVMo-?G|O+Xcy_53|f({qg#f=`d`M6sLnU+XA7FJV1FnPQ>|9tg?qh-4b}fB<aZ58d(tv^_q@&_F{U7OsB1~|bbms&UAVkIaL_?~QLA-qoAGVCp}(+<R%!xw;j-(#GJaMOVQqaoL7qPW_~z{_`~Jf*cY?57hTqPp;-jkikxSV=FzRdYe#7pu%z*7t1FHNeQBmK)2$J)snr+4h#Ao}lJYZk=^U>FVe}Kcwj)%DTmB$BPM0Wimq1}kM_Q5E*lOo}+@F<t_zic0(#%n9mDVCDIbDJnpf(WnoO8tfOUuFMi#4oqdxVc5HQ2jNp3jI?r)IWCpmA3E)f-F7)_!ZIj*j{t-wv!3e4{J*5tQGx}FXa7`5@r8nc_Jwr*VUgaycF^EE8rgt%uUFsGXX!@`Cxv$MP9={7fbDuT<nvWHm08b3!8k)C=U4V2L6KtEc+7hzfgYTPnmqo%KympQ(j+x4e_Y=6Cu=JCcA&Wh30qMC!f#C|H$oIz>mm8mc0HX71{DLk%1ju$lO6_eQPB=nS7yBULRnkS?BvpCf=nC=m)vS(*1-}>p%iQn%XOuFM$OO*e8xYe@87_e_oF{tHD=Zzk8!!Lm+i@Nw?6v5dJI!>npwBt_K_Zg!!jm$-rje_NX`iT%R7*yVyOQ>~$>tFV|J6r!H$aeEK9x5kG0N8>$b*3^<sF*x{h~k09>5YcUM`b9-Tx)6<bS)19%!Kt5&h53e1m@4{Ejs1J}<d?q~Ux4W7U)ClmUIqG6KB)@;3ADIeyA|~=L9rHwEYT`apUw<L|-x=0GKY)E3wPOA`?@3LvaZ%)n=T!b4z7TJQs)FzzyzVK|lmG31onMJK_X@(_i2@tA3_pG>zY@@Cx-NV<`YNq7cyaW1m(}xQLoLfUNNF)#fFF3>5j4P$NQ_Tg(Ih#3Xk0l|3;YjZ12@4#y}#j4Rek^?m%j@k_r(GFAF1!;{$K>o$LkmBQwIvWw3bWK7<Hgj8n*SV3TSdT@k%eD%x7`J5)b9~X_L;_`_*aP9ha#050J|omLy-fy!kVJi&oSzHqc-2`!&z0fvrZNE_Cu4ZhI7JcK(|_D}U{>yO>S18M6tl^P29z5-9Nd1oc@Y(LMLzCZzUDD<ft9(~!Qg)O0=9&P3MVgq&Spdc4Ikrq{vTWF~&)^e<%AV|vP!^=(jp%<TFRji1%?Q#0k~Y=W@Pq!p^4up8<{gtu^FnP${8IQjlyzI^ch27FOP9I^PL@pZtjcn$dOCt|(r;)ZezXQyaJd|sBH0Qd&+b1%S;kyQgY;Z2S*J_EnqzD5(*W6qso|4=11ktR1hq6XZd%-55ku7p3xu=d+k=Htsh0q_l!UxxB0!2kcD8^>BA=l|S-yikmhqCZvE-wFJ0nP{!QEyORB_#j?sKcV=jl7Fby124fl#sf(?l3IXoRq~~(j~&PKyoK_=;Q6pd&5iNP(X}dkcmnD_xjSjgY_x#t`yNnc#Q*NE(Ki|}_Xqg(MJy>#d~Qbm{n<8}qW&{pe*)S0M(%%fmY>@g%eC>U<+rV+y6iZ-362}IV(!-J98JdLtMp$UAA;>V=%WYgu?oBn&#l<35AN>+fpL=}+aDC4Gio`?CMxP1WcaSHT4*38C-5DY$m;tdq+g{AWbtWq$5`fqeTk<(;KDnxp~97vY~Su=Jgel1yua!jbn8p{s&Yov0G0nE)L%|N&ubEE@PBxUglhx*HT=)@?;YODDj3JA!!Z5!K3f#`%h-O*7lrFl+^=q9VD`NQ>C^Q)596Wu3esZ5j|r;#srJMi5i!3&PS>xr6Bu46)Z^QGl+VvRpV|4dkLH)tProzdw~3sI3z6fZ#~DVR+mHEpsq(iw<Aw%|Sc>{n4K;p%?;6`|+~|4inPqy9X&f7>KRD>*LAc$nYXRNgg#7-@fPZGT8cK-fS~b+Ck@|jn@BbJ5Yn?`EQ2(}EKNS62#`PZZ{?aYhX617E1NL>n>31YSt8N@8;lK1RE#Jm2;Ey{8RvETbd@8&hQS*VuZVdVR`1R1JAs@(}zz#99{xtGq@pbZ0=*oy2myt8&H%#&UZW5;>Nu^nOE@k;443Bb2Ai(z%k}$>n6Jm)eUcG?-_)q62!Y;F(&y26duSPfU@5Nio<|l-{pc_rh^be*Rg{uKS>t08L@S{xs-s3xmW1#-iQBnxNXAC>?mGGv(V2{1`(|!5BEAt;KX6cXUrZWD~+?%O)AbDt9y?;s;U!Syby9952W{cTwaZo)!23MXxD|bfxKs|pi#|Iq)(Z=BSRp+bDKj-9^wkz}Z3)TB0aB~0hUZd23!YDf$h6tLqE}x$P*5gpV(r%VM{)MCIbpA=<-$c$@7s$PqD*Ja<a&d2>ah}=LR~pISdC32TGy(a$l;^2~c?tAap5L2QKP=;SMA~cnz{|k@&%l2{R?E(X+{vQ3wY7WcQ-77~ub5htR4?bJiux%EM^S%H`jvg8$|_A(U#^-@;7t_#cljYJ!8btu1NDj`iwBI{{~)9Y74hT1+&mY?l18N98nWj_Ca~{cJ*TpOeK(2my6#yTPc`aO)o0X5VA9BIAF$+n2lvf7^slJO{Cv57%rRTYz8{LN|6Mj8B;FBqDZCxv^Gi_u)u1D3yZ!r4Z(&h<{VM|Rj~Vhk-Jdw+r|K_j)J$-5gkJ~+`suc_+ZO@rvk+W^?^DHx2+>43uFkV5n#gV`WNY&WKM6a5Ya2~6zo|U`q|c{}vZwo(M;-Ll;+qCh;m+u()M4Sm=)(OzI4J)2Cuc{UmGCB`{yBoVLvBAId;;)eh%7!hf$REJLImGejp4Tdevzb>KezX*C$x^mnLJUe@90VnWEB>#A;AWt=JY2edAv`4>FJbywjJo_f9%~(AfWoQ8|kO}u;C9V>*JkGuKPaDn$uqdp0`dP7i|o(Mqh}Lo$tN?sJ_T(0@3y)gM2WxR#rb?Ph5?@?%6Jj&ucO?-Z%tS$?}r`U;b-O{~~z5@wP*szOTr{9*92uE6`71|I@sVZ}?qxen9^6t87E&_P6~Y!#7ZUR@YddPR@p_uP~TKObS<Gd7k&!On_-Q>dU~7;@vMAw)7?nrHNNx@icad0KTJ~2mDZ0Kcv);|0e!h`vSo)Q_By}$Y0Fq&kcq*U5#C`_`WIW$ilH^I(2U{WPfGzVV2c|bcjjdem6n&pPUntx$*B(D?LxBepgoiIK#fG^}jwt!i{@Y1XdDy!2ad^t2;%T*b5c?b2sP2kHPzGn42jMyQv4|^`W6c=>CL76`%Rvw3t<20DZp~Y{ZFkah|MxRh9qtx-M*r)P?01seYesygRkFdU<#Y#h#eyRVONyV6%=EhGH=<5;!*qJrz#;#<bc|fN%XFemJRaUse18@bk68)dtxicjB>p_4qg7|7!VhrF^L8A8BhD7G!n)G7kJ7RG)PE0}bG7NPeO73;xLd1G&w(4cyg~>rj3SeYiM;L>|Nk*0a>(hmP}V!@J|HJ@%^e!_6b_umK&05?Oq;JB#FZNVP7vAMdcN`v#Jk^IMei2h|sx0MCD~R$uT>^#{7j{e$(0laDk5?xW+>p2rW{3wP@P|Ft0Z3xJ<x{9Xe8j@lh<9k44u1c5EL4><uZX^ADxoNrR?)%8ErpE}H|7j|$c9+$FxaFjpsfj4wJ-$>^6uPE)SEWhgCxM;Fky}qDLcE9n2@lShRtTp~}ojkvg5@to63V9GO@H}4TsR#VKs1Djc@L#7tU@@J9m@r4LYvE5Lby+QkT(MgH&b+JWj$i2H0<)bz@EDDHNq&(Y@5wUxI?6`DdRBy7#626?g1?b;<#$`wEt4d!GegdwjvW>0@_*FX(17gdT?f?{H5rAqQ8qK8nNuM@*%>q2l=9a-Xl+~)T{ES@-xC&)rr~fbsnl8?Um(7;g7C`#<iCnP5JDOaf&45x<J+A<<0#@^%&YjGfkeQ6p!^rWKPD>qfz7B-*}D;}^KNsZxsE!Q`47bYa{f7LN4lodTCs&#yh3?D<a*yb+la7z_dN|LFIRFdPtTXB4pj0hsJ>)6zdgl1GQJiijX3j&#>;1$Gc3vVAzd7-8^FgHOuwT5s-Lzc?G0-fHRU%0ewRd&`4^8p?ZNu<x@PdVP9C;I#V=L<8Q(L$6;)vN?J0t&$uOO}(BnDvPYIq=@a*sEtEb3KF;ISVlf3@M0Pt_x4e^;u9<GxT<z}G?;U|TDzcOcCN3_0J8&WE>|E*MWmIZA)St-9Kh${a&N5AC!QZAnW-?b7%9TfHcuONAR7w~fke@^EYXW0+j{kIbGc3^)4b*0F4EIR5c#BbF5&%ya#mDNAacXLF2CsNHvn2rys$2XcJhAe5VJ09~I&#wmO5AHX31d<<Is1V@an4dQUZ&l5Y`1fA<{16SdPMo<<66)K)_RX^SNS`6z+8a&Gh<}&O<p1|Yx`;s=?rwB<)h8<aLzQ^Q?Guzg0shggj&OGfoX^&q*;$6t00$#U*f@168t((;#~06-KQK^j9`J}@9=jTSE(Gwy#DYV92t;`zX&*G7%|<z&jTpW9x@Sk0fb!&LEJsuxOZ}k0uh;&-1hi2?74<!U9~>1KU|s?I{rC74N9nf`SD|~}&cLs1`R`lvx95i9<nsw~D<Vima{DE-|IevEW$5bnJw^JhDR&4vkL#D!zwaE-Pn7%bhQP-XV%E{)z`oo_aKC}*c#?^croH%GgVCyIV;ZS_-skZ)mHx^5e*ixp;Dt3K&BM*TvbT)8e!lT+-KM2ZKWIg(__uaID>{y-x%#Vh@6wG}N1^$5)!PvLUL{pRLQe9~2O7Uql+1KCnG!s<3+I#p{D^<;fSJ%~uCOO>-*kF_#Q#2IzC1q|Z2~(A>??lML0qMC=XJ({FQY3zATWnTOZAleFxwNQJ(#d9f9X(T3RRlY&~FsB$788>gxC9Z_ryq-+(Sqr^-V0}YxdKDIMUwqp&=}$g%T6w2tOTOCeQz%j7FWsU+Z>_Cle1yil1vT|3F6Z=A+Nx<n`%n{dwgZNxKbOUj&l&ZY=Icgzu5p7y3NRz`)L(PtZ3Sv*$tmd0xbV^x8KX<lUkuH;KVD6+eGLr_`DByx6KQrH^zi+1l$INR0J5EPmrMZJ)sXp<9O~c)+iJ=f%Br@=u#Fe@T%aQp&gSZdH9FtMF(D(RgeTz=yy-n@ZDbelZGb<f-xp(&F${q<-tbYg#>kU*8c|eh~3{2q_FJ%`0omwon3cYXun08=J7pPEUK|^b0Kxe$5m9Ad2&~qSVOd6UyoXY7&emh|Rqj<ef3aAB<e?>xJ^^nl+xv?*sBNT|c5;ziQ0<cd<W$_|}>8=Nx?Zo?Iqa7*k!DINcuvet&2BH?Jswf2ORQo4+sV@V1*Vzat2WKN`3kJ-P{p7+eupKX34bY(9vrzG52xQ3WmcAbhvl{j#Ee2wFck2Y)9_^P_3}E8|CH4s-j{dxy#VTewj6eAESEX%sE+(mqcE{MbUy%>JJl@kgZk{F|o#p*~`Uf1T5R4e)`(WQVuyC9|Ac^S4dMryfV?d6XUZL1V_8Su^EBs+SZ5@HO}GHXf|BP=K;|<HY$I(bgA8h2%?sxvv)+<cPis>?;p;Jl7lWLkICi-2OTJ;o$c-RbS7vUQix|oMPvnrn6hk-d6I^P=EK_{{DT+`87L5YlG>i3o&=sQv7bWvk~)p=z+k#ypZr4BWgYvF?Nb1!WB$)|Du{-VasSVO=K-xcHOTlT2H+{hL)?||DdejSC7BR<1gy@gA3?~!x5x>huQ%RVH+kc1juiUqW|4Ry*^NtUz?SG|1E}G5Z2I-WdQsj%dbKCA1UzfTCeThFQU7jWD@snxblbu$uGda=R6)~Qatw7iuASKt`MJxcZ_e=oL&E`sIUB886UAw;sbyml>A;5Ke4#-f)MrxGJ(4qtjp@#Y6U?4X3Q7-i{R2~k;<Y|uXDRNMl5L_l>f8heB<<F0PH`qc1HYH)&Kv|_;2{LNL{x}$9=SMgHGZ)Wb51Y^8ADnU*+4O_=n~Ao_7(~^Ghu1u)IHC?qB#nWmq$J<+x(y`G1*zi>P=G1O9C-*WBccMrkyWFV_!Md|1wJB7_#OI^L5kYsU6`Hqo!#Tv)}H0{$fXeeNwxlAEE<dA|o43|Q_l5#Zlj<opNN_gY!}#vCQ_cu%}6>ks!v5hpRS{sj-xVUgTEZ3vnVzZ&xl;QQUB!6*#WKSVn+DJB5?`jWzi>N6}57q~5vSVlo@2#GYl(5;>b#RqQM4V{_?{D0`Q|K*hw`XPeOCJ?^HcTPmmq-n*&M$ERbZ8H1SBEf_E_kwGWIs*IrLshhKPU^LHvivNb4(#iFh+jbUAEQ>X{*A<tR<n^QYDkM=x<G|L*8u%oBsghWG8(JjD6XuY7tlnAjduX{?MbArM?ubiQQtTapLGq>H5@@}j0F54sM%nPz64$6^*9Oqe!IIKrra`Mg4Qy!MPC}z`ximfN)F}Qnbe22Z^N=mp7LGf@#nUFz~56F9uWgN2r07o@xv%V(5~aI+BUs5ta^f~KCqLP;70c<P8tqfCEQUgfcm>l2LpGUrkmdMsFc0moNqy?iTPQA@+fISBJ|$?{|WD|0Q}3WYK*t0!*D%=Zt&K-do9)t*jKFac%;|3oF9uT`!$juVWJq&e8*oRk(^6;o*I-vM^m}|0QT*jelmDJN}~5Z@Nv9#@bP?C?U1*t!!C37ow3GBGYZeU&3gx%FT0<nZ4_|7u2B6QzY_hhFA(69b7L@OqXppK<odvFC_f9<LzVcr)vRVzgMZU-y<db^J+EmS4ESex{QR2EJ>Xw&Y-kv^4Qob)hC6G$mFL%`u0&cnI(?r`$Edu&_4Du+WSp-fW0KmPC2-q$=b!tJgHFuL$hH`1qc1+o&#%@L-9knSS0l28?OA$R^7+8C=hMudU$HQ-3jXuR77eif=LpsxCQ)uylnH8g1c?XLmqPwyiv46H7Pm9`-0!yBW*rG5!mA;qZ7nKmM`@@Y>}&$_B;skWEdD-V#A@_6=dVU9=HEP>U4LkvGE8@mkua3~x2pKcbpI{W7N0abzY6T*77ZEynNgo-1niTaKH^XL{Nq5QoYa%Rf8D|+GR;l0g~0!DZbR|gVRPXn!r+Toy@K?CYEnQGCMDiMtD4sY`1j$$H3(V!2-!If{7-V#`;Ydohy4rS!%XA+r1}Y-eu-$liygHt=I%CHz^<d-t2D-K{OedH193Dp`$hfI&ckSye{!gOgXP{w#+l5SFUdMmC8B@ha!gsj59B9W&!?cwM-MhWXTA{F-|lV0AICSD1C}-b-<}S+3;5sRVgcOv1)c}&^CX?uxVo>B=k|yk1@tF7q{+?=_V8ozFI%rP69<)iK=r5NtRr*h>sV2|A^R)m7qa}Tor)iRG=7y<`vJyi5oM_Qe~)?t{{x=Kf3Mbmr`8{!(l6Dz4v?>PB<_LxI0mubnR5x6PpynE&R5wFX#J%lbGK&KWQ6XF=TR5=cfk916tjs?|HwrYH2>>HB=G-CRewnEw0sbT*{yHIRH<73UzuvY5LoXR$&&jYpK}|L9J=0A=wsmDa*wl6M$hqq*X9krj>8m%)eaklHDeR_AMG!p?Tl<_L$Esi%{Q4F=4$-kiqCumUlWbYkBHyRiZ5FURq?9`rYgS<?8D#ki@p1_5&DA*8CCFoRlzIIu)cc6qe_?iXTZFa^Dkh~eBvAM?q4LRkLFkHtba6!nXv4eF+ayVRmbU=EI*-)-^|EQbQ-3+0sJ5KvxNz(Y`+Vf@@teym%RQbsbQ4Nl)9SxBvGyhwntgB^R~<F+qkIYUsl4KNfiS$b~9nEtpD$Els@ayen|fS{s}Cqutn#joO}dh-ZF}l&zEyxz@EzRouzC2yq>p#GXFP??_Rmf?r&cJ;8%`eQ2$J7$e!razrz@f<oSA%;0bD(7{$*m^CV(kDBh1L*i_XI_-&XYaVs0(uP8&m?NX@!b&Hn_zZmUJ`nsPQ)B)_Po%Xk$rHcjF+wEkTfB6^S$6JIulZW0Jxp%OY{=p?LPf=fk@2?W$_im{CV9Ra9ZFEceTy=k>mzJV><j<3IPLJ8i0S$7e^?aU%)+NC26!!fD(L@<P8YYOE(B`xhuR30nmG0)I{hkJtaXhcVuw&fTQmuc$<AuYteU4u@5hAUy)y+w)8n6wzqdQ+u&HhbVGB4`3JX5X9`D2;CK)0ja6Ae@1Z)xJmF&^VX*jm6(uJG?|2;SOqkH83exj<Nt=^R^Ud?WSR5Q5uDNM%@QT_CITr`C~7^6u2aQ_A|)n0sOamNegI6>-ptd4l!4!kh){_Xj2Z4R4D!fgL`r3&T&^`#0dfui^=NR(=%UT~V{otY&0Xu=A4l-rbqltm8SJT9}@N(ENVze9OwAQ3^}xU&MGQe&`g`XTz+6b-rC6a?R{FsQ%p`(Z$N3-s6`f5~u9GdVOZYbB%x|v=9%~=Rb_6aWCz6$HM;Z{mHPborNJN?Jg(DxK`(6=7QXatNjSvJ2QZPkd<=#*zJdaRnJ=YH`k8w`Va8`dbWMa`vLw_x5(_bYK`zVT9O;dL*`#(-!HfSM;_BTjp<b%2%-+_`RvtN(EM**AU`3*>Gi*h@Bc&mUK!s4>(P}T9B=^N2@Fl@!tXg)LHP-U(WE?oqMH9cW4^?8Pn>bj3b#69*I1%FK7=b1B?ufDz`q6t2kpvrT{X?m))^P1Up+;q$nuw(HPpvzQLL7ms{VFc{k`d@UqH`q6gr~5^_)?k1I?$L3^Y0%Ry~RkcF6rdIp2;dkmJ)C{0qYW7OC9T%dYX;W3hg_YuAANL-Q}1N4Ao-(`EMy@TIfK6akuVpM8|ArF}L*>kkNDPwT%ZF4!48wV^$Vrm8PvJssJse<P*#9l&SU)L=SPpOr-M$^W0;53T2DGTdwA_$G!>D9hhTmnI4n^WjB``RKfhx=&xnkc*;=W&ClYaHZ+Fm}ij$@7x?{enXW1Nu8ESdHlc^(~8?@Dsk_lc10WU&*z9R!g5_<^$I!uA2}76b_=tXIUn$o(hLl%rIGB;pYER$ewkD;NMl0vhqC{#SmvSGa?FRwe`w=g&wlz=Lfe^swHg=RDT*RGYMmq9$qa-y-8Wa@v!CC_>K2C8$mX-HCT{gt@_P(^)R8k`Kh`E(SrS?M2Q=TzX5LoF{t8I}KjsS<_*a&UYq*jZVp2g;Lp6~v#l;2KnbdhdR@8?RUoHr)CqVTVa(n>%N4UAkTMwxI`G<qS`r6|Pe8p`H+WBNv@{3RWwrDx+PJ6?&POGj=TqEa49le<g4n<t)x8-(HV#6INa(voy52=NC>B!ox)iau@+qh_G*eLW4AqDEMk9j60@=Ij?+lf<U*gQ&~r<$K{OFr-UlajwLa%&*8$mMrt{g(26<og5q6InG#5q6-V{Axq^gACLR`T6+%n(iR=Fq3%Ki^R4k!2iaa{D4UQks@I@&**QMaXx8)KLY*WZ8EmV&UoXpOnl|!TDuiJl#Tfo>iIEne|~p4GW-fd3_65W5%$T}XVs6%&L8*Ml668Je_S!tPi4vRnJm9*)B?$u?0oMGtcT*GkF@zeP}XzJb?P-rv-G&&d|iUhx|&R^$*V}je3@P-n-9noEc;yE-_>+q*Fx)!weJL?<bhacr`eTvSeILbScQD?V0(+bNyJIOAK0xgCBpV4FO~diO4uGj@F>Y~)i*j5PmuQ~?Tj0GsU6;dmiw>LC2p{%D*pCXj46yBx;a1kH>b^fIu)AV<xhBe6Y%>EOZN|kcPf%ldsDB<@dMG!^o(z5G7Yvn+XwJ_CsLI`*C-t>O{+R3?;o@$*N1e(lLDdoGGf0quTr;bTq3_eR<qtFwxQ1Xp!?A%sQ$)l#`*pKFn>&U$>N_3HsrGpRQTDR^Pc7h;C#4EYiZsE$3)Zf#Z>dHW%I?RRP!ayMyl|~D?MQcGC^SL^$S&PzLhdQ2<`_L%CJJ$QnT%7!rUAYz~30c*ScM!f%-e6>rc_4{Ft);vEX<JLRKG%>>k)cyQ#!44yLspK>mUMWWkO4>;b-Q8_f)mW}N(8L)c;@#Lu1oeB|+b=>C=as}KB1EWj%D3)%Aq@Y6&ne*wOa??kSJ>I<2>j(h462NR4ZG@E<Hxa~<d1{`oLP<<Ele!wsG9u;BL{O7FtnzmW_{}-?H03F!KojV`?NR{oP^KQ_5Uq$^d_<bxtzt|1(53A<#%c=NxLcv`B2-P?G&zxUPfcn!IU(W;bN4pWx0IhGF8$X{|^13l(<&63BK~q{~4#9KhH<wfS?G_P1^HCRskCpQctOVb9spMm~dVQKIKMd6;sLvnzyZH_ush?KF$ASN7MJ930Wb>nE@C#@@Ht9zC$yeIOQr#%F)w1dMt<1j~O&H$kQ`Sf8q;meQJ{tP{iB-N)I!;r#Tr+{m?RJtc|5_Yr%n#hp-1)CF=2w&`<I6im67Gs+*FxGPL`K0gB%C;D={5!NPk;6LAJzOMyjz`C=i9^uIUCOOYmn9Q8;88q=O6z~e)pnQ>&TW_`PrZ4`A=_n|BA5PxX$0U>fHRV;_uJq$j4gR1$@syByI1;%DMG5E?WIdgMt5gvc)(ry8acF+X(p4N>pVKq@Rb2eGv%g|EK28w<WhokRF$EgArQ&=3Kddh2}qC-TyF&3bxa12v_gl|M%?qARdo1^tsY@?hO1lJs%73w~x#}venrgQTa$i*k}OOso#b?;OKc2%$Tog!Ocyp9W~`Oqa-uxufyP4qj>j|@H+z$G&#P=XPXP?v}{55T8iI};+gNy`Jw{qZ!n1Sr<3b>&!GOiTu&o1RKJSv>6f6S$u+NL#3#N$y8T0ZLLuLFoQt@-ZzT(W|LoTgHDcogj+9ybd446QJ{N8m*L-l0_2=npR>sNsm99(BeS2mlzM~>oKPUOjs5Vckn?lrA{6A4k5%6Dcoj4O34+oNT8{?|p@mO~$ivDhk>G}2M!g|~wknbX}PDyUoONn<xT?>4irN}S;X3o6I{_D0Eu^_otHlNm2Xl_!^XtD}`?aD!FldgQMKjeM<JJ(f_H`<~62cB6EZ~ou$KY(9@b>QE=3vWuo_)3d4<o1X7a3F3$k+}99PhV<~=t}Yc{x!;)pIaR4vasAdU;^LyhE6Vs8ItwCr2_fO_I(KTx3s(J@!Js_OPxM6df5GoyXTQp%DDZSBnkRk&&RU)CbIlDq3fgbS%Q`JX<Ve*|BU!mKz<>66>L=Y|4b_Tp;~t@C=`(pgAhM}=BwTb*xs@{x!;KyNpU<9^V)k+T6uMvl7CIlr+K^)xpE=;JL<C-8Y8>b7lEH#?N;a1^<tfIVQR0^e#q+!rtkkB>zl0Z_pZY=Zancy*8d+Qp_~hU2KD#1hwCGT9o;W#^;A#S&q}FrL5`-i;ib_i82Ek-%AkWR{*j55D)8eXe3HC>Mn0c$z&;S*=UzIiF|Kx0!>yCD2>gDX*FnobpY2i~jAB0DShBo7Ir#@l6vK&JKRsU*s$UQvwD`SEWLps?ZJ8fAW+_zt|JJ$xIlrQ2|9$Q+QLoQ4fnPty)T91pMfw-KYkVt8YW8Xz$G?T##G;el!Aiv%0R{U-2yD5fu#Vl?PoGzqRR00X+q1}b)4XMexBVrwOFLT|V_|lGUh)ptuD)$h{_a<9;#Z_NKWE0IVdISav@-tz{4-QPu9&~8xPLt78m?_T#&{3JkIBmZAbI>7PWjc+r4E`e2l(eV<=C(`>-qk4RE^&~F$!KMiyz4P6Q3j-=K%S{8q4Q*OiuR?8fuI>aV|SS{<CrA&?yA#7A`huwZVJp!vsM})wi*$KDn(MmG|lUCoIQH+?;j?s6Je<5LFvi<{!u|$kUL|@73rT$kaO!Jy5+gpa~sks?ZOYz1t!D^uMAX03TnSkw49y(LbZGkIMO$(Of%|YLCY=`pYlsJ{-w1-fr=xT2bHivHow!Kb-Q#bW+loR%Cz=WcgtkKk!oYFQ(Q02@`fwLKWw0?XqLP4^~^%-=LUpuK4}W1)Q>M7(>vIkkNqbk<X7j6^QG_0e+%WPkkz;@Q-KvFmV0OVb@?qGWmq&d%av37%K^TrBk{Y!;-d(bTNwgiT1j(`Uy-EZEdKtR}JT}oe66f^#6@Yev=bf^9lj+U%n-}A>fw;noC)JFv6yPA+L_mQafY*fMWk@^H&DeQKhL@+X4fcFo~{ogZFW&_?%N<J)x(<)$UTjp8uz|YY&Gq-{YpijO$#?eTaxcL+w^4r)ZiPV~DYs88e0<22%~XU$n(m*0xc)YB?g3C|h*fL$_@^TPS6=mM&UFXocj7wmos)-#f!x=sD*+&pCh3^Lo7R@AmnAf1k@+vhX3`|LW`eknKW!eyJPpyXdFT`MgJkp%R|Y3@swI7i;Dpv~rwDKA7)=AEeoZHhj%Q2}@^-&YH9ir8?fyeBT7%-zmuZ!o;*;JB06x7t1aZ@^sJtMO^Ee$buDi!t*&xtf@WDUt|$m2fj4BrmP$x3T~p~rt14w$C5|HN1n&f4o1|DK={yG8H`i+ACPtTQ&G_VCmD2p@OlOQWb&0iaM+vpxQKaEFG?C2GDQA?5Wvr%UBmp^=V}hk-w%SQ>*zQLKVGFhi8V*;%IAQ5Lh1k~4}Sksopxc3ge3N2OnUIWWn$Zg0%;(=3mQLcPFcXba@LL;3*(2pqT;5yd?XckMxg%z)yKAPHTByVe!#92&w%hFRG;WQAHk^R9l7V8&@pT2a*Ffbl-|&}iqgNE^MyrD>@rfrH5XA%Ox5x6{wd*EJXLrT^w-WT7MIxEE^`P!u)e0<n34srugd7UP3FN3yT<F^vhn!=;kWVcr{({arBQMexjOxidrC`A-EH*TxvD9O9M^ZZnQrHJnK#{IJ7)Un>esAopF2cfwrOZ{XB+xYLHIL=1N%!<nKi$fM$1y1dTtwiACtJ;i*nA;ziDVI<>0znXnkg?^`p@IwM7DcJgLu7@Pl>pn^fCt>uNd$LTLXXB?Erwx*2{u(>LO<Lq2{3`uLOJYFrzjl9Pb{0)pBzGqTp~?vT>u(Awh_bXJCJ1#1EAw9$S?deHWLY;)T1g3ym<4|`%TdljepBP0#zM2@4yIin1(K)ivz*6DPQQOGU3)nUnBj0zi_>^V?<K!_?rZ^?5Wyvv<+j+5IsAHOToK{CzwVxUS+=bS&lMN<D<EIUigJFV}p`BAN(yN_pi6nTqEFkPJrVwSA(pV0n}aiA%Alikk%egiVPnY^0IFsq5by^YG<Q|XIBym1s1ab9ZI4??H^I)+cpn|fja{x;Aj<)`}*Y&+row=C6azv72}L;tp==Gf;B;uH9;?gTs7--6jpT@&tXoeuZc3k$?#69au+rbVJ)y2;s)7YdSZe!&t;1n`IRfAlU!G^QV92-Nwy;h??^M)WRZl^F2XlePU5Z_~FkWFVh%jdWap$aSTF{uzY7uLFN5_4nIiyHj!b4|nEuYtaAwXjCwd7pc$hy0N-^5ZtdtMK~LukH4KpKsKrPOzXF9{Hs7eNZgfD0{9cuG_&#baW8DVKfX>!-!Vt$d@<>R&PRMx+ZOoyg8E|tX(sYA|IkVTGwUk^%cj?h4Dg$?<m;sJUKI8Y-Z8<*eP8^aJg@avi;}z-{A3@W=X3b=R@>|~Z6#*v?+@}fJ;atj|Ar2i7E{>OM$by63y-lnDqMuW*erwd&Gs?e_?buj$cSPqX*Hsu)KgL!Q#*oVWh`D1=7~5L*0@=0cI|-F%(QsTl#%dnE;vZ;&U&fo|2Z3%ht(-&K=_t#?AGrQQH8A6o*$ZgkCqrJFH@ZlKt5*nK%>vs(cgcPzoX`t-HRn~Kt3+5&x2ZouYbKcq|WpBOQf(_b3X~;4>dk~GhKQS_AlO*(*1DWm#;n-u0_wwUO&Kd*WqtZs-MK&g2r#rYj4pt%+t~>q%8Sh1&;TSx{T#&Ju3V~A?9bR!f>=Vi$gE*yKef<J0r?&bdUXgwqJZa`J);i>Es*Dm3$LZ`+_356}no+5dUs@NI_(7KWYlSzoXxu!G~WZSZAzlD~S*`*e8WT^-XZyN+GrG2_n$0>+`T0MC;Jjkh+MsKQNQv@k3UH)rF#izWthSh3Y4WONd<q3VN2jR^vZ54O6YYUp;7!Lv#=Vf&P33$WOi+N!?9I<deVXL$|F`=SR_d7m@o6@;l)DHx(z`p;9``?{$`_{kcn$PmJJrO#*ikgE}hv?JxgHzT2`{F1M(0gPuc8+%bM7W<$7}WqNo^42|>MS4<0&fq%ze@rbC#Ja`Q9E#Q1_ss{<^vu<w_K=@r|0r-nm_7MKDJ)B(9k4?E{;-QnThA{N!O6Zs!zScfqSl53EJMQ0cL9EU%3TU&L(7y`FmY2f(Mjd{+c6`fSX<72}4tG{PHj$>ZxXf3j2@n|t(Mz@bLhb#j4W&k+N`wBt%s>l7g{N?otHa+^>vw=ZG4t!EODvH+(EQ>YES1}4!}_OZvQ-iX47C3w6FA@gZ6lcf^g&K*w*s3bE9yasGr5jo(=0BEUc^&FckETa|Cm3rTA!X0HVx+2d;&j5I%uDV&JS$Ao9vp`{f<=JooT<nr$=5N^JfY*=V#^`v%=N--LlUmH`MxFS=u6QOl|ZN;Qw8~M!7-1Uoh(GRuZ<$Yl_GDm2m(5mdY1JY4h+cvTk~(#lLaF1tyj7?{GeEr=y_E8_s`Wo)~mB|4-(>qsd8HI%9^QaNkC#{vybV%ryGNk9M59k=%6{lPZBaKX#=ReaIuYjK8l`VSYWn;_ScohZ*wXuf_O`VhfhKC7)15qUi0=`A59dkzx<w$1akv8M7jK5p^`_9nVePpyNM2zW)JzpCSLrqP2Ua?fx}I?Zzp0C>~n;^hDbq()#bLk}UjWf80)#flp#7DQAQ9@5k#qV$3t9r9X3sX)|6Hwg}`8I|t%^dxmDZ47r6|;67}V(=*oAzOZA$&s&}i{$+UtdNTc~{`tN2vpFEYQKQeR9U+Q-a)Ra;x`x*nj|(x>hu8E^iEgAO;DEncL#z#)?*RBmqujgik|+mZe@xJyQF`a5_4CBMy_4zdHR}WR*DVafkh{D%wV2zFW9;g*{YkAp)Em_`Q+#YnSI3ujyVke$k!&+`_4)fEtx(?sf3Zj1Gb}PTmOY30nNnBOmFRohu)KVD|CvoJA+!$0kPfZM)y#h%latE|)5t-4?yt93-~Wy2vqdoeh4x=@OPYoM_U)j*^eO)`F;eYczuan&Q{R?G+ATkQQjE>CPGmYE;Cwm=KlmdMy<X7z)_xz*KXkGyo_z^r%gI)8EKG+8q7ze^21K@p_3L}Mel%uLdt78?kw;!90{!VV4mBfW5y=60n%}t`$0{tBlA!nBaK-**i#mVWPId<k`0b}6RcXX+JGV={5$&$hi^Tue`Vm_bh8W^w7V7cI?Vs`~eo`sd{WvGDV*YX+e-gx*OIxN18>gh^eKyg5S=--RDXp<+8gS75Zm-pk_z_KuHvs>~cBR#h<>j3e{raYS9G{Qq@#A=~zAQ}RzpRf>$LAM>AJf<B=)bP$_s>1yd?Vn0uN*)<8A!00;D5~g2IyxXe0$70uLI_PP4Lf+M511Lu%Z2XI8=HtrluFC=PwKEyZSxY)l(h~D5Q_475_n(?ZzgB&!i6XIz5S;!UKUwL_1VsnEk5fPd$<UR{zYMwqIU8f)jkO+d#l+@u~gz{eu18wcYOpk_NCpQQ_ae)bI;97x7)g3B;`AD<kfrI=gs-`Z|$(!Tiw+5k6zn+X|Q;2c551L@mo%AivZ4f8ihU|K#Ut@`2jpDVeg8ek--Vi01y_y8@0iZFsQ)ykDy1l7Du~9PRoC{7lvIS#ydR5Weo}QyKw%xIumNSaZIB{0{r9m@^=MO{g7Tt-iUbUEg2+zwkHJ_<Ly1CkVeJOT4D0M>Z+#LmQ4I%@;!Rx5~T~_D|}lKrnx_+YmN$-W4|R@3^Ik!sFT(!~U1Bzf$X>^}}9{<N0Mke<S?KWG#F@;Idm@1?~@J6Z6^s3<v$$jFj?jittA@|HXWtI{%9=d_A41hmUB<;qLR!N8g;Tug}q*kKp<L;{6*;<cH_JE@l4ZJb&!|z{ljANVUmwTlP_Z6Vu{29se_Y<V|{1l&cL?zr<15nYn>{;qbz+YJBT+5&b(x_o%VpCK~oXvnh~zC0)I=g%t(v{{oI^^8cdn6Y~`(|NB`CoL@sO7fJ5(2pdE`7*a~^GrD`ooO){yfNu=?8(Mzk2kS(k6Qwr(=_XrV;p0FfNwKbfiu(Cv%2`oUtd;N|2RTT5t41Fsy)*6mPGa~6a$;~yz;TM^{b2qs;147j*J=EpH?Vz-N0)peKLeXNHa?y#1o(b#uRQpp+&pOfwkK5r{U|j5Jxpr={uJaN2K-2Z2-M$+q+FoC6kMk{N*UBs(f2~pVLJ=OBsaCc0L(wB?6qSzQCCfk4|r=_pnrai_eXo7`M-GTsDGW(QgB42_W!&{IMS^!%Tb)@6>PnU*%0Ovu$QNbK?@sB_~WJytTYAntC!?pa`!8`;Ckdb-`Ic}R-M8;_}imsW7@DY$iI7`u*z7|IhJodravBEe|ZB6^WAH5Yu!2ZPM@28Ij=_WSWe>XNnc`#hxYH2dipn@k3AI(_@#CEzIbYvOXw9ae<*w6b4PG&kU#Ha`FGKSI6I_4e?eK+hlsom{LSY~$j2>PN!hWYvIA@1Y_pN&N;yq@w#h=cvoHwj_T0_)BJcJ;C%Jz{?mDp44Ex%Xau)UAmB=Dvb=iBPlwYCx+m&;MT{tmc*9rL7T*oI+eK6%=EvYkn_Z(e9z`ps6T4Fy5f7}!JM+I5pD!s%f@U6qCqW$u#?Kr<*L)Qc+b3gt6|7^37>tvkHYguj=2<t~%7qBlAT2E~@x-l_7_<jJA^vVO;SwX(mVR_A<JNFJHQDQ?qCA_B)h3vmSF+V+XYMgKerb@OyjVvh4jle|!|1fOp@G6%bF}3}usSiyI{D)xv)Z>m7_>7d(rF7q>sYz@{;Lorbi^<<@J~3ZdwoKxKdBbZ-2L2Wy-h_b#vLZaRzQc1iP2w-XB)89uyoi2Uv4sTH&+k$8!2jW|m`e7GWNKjkfh8vNfq1_P&cyuI!W1eiJ(p`5q3ch6+}J;JVty>K3iYH<N#5yE^AbA0tXETY^R1+BKO>G#)Mo~%(riNW4=hEAhaD+JgeMg%NZG5)Iza!BvBZgT-v6$W&be6?g+uhZgdTH#G_3U8CBJsuh}}BL{yt#R+`XByXVc40qU=YaGGrO;YE+A(L47@a^8Od1eL-ZA*RBf-Tn;AZ)^dyvImsnn#<kG?Kn~fH?hofjLioo3p8@{?E5L69{WE@*S#uw}zFyH~P1Z>fi{}CV0mQa^==<5eo~5{kX>1dz`SX%`yutVvEtFQ<1AWYmh21By(LZAtTxZj>{G3=4d*^`&@I0*={q$rE`LMipgwFcL5}IF}YMH_MDcfSZZ{4x?IQ9p^Mk&KMT?+d@g8uA;{9uPvXWJU!e*^qcE$A;-a;nXndt6DmDU|?Up%XcOMb-p0GN{3ORZ<K5Yv_Cc{8vei;`mD=_GIJ#74p%mvHO7x`=kg5%w=$YiTL(!Am3#cG(YP*wv74T+k^hz+2A?`H3al;34IGDn;%<MvGzfGR9jGlH#4ILott}7Nm+7@|EZ7x>Pz_l6Ju$eKCnL8)%*L<ZU{fY{tA<<f2QX9Wmv9cc}^J(Z&6tCG7d>uMgxGK_pnW2erRoFpMY79*+5@}JSVJUK=?I%3BuH%K76lze@%aOzW2WX9TF;r"))
-    exec(bytes(_v ^ _dk[_i % len(_dk)] for _i, _v in enumerate(_d)).decode("utf-8"), globals())
-except Exception as _e:
-    _s.stderr.write(f"\n🛑 [LICENSE ERROR] Invalid enterprise license key: {_e}\n\n")
-    _s.exit(1)
+
+def build_langfuse_correlation_id(tenant_id: str, operation: str, entity_id: str) -> str:
+    """Create a deterministic, PII-free correlation span ID for Langfuse / OpenTelemetry."""
+    salt = os.getenv("OMNI_TRACE_SALT", "omnivoice-correlation-v1").encode("utf-8")
+    digest = hmac.new(salt, f"{tenant_id}:{operation}:{entity_id}".encode("utf-8"), hashlib.sha256).hexdigest()
+    return f"omni-{digest[:24]}"
+
+
+# --- 1. Tenant Website Builder (Tasks 21-30) ---
+
+
+def save_site_draft(
+    tenant_id: str,
+    subdomain: str,
+    sections: dict[str, Any],
+    actor: str,
+) -> dict[str, Any]:
+    clean_sub = subdomain.strip().lower()
+    if not _SUBDOMAIN_RE.match(clean_sub):
+        raise HTTPException(400, "Invalid tenant subdomain")
+    init_platform_ops_tables()
+    now = _utc_now_iso()
+    with DBConnectionContext() as db:
+        db.execute(
+            "SELECT DISTINCT tenant_id FROM tenant_site_revisions WHERE subdomain = ?",
+            (clean_sub,),
+        )
+        owners = [row["tenant_id"] for row in db.fetchall()]
+        if owners and tenant_id not in owners:
+            raise HTTPException(409, "Subdomain is already reserved by another tenant")
+        db.execute(
+            "SELECT COALESCE(MAX(version), 0) AS max_ver FROM tenant_site_revisions WHERE tenant_id = ?",
+            (tenant_id,),
+        )
+        next_ver = int(db.fetchone()["max_ver"]) + 1
+        rev_id = f"site_{uuid.uuid4().hex[:12]}"
+        db.execute(
+            """INSERT INTO tenant_site_revisions
+               (id, tenant_id, subdomain, version, status, sections_json, created_by, created_at, published_at)
+               VALUES (?, ?, ?, ?, 'draft', ?, ?, ?, NULL)""",
+            (rev_id, tenant_id, clean_sub, next_ver, json.dumps(sections), actor, now),
+        )
+        _record_audit(db, tenant_id, actor, "site.draft_saved", rev_id, {"version": next_ver, "subdomain": clean_sub})
+    return {
+        "id": rev_id,
+        "tenant_id": tenant_id,
+        "subdomain": clean_sub,
+        "version": next_ver,
+        "status": "draft",
+        "sections": sections,
+        "created_at": now,
+    }
+
+
+def publish_site_revision(tenant_id: str, revision_id: str, actor: str) -> dict[str, Any]:
+    init_platform_ops_tables()
+    now = _utc_now_iso()
+    with DBConnectionContext() as db:
+        db.execute(
+            "SELECT * FROM tenant_site_revisions WHERE id = ? AND tenant_id = ?",
+            (revision_id, tenant_id),
+        )
+        row = db.fetchone()
+        if not row:
+            raise HTTPException(404, "Site revision not found for tenant")
+        db.execute(
+            "UPDATE tenant_site_revisions SET status = 'archived' WHERE tenant_id = ? AND status = 'published'",
+            (tenant_id,),
+        )
+        db.execute(
+            "UPDATE tenant_site_revisions SET status = 'published', published_at = ? WHERE id = ? AND tenant_id = ?",
+            (now, revision_id, tenant_id),
+        )
+        _record_audit(
+            db,
+            tenant_id,
+            actor,
+            "site.published",
+            revision_id,
+            {"version": row["version"], "subdomain": row["subdomain"]},
+        )
+        return {
+            "id": revision_id,
+            "tenant_id": tenant_id,
+            "subdomain": row["subdomain"],
+            "version": row["version"],
+            "status": "published",
+            "published_url": f"https://{row['subdomain']}.omnivoice.chat",
+            "published_at": now,
+        }
+
+
+def rollback_site_revision(tenant_id: str, target_version: int, actor: str) -> dict[str, Any]:
+    init_platform_ops_tables()
+    now = _utc_now_iso()
+    with DBConnectionContext() as db:
+        db.execute(
+            "SELECT * FROM tenant_site_revisions WHERE tenant_id = ? AND version = ?",
+            (tenant_id, target_version),
+        )
+        target = db.fetchone()
+        if not target:
+            raise HTTPException(404, "Target revision version not found")
+        # Keep existing drafts intact; only unpublish current published revision.
+        db.execute(
+            "UPDATE tenant_site_revisions SET status = 'archived' WHERE tenant_id = ? AND status = 'published'",
+            (tenant_id,),
+        )
+        db.execute(
+            "UPDATE tenant_site_revisions SET status = 'published', published_at = ? WHERE id = ?",
+            (now, target["id"]),
+        )
+        _record_audit(db, tenant_id, actor, "site.rolled_back", target["id"], {"version": target_version})
+        return {
+            "id": target["id"],
+            "tenant_id": tenant_id,
+            "subdomain": target["subdomain"],
+            "version": target["version"],
+            "status": "published",
+            "published_at": now,
+        }
+
+
+def list_site_revisions(tenant_id: str) -> list[dict[str, Any]]:
+    init_platform_ops_tables()
+    with DBConnectionContext() as db:
+        db.execute(
+            "SELECT * FROM tenant_site_revisions WHERE tenant_id = ? ORDER BY version DESC",
+            (tenant_id,),
+        )
+        rows = db.fetchall()
+    return [
+        {
+            "id": r["id"],
+            "tenant_id": r["tenant_id"],
+            "subdomain": r["subdomain"],
+            "version": r["version"],
+            "status": r["status"],
+            "sections": json.loads(r["sections_json"]),
+            "created_at": r["created_at"],
+            "published_at": r["published_at"],
+        }
+        for r in rows
+    ]
+
+
+# --- 2. Custom Domains & DNS Verification (Tasks 31-40) ---
+
+
+def register_custom_domain(
+    tenant_id: str,
+    domain: str,
+    actor: str,
+    registrar_renewal_usd: float = 14.99,
+    owner_approved: bool = False,
+) -> dict[str, Any]:
+    clean = domain.strip().lower().rstrip(".")
+    if not _DOMAIN_RE.match(clean):
+        raise HTTPException(400, "Invalid domain name")
+    init_platform_ops_tables()
+    now = _utc_now_iso()
+    with DBConnectionContext() as db:
+        db.execute("SELECT * FROM tenant_custom_domains WHERE domain = ?", (clean,))
+        existing = db.fetchone()
+        if existing and existing["tenant_id"] != tenant_id:
+            raise HTTPException(409, "Domain is already claimed by another tenant")
+        token = existing["verification_token"] if existing else f"omni-verify-{secrets.token_hex(12)}"
+        if existing:
+            db.execute(
+                """UPDATE tenant_custom_domains
+                   SET registrar_renewal_usd = ?, owner_approved = ?
+                   WHERE domain = ? AND tenant_id = ?""",
+                (registrar_renewal_usd, 1 if owner_approved else 0, clean, tenant_id),
+            )
+            status = existing["status"]
+        else:
+            status = "pending_verification"
+            db.execute(
+                """INSERT INTO tenant_custom_domains
+                   (domain, tenant_id, verification_token, status, registrar_renewal_usd, owner_approved, verified_at, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?, NULL, ?)""",
+                (clean, tenant_id, token, status, registrar_renewal_usd, 1 if owner_approved else 0, now),
+            )
+        _record_audit(db, tenant_id, actor, "domain.registered", clean, {"owner_approved": owner_approved})
+    return {
+        "domain": clean,
+        "tenant_id": tenant_id,
+        "status": status,
+        "registrar_renewal_usd": registrar_renewal_usd,
+        "owner_approved": owner_approved,
+        "required_dns_records": [
+            {"type": "A", "host": "@", "value": "76.76.21.21"},
+            {"type": "CNAME", "host": "www", "value": "cname.omnivoice.chat"},
+            {"type": "TXT", "host": "_omnivoice", "value": token},
+        ],
+    }
+
+
+def verify_custom_domain(tenant_id: str, domain: str, presented_txt_token: str, actor: str) -> dict[str, Any]:
+    clean = domain.strip().lower().rstrip(".")
+    init_platform_ops_tables()
+    now = _utc_now_iso()
+    with DBConnectionContext() as db:
+        db.execute("SELECT * FROM tenant_custom_domains WHERE domain = ?", (clean,))
+        row = db.fetchone()
+        if not row or row["tenant_id"] != tenant_id:
+            raise HTTPException(404, "Domain claim not found for tenant")
+        if not hmac.compare_digest(row["verification_token"].encode("utf-8"), presented_txt_token.strip().encode("utf-8")):
+            raise HTTPException(403, "DNS ownership TXT token mismatch")
+        db.execute(
+            "UPDATE tenant_custom_domains SET status = 'verified_active', verified_at = ? WHERE domain = ?",
+            (now, clean),
+        )
+        _record_audit(db, tenant_id, actor, "domain.verified", clean, {"tls": "managed_auto_renew"})
+    return {"domain": clean, "tenant_id": tenant_id, "status": "verified_active", "verified_at": now}
+
+
+# --- 3. Agent Config Versioning & Staff Takeover (Tasks 51-60) ---
+
+
+def save_agent_config_version(
+    tenant_id: str,
+    agent_name: str,
+    config: dict[str, Any],
+    actor: str,
+) -> dict[str, Any]:
+    init_platform_ops_tables()
+    now = _utc_now_iso()
+    with DBConnectionContext() as db:
+        db.execute(
+            "SELECT COALESCE(MAX(version), 0) AS max_ver FROM agent_config_versions WHERE tenant_id = ? AND agent_name = ?",
+            (tenant_id, agent_name),
+        )
+        next_ver = int(db.fetchone()["max_ver"]) + 1
+        db.execute(
+            "UPDATE agent_config_versions SET status = 'archived' WHERE tenant_id = ? AND agent_name = ? AND status = 'active'",
+            (tenant_id, agent_name),
+        )
+        cfg_id = f"agv_{uuid.uuid4().hex[:12]}"
+        db.execute(
+            """INSERT INTO agent_config_versions
+               (id, tenant_id, agent_name, version, status, config_json, created_by, created_at)
+               VALUES (?, ?, ?, ?, 'active', ?, ?, ?)""",
+            (cfg_id, tenant_id, agent_name, next_ver, json.dumps(config), actor, now),
+        )
+        _record_audit(db, tenant_id, actor, "agent_config.published", cfg_id, {"agent_name": agent_name, "version": next_ver})
+    return {
+        "id": cfg_id,
+        "tenant_id": tenant_id,
+        "agent_name": agent_name,
+        "version": next_ver,
+        "status": "active",
+        "config": config,
+        "created_at": now,
+    }
+
+
+def rollback_agent_config(tenant_id: str, agent_name: str, target_version: int, actor: str) -> dict[str, Any]:
+    init_platform_ops_tables()
+    with DBConnectionContext() as db:
+        db.execute(
+            "SELECT * FROM agent_config_versions WHERE tenant_id = ? AND agent_name = ? AND version = ?",
+            (tenant_id, agent_name, target_version),
+        )
+        target = db.fetchone()
+        if not target:
+            raise HTTPException(404, "Agent config version not found")
+        db.execute(
+            "UPDATE agent_config_versions SET status = 'archived' WHERE tenant_id = ? AND agent_name = ? AND status = 'active'",
+            (tenant_id, agent_name),
+        )
+        db.execute("UPDATE agent_config_versions SET status = 'active' WHERE id = ?", (target["id"],))
+        _record_audit(db, tenant_id, actor, "agent_config.rolled_back", target["id"], {"version": target_version})
+        return {
+            "id": target["id"],
+            "tenant_id": tenant_id,
+            "agent_name": agent_name,
+            "version": target["version"],
+            "status": "active",
+            "config": json.loads(target["config_json"]),
+        }
+
+
+def set_conversation_takeover(
+    tenant_id: str,
+    thread_id: str,
+    ai_paused: bool,
+    actor: str,
+    reason: str = "",
+) -> dict[str, Any]:
+    init_platform_ops_tables()
+    now = _utc_now_iso()
+    with DBConnectionContext() as db:
+        db.execute("SELECT tenant_id FROM conversation_takeover_states WHERE thread_id = ?", (thread_id,))
+        existing = db.fetchone()
+        if existing and existing["tenant_id"] != tenant_id:
+            raise HTTPException(403, "Cross-tenant conversation takeover denied")
+        if existing:
+            db.execute(
+                """UPDATE conversation_takeover_states
+                   SET taken_over_by = ?, ai_paused = ?, reason = ?, updated_at = ?
+                   WHERE thread_id = ? AND tenant_id = ?""",
+                (actor if ai_paused else None, 1 if ai_paused else 0, reason, now, thread_id, tenant_id),
+            )
+        else:
+            db.execute(
+                """INSERT INTO conversation_takeover_states
+                   (thread_id, tenant_id, taken_over_by, ai_paused, reason, updated_at)
+                   VALUES (?, ?, ?, ?, ?, ?)""",
+                (thread_id, tenant_id, actor if ai_paused else None, 1 if ai_paused else 0, reason, now),
+            )
+        _record_audit(
+            db,
+            tenant_id,
+            actor,
+            "conversation.takeover" if ai_paused else "conversation.resume_ai",
+            thread_id,
+            {"reason": reason},
+        )
+    return {
+        "thread_id": thread_id,
+        "tenant_id": tenant_id,
+        "ai_paused": ai_paused,
+        "taken_over_by": actor if ai_paused else None,
+        "updated_at": now,
+    }
+
+
+def check_ai_reply_allowed(tenant_id: str, thread_id: str) -> dict[str, Any]:
+    """Recheck ownership and human takeover state right before dispatching an AI reply."""
+    init_platform_ops_tables()
+    with DBConnectionContext() as db:
+        db.execute("SELECT * FROM conversation_takeover_states WHERE thread_id = ?", (thread_id,))
+        row = db.fetchone()
+    if not row:
+        return {"allowed": True, "tenant_id": tenant_id, "thread_id": thread_id, "reason": "no_takeover"}
+    if row["tenant_id"] != tenant_id:
+        return {"allowed": False, "tenant_id": tenant_id, "thread_id": thread_id, "reason": "tenant_mismatch"}
+    if row["ai_paused"]:
+        return {
+            "allowed": False,
+            "tenant_id": tenant_id,
+            "thread_id": thread_id,
+            "reason": "staff_takeover_active",
+            "taken_over_by": row["taken_over_by"],
+        }
+    return {"allowed": True, "tenant_id": tenant_id, "thread_id": thread_id, "reason": "ai_resumed"}
+
+
+# --- 4. Billing Entitlements, Vapi Prepaid Ledger & Cost Separation (Tasks 81-90) ---
+
+
+def _parse_utc_iso(raw: str | None) -> datetime | None:
+    val = (raw or "").strip()
+    if not val:
+        return None
+    try:
+        dt = datetime.fromisoformat(val.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(timezone.utc)
+    except Exception:
+        return None
+
+
+def _get_approved_reference_codes() -> set[str]:
+    codes = set(DEFAULT_APPROVED_REFERENCE_CODES)
+    env_raw = os.getenv("OMNI_APPROVED_REFERENCE_CODES", "").strip()
+    if env_raw:
+        for item in env_raw.split(","):
+            clean = item.strip().upper()
+            if clean:
+                codes.add(clean)
+    try:
+        init_platform_ops_tables()
+        with DBConnectionContext() as db:
+            db.execute("SELECT code FROM approved_reference_codes WHERE is_active = 1")
+            for row in db.fetchall() or []:
+                c = str(row.get("code") or "").strip().upper()
+                if c:
+                    codes.add(c)
+    except Exception:
+        pass
+    return codes
+
+
+def validate_reference_code(reference_code: str) -> dict[str, Any]:
+    """Validate whether a signup reference code is approved for the 10-minute Free Premium tier."""
+    clean = (reference_code or "").strip().upper()
+    if not clean:
+        return {
+            "valid": False,
+            "code": "",
+            "trial_tier": "free",
+            "trial_minutes": 0,
+            "duration_seconds": 0,
+            "message": "No reference code entered. Workspace starts on Free Tier.",
+        }
+    approved_codes = _get_approved_reference_codes()
+    if clean in approved_codes:
+        return {
+            "valid": True,
+            "code": clean,
+            "trial_tier": "premium",
+            "trial_minutes": REFERENCE_TRIAL_DURATION_SECONDS // 60,
+            "duration_seconds": REFERENCE_TRIAL_DURATION_SECONDS,
+            "message": f"Approved code {clean}: unlocks Premium Tier free for 10 minutes!",
+        }
+    return {
+        "valid": False,
+        "code": clean,
+        "trial_tier": "free",
+        "trial_minutes": 0,
+        "duration_seconds": 0,
+        "message": f"Reference code '{clean}' is not approved. Workspace will start on Free Tier.",
+    }
+
+
+def _get_tenant_payment_method(tenant_id: str, payment_method_id: str = "") -> dict[str, Any] | None:
+    """Look up a connected payment method for tenant_id from workspace_payment_methods."""
+    init_db()
+    clean_pm_id = (payment_method_id or "").strip()
+    try:
+        with DBConnectionContext() as db:
+            if clean_pm_id:
+                db.execute(
+                    "SELECT * FROM workspace_payment_methods WHERE tenant_id = ? AND id = ? LIMIT 1",
+                    (tenant_id, clean_pm_id),
+                )
+            else:
+                db.execute(
+                    "SELECT * FROM workspace_payment_methods WHERE tenant_id = ? ORDER BY is_default DESC, created_at DESC LIMIT 1",
+                    (tenant_id,),
+                )
+            row = db.fetchone()
+        if not row:
+            return None
+        return {
+            "id": str(row.get("id") or ""),
+            "brand": str(row.get("brand") or "visa"),
+            "last4": str(row.get("last4") or "4242"),
+            "exp_month": int(row.get("exp_month") or 12),
+            "exp_year": int(row.get("exp_year") or 2028),
+            "billing_email": str(row.get("billing_email") or ""),
+            "cardholder_name": str(row.get("cardholder_name") or ""),
+            "is_default": bool(row.get("is_default", 0)),
+        }
+    except Exception:
+        return None
+
+
+PLATFORM_FOUNDER_EMAIL = "kishor.ruet.cse@gmail.com"
+PLATFORM_FOUNDER_ORG_ID = "org_3NDgic1J1wgbalBcsUxzP3MMkgd"
+
+
+def is_platform_founder_tenant(tenant_id: str, email: str = "") -> bool:
+    """Return True if the email or tenant belongs to the Platform Founder (permanent Premium)."""
+    clean_email = (email or "").strip().lower()
+    if clean_email == PLATFORM_FOUNDER_EMAIL:
+        return True
+    clean_tid = (tenant_id or "").strip()
+    if not clean_tid:
+        return False
+    if clean_tid == PLATFORM_FOUNDER_ORG_ID:
+        return True
+    for sql, params in (
+        (
+            "SELECT 1 FROM user_workspace_memberships WHERE tenant_id = ? AND LOWER(email) = ? AND LOWER(COALESCE(role, 'owner')) IN ('owner', 'admin', 'org:admin') LIMIT 1",
+            (clean_tid, PLATFORM_FOUNDER_EMAIL),
+        ),
+        (
+            "SELECT 1 FROM users WHERE tenant_id = ? AND LOWER(email) = ? LIMIT 1",
+            (clean_tid, PLATFORM_FOUNDER_EMAIL),
+        ),
+        (
+            'SELECT 1 FROM "User_database" WHERE tenant_id = ? AND LOWER(gmail) = ? LIMIT 1',
+            (clean_tid, PLATFORM_FOUNDER_EMAIL),
+        ),
+    ):
+        try:
+            with DBConnectionContext() as db:
+                if db.execute(sql, params).fetchone():
+                    return True
+        except Exception:
+            continue
+    return False
+
+
+def _resolve_effective_entitlement(tenant_id: str) -> dict[str, Any]:
+    """Resolve current plan tier for a tenant, automatically expiring 10-minute trials to Free Tier.
+
+    Platform Founder workspaces (kishor.ruet.cse@gmail.com / org_3NDgic1J1wgbalBcsUxzP3MMkgd)
+    are permanently locked to the active Premium tier.
+    """
+    init_platform_ops_tables()
+    is_founder_tenant = is_platform_founder_tenant(tenant_id)
+    now_dt = datetime.now(timezone.utc).replace(microsecond=0)
+    now_iso = now_dt.isoformat()
+    with DBConnectionContext() as db:
+        db.execute("SELECT * FROM tenant_entitlements WHERE tenant_id = ?", (tenant_id,))
+        ent = db.fetchone()
+        if not ent:
+            if is_founder_tenant:
+                return {
+                    "tenant_id": tenant_id,
+                    "plan_tier": "premium",
+                    "vapi_prepaid_cents": 0,
+                    "is_trial_active": False,
+                    "trial_plan_tier": "",
+                    "trial_expires_at": "",
+                    "trial_remaining_seconds": 0,
+                    "trial_expired": False,
+                    "reference_code": "",
+                    "requested_tier": "premium",
+                    "payment_completed_at": now_iso,
+                    "last_payment_method_id": "founder_permanent_premium",
+                    "last_promo_code": "",
+                    "last_discount_cents": 0,
+                    "subscription_status": "Active",
+                }
+            return {
+                "tenant_id": tenant_id,
+                "plan_tier": "free",
+                "vapi_prepaid_cents": 0,
+                "is_trial_active": False,
+                "trial_plan_tier": "",
+                "trial_expires_at": "",
+                "trial_remaining_seconds": 0,
+                "trial_expired": False,
+                "reference_code": "",
+                "requested_tier": "",
+                "payment_completed_at": "",
+                "last_payment_method_id": "",
+                "last_promo_code": "",
+                "last_discount_cents": 0,
+                "subscription_status": "Free",
+            }
+
+        plan_tier = str(ent.get("plan_tier") or "free").strip().lower()
+        if plan_tier not in _ALLOWED_PLANS:
+            plan_tier = "free"
+        trial_tier = str(ent.get("trial_plan_tier") or "").strip().lower()
+        trial_expires_at = str(ent.get("trial_expires_at") or "").strip()
+        payment_completed_at = str(ent.get("payment_completed_at") or "").strip()
+        reference_code = str(ent.get("reference_code") or "").strip().upper()
+        requested_tier = str(ent.get("requested_tier") or "").strip().lower()
+
+        is_trial_active = False
+        trial_expired = False
+        trial_remaining_seconds = 0
+
+        if is_founder_tenant:
+            plan_tier = "premium"
+            if str(ent.get("plan_tier") or "").strip().lower() != "premium":
+                db.execute(
+                    """UPDATE tenant_entitlements
+                       SET plan_tier = 'premium', requested_tier = 'premium',
+                           payment_completed_at = CASE WHEN COALESCE(payment_completed_at, '') = '' THEN ? ELSE payment_completed_at END,
+                           updated_by = 'platform_founder_lock', updated_at = ?
+                       WHERE tenant_id = ?""",
+                    (now_iso, now_iso, tenant_id),
+                )
+        elif trial_tier and trial_expires_at and not payment_completed_at:
+            expires_dt = _parse_utc_iso(trial_expires_at)
+            if expires_dt is not None:
+                remaining = int((expires_dt - now_dt).total_seconds())
+                if remaining > 0:
+                    is_trial_active = True
+                    trial_remaining_seconds = remaining
+                    plan_tier = trial_tier if trial_tier in _ALLOWED_PLANS else "premium"
+                else:
+                    trial_expired = True
+                    trial_remaining_seconds = 0
+                    if plan_tier != "free":
+                        plan_tier = "free"
+                        db.execute(
+                            """UPDATE tenant_entitlements
+                               SET plan_tier = 'free', updated_by = 'trial_expiry', updated_at = ?
+                               WHERE tenant_id = ?""",
+                            (now_iso, tenant_id),
+                        )
+
+        subscription_status = (
+            "Active"
+            if is_founder_tenant
+            else (
+                "Trial"
+                if is_trial_active
+                else ("Active" if plan_tier in {"standard", "advanced", "premium"} else "Free")
+            )
+        )
+        return {
+            "tenant_id": tenant_id,
+            "plan_tier": plan_tier,
+            "vapi_prepaid_cents": int(ent.get("vapi_prepaid_cents") or 0),
+            "is_trial_active": is_trial_active,
+            "trial_plan_tier": trial_tier,
+            "trial_expires_at": trial_expires_at,
+            "trial_remaining_seconds": trial_remaining_seconds,
+            "trial_expired": trial_expired,
+            "reference_code": reference_code,
+            "requested_tier": requested_tier,
+            "payment_completed_at": payment_completed_at,
+            "last_payment_method_id": str(ent.get("last_payment_method_id") or ""),
+            "last_promo_code": str(ent.get("last_promo_code") or ""),
+            "last_discount_cents": int(ent.get("last_discount_cents") or 0),
+            "subscription_status": subscription_status,
+        }
+
+
+def apply_reference_code_trial(
+    tenant_id: str,
+    reference_code: str = "",
+    *,
+    actor: str = "signup",
+    duration_seconds: int = REFERENCE_TRIAL_DURATION_SECONDS,
+) -> dict[str, Any]:
+    """Initialize tenant plan on signup: 10-min Free Premium if reference_code is approved, else Free Tier."""
+    init_platform_ops_tables()
+    clean_code = (reference_code or "").strip().upper()
+    validation = validate_reference_code(clean_code)
+    now_dt = datetime.now(timezone.utc).replace(microsecond=0)
+    now_iso = now_dt.isoformat()
+
+    with DBConnectionContext() as db:
+        db.execute("SELECT * FROM tenant_entitlements WHERE tenant_id = ?", (tenant_id,))
+        existing = db.fetchone()
+
+        # Never downgrade an already paid tenant
+        if existing and str(existing.get("payment_completed_at") or "").strip():
+            resolved = _resolve_effective_entitlement(tenant_id)
+            return {
+                "approved": bool(validation["valid"]),
+                "already_paid": True,
+                "message": "Paid subscription already active.",
+                **resolved,
+            }
+
+        if validation["valid"]:
+            # If trial already granted once, do not extend/reset the 10-minute window
+            if existing and str(existing.get("trial_expires_at") or "").strip():
+                resolved = _resolve_effective_entitlement(tenant_id)
+                return {
+                    "approved": True,
+                    "already_redeemed": True,
+                    "message": (
+                        f"Premium 10-minute trial active ({resolved['trial_remaining_seconds']}s remaining)."
+                        if resolved["is_trial_active"]
+                        else "Your 10-minute Premium free trial has ended. Active Plan is now Free Tier."
+                    ),
+                    **resolved,
+                }
+
+            expires_iso = (now_dt + timedelta(seconds=max(1, int(duration_seconds)))).isoformat()
+            if existing:
+                db.execute(
+                    """UPDATE tenant_entitlements
+                       SET plan_tier = 'premium', trial_plan_tier = 'premium',
+                           trial_expires_at = ?, reference_code = ?,
+                           updated_by = ?, updated_at = ?
+                       WHERE tenant_id = ?""",
+                    (expires_iso, clean_code, actor, now_iso, tenant_id),
+                )
+            else:
+                db.execute(
+                    """INSERT INTO tenant_entitlements (
+                           tenant_id, plan_tier, vapi_prepaid_cents,
+                           trial_plan_tier, trial_expires_at, reference_code,
+                           requested_tier, payment_completed_at, last_payment_method_id,
+                           last_promo_code, last_discount_cents, updated_by, updated_at
+                       ) VALUES (?, 'premium', 0, 'premium', ?, ?, '', '', '', '', 0, ?, ?)""",
+                    (tenant_id, expires_iso, clean_code, actor, now_iso),
+                )
+            _record_audit(
+                db,
+                tenant_id,
+                actor,
+                "billing.reference_trial_started",
+                tenant_id,
+                {"reference_code": clean_code, "trial_plan_tier": "premium", "trial_expires_at": expires_iso},
+            )
+        else:
+            if not existing:
+                db.execute(
+                    """INSERT INTO tenant_entitlements (
+                           tenant_id, plan_tier, vapi_prepaid_cents,
+                           trial_plan_tier, trial_expires_at, reference_code,
+                           requested_tier, payment_completed_at, last_payment_method_id,
+                           last_promo_code, last_discount_cents, updated_by, updated_at
+                       ) VALUES (?, 'free', 0, '', '', ?, '', '', '', '', 0, ?, ?)""",
+                    (tenant_id, clean_code, actor, now_iso),
+                )
+            elif clean_code and not str(existing.get("reference_code") or "").strip():
+                db.execute(
+                    "UPDATE tenant_entitlements SET reference_code = ?, updated_at = ? WHERE tenant_id = ?",
+                    (clean_code, now_iso, tenant_id),
+                )
+
+    resolved = _resolve_effective_entitlement(tenant_id)
+    return {
+        "approved": bool(validation["valid"]),
+        "message": validation["message"],
+        **resolved,
+    }
+
+
+def get_tier_max_organizations(plan_tier: str) -> int:
+    clean = (plan_tier or "free").strip().lower()
+    return int(TIER_MAX_ORGANIZATIONS.get(clean, 3))
+
+
+def sync_clerk_user_org_limit(clerk_user_id: str, plan_tier: str) -> bool:
+    """Sync per-tier organization creation limit (1/3/10/30) onto the Clerk user object."""
+    clean_uid = (clerk_user_id or "").strip()
+    if not clean_uid or not clean_uid.startswith("user_"):
+        return False
+    secret = os.getenv("CLERK_SECRET_KEY", "").strip()
+    if not secret or os.getenv("OFFLINE_AI_ONLY") == "1" or os.getenv("PYTEST_CURRENT_TEST"):
+        return False
+    max_orgs = get_tier_max_organizations(plan_tier)
+    try:
+        resp = httpx.patch(
+            f"https://api.clerk.com/v1/users/{clean_uid}",
+            headers={"Authorization": f"Bearer {secret}", "Content-Type": "application/json"},
+            json={
+                "create_organization_enabled": True,
+                "create_organizations_limit": max_orgs,
+            },
+            timeout=6.0,
+        )
+        return resp.status_code in (200, 201)
+    except Exception:
+        return False
+
+
+def get_organization_quota(
+    tenant_id: str,
+    *,
+    user_id: str = "",
+    email: str = "",
+    current_org_count: int | None = None,
+) -> dict[str, Any]:
+    """Return tier-enforced organization count quota (Free=1, Standard=3, Advanced=10, Premium=30)."""
+    resolved = _resolve_effective_entitlement(tenant_id)
+    plan_tier = "premium" if is_platform_founder_tenant(tenant_id, email=email) else resolved["plan_tier"]
+    max_orgs = get_tier_max_organizations(plan_tier)
+
+    db_org_count = 0
+    clean_uid = (user_id or "").strip()
+    clean_email = (email or "").strip().lower()
+    if clean_uid or clean_email:
+        try:
+            with DBConnectionContext() as db:
+                rows = db.execute(
+                    """
+                    SELECT DISTINCT tenant_id, role FROM user_workspace_memberships
+                    WHERE (? != '' AND user_id = ?) OR (? != '' AND LOWER(email) = ?)
+                    """,
+                    (clean_uid, clean_uid, clean_email, clean_email),
+                ).fetchall() or []
+                # Default Platform FOUNDER memberships on customer workspaces are excluded from org quota counts.
+                owned_orgs = {
+                    str(dict(r).get("tenant_id") or "").strip()
+                    for r in rows
+                    if str(dict(r).get("role") or "").strip().lower() in {"owner", "org:admin", "admin"}
+                    and str(dict(r).get("tenant_id") or "").strip()
+                }
+                # Count distinct Clerk org IDs if present, else distinct tenant workspaces
+                clerk_orgs = {t for t in owned_orgs if t.startswith("org_")}
+                db_org_count = len(clerk_orgs) if clerk_orgs else len(owned_orgs)
+        except Exception:
+            db_org_count = 0
+
+    observed = int(current_org_count) if current_org_count is not None and current_org_count >= 0 else db_org_count
+    effective_current = max(observed, db_org_count)
+    remaining = max(0, max_orgs - effective_current)
+    next_tier_map = {
+        "free": ("standard", 3),
+        "standard": ("advanced", 10),
+        "advanced": ("premium", 30),
+        "premium": ("", 30),
+    }
+    next_tier, next_max = next_tier_map.get(plan_tier, ("standard", 3))
+    return {
+        "tenant_id": tenant_id,
+        "plan_tier": plan_tier,
+        "is_trial_active": resolved["is_trial_active"],
+        "max_organizations": max_orgs,
+        "current_organizations": effective_current,
+        "remaining_organizations": remaining,
+        "can_create_organization": effective_current < max_orgs,
+        "next_tier": next_tier,
+        "next_tier_max_organizations": next_max,
+        "tier_limits": dict(TIER_MAX_ORGANIZATIONS),
+    }
+
+
+def update_tenant_entitlement(
+    tenant_id: str,
+    plan_tier: str,
+    prepaid_topup_cents: int,
+    actor: str,
+    *,
+    mark_paid: bool = False,
+    requested_tier: str = "",
+    payment_method_id: str = "",
+    promo_code: str = "",
+    discount_cents: int = 0,
+) -> dict[str, Any]:
+    clean_plan = plan_tier.strip().lower()
+    if clean_plan not in _ALLOWED_PLANS:
+        raise HTTPException(400, "Plan tier must be 'free', 'standard', 'advanced', or 'premium'")
+    if prepaid_topup_cents < 0:
+        raise HTTPException(400, "Prepaid top-up cannot be negative")
+    init_platform_ops_tables()
+    now = _utc_now_iso()
+    effective_requested = (requested_tier or (clean_plan if mark_paid else "")).strip().lower()
+    paid_ts = now if (mark_paid or clean_plan in {"standard", "advanced", "premium"}) else ""
+    with DBConnectionContext() as db:
+        db.execute("SELECT * FROM tenant_entitlements WHERE tenant_id = ?", (tenant_id,))
+        existing = db.fetchone()
+        new_balance = (int(existing["vapi_prepaid_cents"]) if existing else 0) + prepaid_topup_cents
+        if existing:
+            prev_paid_ts = str(existing.get("payment_completed_at") or "")
+            final_paid_ts = paid_ts or prev_paid_ts if clean_plan != "free" else ""
+            final_requested = effective_requested or str(existing.get("requested_tier") or "")
+            final_pm = payment_method_id.strip() or str(existing.get("last_payment_method_id") or "")
+            final_promo = promo_code.strip().upper() or str(existing.get("last_promo_code") or "")
+            final_discount = int(discount_cents) if discount_cents else int(existing.get("last_discount_cents") or 0)
+            db.execute(
+                """UPDATE tenant_entitlements
+                   SET plan_tier = ?, vapi_prepaid_cents = ?,
+                       requested_tier = ?, payment_completed_at = ?,
+                       last_payment_method_id = ?, last_promo_code = ?,
+                       last_discount_cents = ?, updated_by = ?, updated_at = ?
+                   WHERE tenant_id = ?""",
+                (
+                    clean_plan,
+                    new_balance,
+                    final_requested,
+                    final_paid_ts,
+                    final_pm,
+                    final_promo,
+                    final_discount,
+                    actor,
+                    now,
+                    tenant_id,
+                ),
+            )
+        else:
+            db.execute(
+                """INSERT INTO tenant_entitlements (
+                       tenant_id, plan_tier, vapi_prepaid_cents,
+                       trial_plan_tier, trial_expires_at, reference_code,
+                       requested_tier, payment_completed_at, last_payment_method_id,
+                       last_promo_code, last_discount_cents, updated_by, updated_at
+                   ) VALUES (?, ?, ?, '', '', '', ?, ?, ?, ?, ?, ?, ?)""",
+                (
+                    tenant_id,
+                    clean_plan,
+                    new_balance,
+                    effective_requested,
+                    paid_ts,
+                    payment_method_id.strip(),
+                    promo_code.strip().upper(),
+                    int(discount_cents or 0),
+                    actor,
+                    now,
+                ),
+            )
+        _record_audit(
+            db,
+            tenant_id,
+            actor,
+            "billing.entitlement_updated",
+            tenant_id,
+            {
+                "plan_tier": clean_plan,
+                "requested_tier": effective_requested,
+                "prepaid_topup_cents": prepaid_topup_cents,
+                "mark_paid": mark_paid,
+            },
+        )
+        # Sync updated org creation limit to Clerk user(s) owning this tenant
+        try:
+            db.execute(
+                'SELECT DISTINCT clerk_user_id FROM "User_database" WHERE tenant_id = ? AND clerk_user_id != \'\'',
+                (tenant_id,),
+            )
+            for crow in db.fetchall() or []:
+                cid = str(dict(crow).get("clerk_user_id") or "").strip()
+                if cid:
+                    sync_clerk_user_org_limit(cid, clean_plan)
+        except Exception:
+            pass
+    return {
+        "tenant_id": tenant_id,
+        "plan_tier": clean_plan,
+        "max_organizations": get_tier_max_organizations(clean_plan),
+        "requested_tier": effective_requested or clean_plan,
+        "payment_completed_at": paid_ts,
+        "vapi_prepaid_cents": new_balance,
+        "updated_at": now,
+    }
+
+
+def record_ledger_entry(
+    tenant_id: str,
+    category: str,
+    cost_basis: str,
+    amount_cents: int,
+    actor: str,
+    bookings_count: int = 0,
+    calls_count: int = 0,
+    note: str = "",
+) -> dict[str, Any]:
+    valid_categories = {"salon_gmv", "omnivoice_subscription", "vapi_prepaid_usage", "provider_cost"}
+    valid_basis = {"measured", "estimated", "invoiced", "unknown"}
+    if category not in valid_categories:
+        raise HTTPException(400, f"Invalid category; expected one of {sorted(valid_categories)}")
+    if cost_basis not in valid_basis:
+        raise HTTPException(400, f"Invalid cost_basis; expected one of {sorted(valid_basis)}")
+    init_platform_ops_tables()
+    entry_id = f"led_{uuid.uuid4().hex[:12]}"
+    trace_id = build_langfuse_correlation_id(tenant_id, category, entry_id)
+    now = _utc_now_iso()
+    with DBConnectionContext() as db:
+        db.execute(
+            """INSERT INTO platform_cost_ledger
+               (id, tenant_id, category, cost_basis, amount_cents, bookings_count, calls_count, trace_id, note, created_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (entry_id, tenant_id, category, cost_basis, amount_cents, bookings_count, calls_count, trace_id, note, now),
+        )
+        if category == "vapi_prepaid_usage" and amount_cents > 0:
+            floor_fn = "GREATEST" if getattr(db, "is_pg", False) else "MAX"
+            db.execute(
+                f"""UPDATE tenant_entitlements
+                   SET vapi_prepaid_cents = {floor_fn}(0, vapi_prepaid_cents - ?), updated_at = ?
+                   WHERE tenant_id = ?""",
+                (amount_cents, now, tenant_id),
+            )
+    return {
+        "id": entry_id,
+        "tenant_id": tenant_id,
+        "category": category,
+        "cost_basis": cost_basis,
+        "amount_cents": amount_cents,
+        "trace_id": trace_id,
+        "created_at": now,
+    }
+
+
+def get_billing_and_unit_economics(tenant_id: str) -> dict[str, Any]:
+    init_platform_ops_tables()
+    resolved = _resolve_effective_entitlement(tenant_id)
+    pm = _get_tenant_payment_method(tenant_id)
+    with DBConnectionContext() as db:
+        db.execute("SELECT * FROM platform_cost_ledger WHERE tenant_id = ? ORDER BY created_at DESC", (tenant_id,))
+        rows = db.fetchall()
+
+    totals = {"salon_gmv_cents": 0, "omnivoice_revenue_cents": 0, "vapi_usage_cents": 0, "provider_cost_cents": 0}
+    by_basis = {"measured": 0, "estimated": 0, "invoiced": 0, "unknown": 0}
+    bookings, calls = 0, 0
+    for r in rows:
+        amt = int(r["amount_cents"])
+        bookings += int(r["bookings_count"])
+        calls += int(r["calls_count"])
+        if r["category"] == "salon_gmv":
+            totals["salon_gmv_cents"] += amt
+        elif r["category"] == "omnivoice_subscription":
+            totals["omnivoice_revenue_cents"] += amt
+        elif r["category"] == "vapi_prepaid_usage":
+            totals["vapi_usage_cents"] += amt
+        elif r["category"] == "provider_cost":
+            totals["provider_cost_cents"] += amt
+        by_basis[r["cost_basis"]] = by_basis.get(r["cost_basis"], 0) + amt
+
+    total_cost = totals["vapi_usage_cents"] + totals["provider_cost_cents"]
+    active_tier = resolved["plan_tier"]
+    return {
+        "tenant_id": tenant_id,
+        "plan_tier": active_tier,
+        "max_organizations": get_tier_max_organizations(active_tier),
+        "tier_max_organizations": dict(TIER_MAX_ORGANIZATIONS),
+        "subscription_status": resolved["subscription_status"],
+        "is_trial_active": resolved["is_trial_active"],
+        "trial_plan_tier": resolved["trial_plan_tier"],
+        "trial_expires_at": resolved["trial_expires_at"],
+        "trial_remaining_seconds": resolved["trial_remaining_seconds"],
+        "trial_expired": resolved["trial_expired"],
+        "reference_code": resolved["reference_code"],
+        "requested_tier": resolved["requested_tier"],
+        "payment_completed_at": resolved["payment_completed_at"],
+        "last_payment_method_id": resolved["last_payment_method_id"],
+        "last_promo_code": resolved["last_promo_code"],
+        "last_discount_cents": resolved["last_discount_cents"],
+        "has_payment_method": pm is not None,
+        "payment_method": pm,
+        "entitled_features": dict(PLAN_FEATURE_MATRIX.get(active_tier, PLAN_FEATURE_MATRIX["free"])),
+        "plan_catalog": PLAN_CATALOG,
+        "vapi_prepaid_cents": resolved["vapi_prepaid_cents"],
+        "totals": totals,
+        "costs_by_basis_cents": by_basis,
+        "cost_per_booking_cents": round(total_cost / bookings, 2) if bookings else None,
+        "cost_per_completed_call_cents": round(total_cost / calls, 2) if calls else None,
+    }
+
+
+PROMO_DISCOUNT_RATES: dict[str, float] = {
+    "WELCOME10": 0.10,
+    "STANDARD15": 0.15,
+    "OMNI20": 0.20,
+    "FOUNDER25": 0.25,
+}
+
+
+def resolve_promo_discount(gross_cents: int, promo_code: str = "") -> tuple[str, int, int]:
+    """Validate optional promo code and return (normalized_code, discount_cents, net_charge_cents)."""
+    clean_code = (promo_code or "").strip().upper()
+    rate = PROMO_DISCOUNT_RATES.get(clean_code, 0.0)
+    if not rate:
+        return "", 0, gross_cents
+    discount_cents = int(round(gross_cents * rate))
+    net_charge_cents = max(100, gross_cents - discount_cents) if gross_cents >= 100 else max(1, gross_cents - discount_cents)
+    return clean_code, discount_cents, net_charge_cents
+
+
+def validate_billing_coupon(
+    tenant_id: str,
+    plan_tier: str,
+    promo_code: str,
+    *,
+    require_payment_method: bool = True,
+) -> dict[str, Any]:
+    """Validate a discount coupon for a tier upgrade (gated behind having a connected payment method)."""
+    clean_plan = (plan_tier or "standard").strip().lower()
+    if clean_plan not in {"standard", "advanced", "premium"}:
+        raise HTTPException(400, "plan_tier must be 'standard', 'advanced', or 'premium'")
+    pm = _get_tenant_payment_method(tenant_id)
+    if require_payment_method and pm is None:
+        raise HTTPException(400, "Connect a payment method before applying a discount coupon.")
+    gross_cents = int(PLAN_CATALOG[clean_plan]["monthly_cents"])
+    applied_code, discount_cents, net_charge_cents = resolve_promo_discount(gross_cents, promo_code)
+    discount_pct = int(round(PROMO_DISCOUNT_RATES.get(applied_code, 0.0) * 100))
+    return {
+        "valid": bool(applied_code),
+        "plan_tier": clean_plan,
+        "promo_code": applied_code,
+        "discount_pct": discount_pct,
+        "gross_cents": gross_cents,
+        "discount_cents": discount_cents,
+        "net_charge_cents": net_charge_cents,
+        "has_payment_method": pm is not None,
+        "message": (
+            f"Coupon {applied_code} applied ({discount_pct}% off — saves ${discount_cents / 100:.2f})."
+            if applied_code
+            else "Invalid coupon code. Try WELCOME10, STANDARD15, OMNI20, or FOUNDER25."
+        ),
+    }
+
+
+def calculate_vapi_topup_commission(gross_cents: int, promo_code: str = "") -> dict[str, Any]:
+    """Calculate discount, 20% platform commission, and net voice credits for a top-up."""
+    if gross_cents < 0:
+        raise HTTPException(400, "Top-up amount cannot be negative")
+    applied_code, discount_cents, net_charge_cents = resolve_promo_discount(gross_cents, promo_code)
+    commission_cents = int(round(gross_cents * VAPI_COMMISSION_RATE))
+    net_vapi_credits_cents = gross_cents - commission_cents
+    return {
+        "gross_cents": gross_cents,
+        "promo_code": applied_code,
+        "discount_cents": discount_cents,
+        "net_charge_cents": net_charge_cents,
+        "platform_fee_cents": commission_cents,
+        "commission_cents": commission_cents,
+        "net_voice_credits_cents": net_vapi_credits_cents,
+        "net_vapi_credits_cents": net_vapi_credits_cents,
+        "commission_rate": VAPI_COMMISSION_RATE,
+    }
+
+
+def topup_vapi_credits(
+    tenant_id: str,
+    gross_cents: int,
+    actor: str,
+    payment_reference: str = "",
+    promo_code: str = "",
+) -> dict[str, Any]:
+    """Apply a voice prepaid top-up, deducting the 20% platform commission and applying any valid promo discount."""
+    if gross_cents <= 0:
+        raise HTTPException(400, "Top-up gross_cents must be greater than zero")
+    breakdown = calculate_vapi_topup_commission(gross_cents, promo_code=promo_code)
+    init_platform_ops_tables()
+    now = _utc_now_iso()
+    with DBConnectionContext() as db:
+        db.execute("SELECT * FROM tenant_entitlements WHERE tenant_id = ?", (tenant_id,))
+        existing = db.fetchone()
+        plan_tier = existing["plan_tier"] if existing else "standard"
+        current_balance = int(existing["vapi_prepaid_cents"]) if existing else 0
+        new_balance = current_balance + breakdown["net_vapi_credits_cents"]
+        if existing:
+            db.execute(
+                """UPDATE tenant_entitlements
+                   SET vapi_prepaid_cents = ?, updated_by = ?, updated_at = ?
+                   WHERE tenant_id = ?""",
+                (new_balance, actor, now, tenant_id),
+            )
+        else:
+            db.execute(
+                """INSERT INTO tenant_entitlements (tenant_id, plan_tier, vapi_prepaid_cents, updated_by, updated_at)
+                   VALUES (?, ?, ?, ?, ?)""",
+                (tenant_id, plan_tier, new_balance, actor, now),
+            )
+        _record_audit(
+            db,
+            tenant_id,
+            actor,
+            "billing.vapi_topup",
+            tenant_id,
+            {
+                **breakdown,
+                "payment_reference": payment_reference,
+                "vapi_prepaid_cents": new_balance,
+            },
+        )
+    return {
+        "tenant_id": tenant_id,
+        "plan_tier": plan_tier,
+        **breakdown,
+        "vapi_prepaid_cents": new_balance,
+        "payment_reference": payment_reference,
+        "updated_at": now,
+    }
+
+
+def get_tenant_feature_entitlements(tenant_id: str) -> dict[str, Any]:
+    """Return effective plan tier and feature flags for the tenant (with 10-min trial expiry check)."""
+    resolved = _resolve_effective_entitlement(tenant_id)
+    plan_tier = resolved["plan_tier"] if resolved["plan_tier"] in PLAN_FEATURE_MATRIX else "free"
+    return {
+        "tenant_id": tenant_id,
+        "plan_tier": plan_tier,
+        "is_trial_active": resolved["is_trial_active"],
+        "trial_remaining_seconds": resolved["trial_remaining_seconds"],
+        "features": dict(PLAN_FEATURE_MATRIX[plan_tier]),
+    }
+
+
+def check_feature_access(tenant_id: str, feature: str) -> dict[str, Any]:
+    """Check whether a specific workspace/platform feature is enabled for the tenant."""
+    clean_feature = feature.strip().lower()
+    if clean_feature not in PLAN_FEATURE_MATRIX["advanced"]:
+        raise HTTPException(
+            400,
+            f"Unknown feature '{feature}'; expected one of {sorted(PLAN_FEATURE_MATRIX['advanced'].keys())}",
+        )
+    ent = get_tenant_feature_entitlements(tenant_id)
+    allowed = bool(ent["features"].get(clean_feature, False))
+    required_plan = "standard" if PLAN_FEATURE_MATRIX["standard"].get(clean_feature, False) else "advanced"
+    return {
+        "tenant_id": tenant_id,
+        "plan_tier": ent["plan_tier"],
+        "feature": clean_feature,
+        "allowed": allowed,
+        "required_plan": required_plan,
+    }
+
+
+def require_feature_access(tenant_id: str, feature: str) -> None:
+    """Enforce feature gating, raising HTTP 403 when the tenant's plan lacks the feature."""
+    access = check_feature_access(tenant_id, feature)
+    if not access["allowed"]:
+        raise HTTPException(
+            403,
+            f"Feature '{access['feature']}' requires the '{access['required_plan']}' plan tier",
+        )
+
+
+def get_billing_setup_metadata(tenant_id: str) -> dict[str, Any]:
+    """Return ClickHouse analytics & payment-link setup metadata for billing."""
+    init_platform_ops_tables()
+    with DBConnectionContext() as db:
+        db.execute(
+            "SELECT * FROM platform_payment_setups WHERE tenant_id = ?",
+            (tenant_id,),
+        )
+        saved_setup = db.fetchone()
+    clickhouse_url = os.getenv("CLICKHOUSE_URL", "").strip()
+    payment_link_base = os.getenv("STRIPE_VAPI_TOPUP_LINK", "https://pay.omnivoice.chat/vapi-topup").strip()
+    ch_enabled = bool(saved_setup["clickhouse_enabled"]) if saved_setup else bool(clickhouse_url)
+    ch_endpoint = (
+        (saved_setup["clickhouse_dsn_masked"] or clickhouse_url or "https://clickhouse.omnivoice.internal:8443")
+        if saved_setup
+        else (clickhouse_url or "https://clickhouse.omnivoice.internal:8443")
+    )
+    provider = saved_setup["payment_provider"] if saved_setup else "stripe"
+    link_url = (
+        (saved_setup["payment_link_url"] or f"{payment_link_base}?tenant_id={tenant_id}")
+        if saved_setup
+        else f"{payment_link_base}?tenant_id={tenant_id}"
+    )
+    webhook_configured = bool(saved_setup["webhook_secret_configured"]) if saved_setup else bool(os.getenv("STRIPE_WEBHOOK_SECRET", "").strip())
+
+    return {
+        "tenant_id": tenant_id,
+        "vapi_commission_rate": VAPI_COMMISSION_RATE,
+        "stripe_configured": bool(os.getenv("STRIPE_SECRET_KEY", "").strip()),
+        "clickhouse": {
+            "enabled": ch_enabled,
+            "status": "configured" if ch_enabled else "ready_for_setup",
+            "endpoint": ch_endpoint,
+            "database": os.getenv("CLICKHOUSE_DB", "omnivoice_analytics"),
+            "tables": ["vapi_call_events", "platform_cost_ledger", "workspace_usage_metrics"],
+        },
+        "payment_links": {
+            "provider": provider,
+            "checkout_mode": "prepaid_vapi_topup",
+            "webhook_endpoint": "/api/platform/billing/vapi-topup",
+            "commission_split": {"platform_percent": 20, "vapi_credits_percent": 80},
+            "payment_link_url": link_url,
+            "webhook_secret_configured": webhook_configured,
+        },
+        "plan_tiers": {tier: dict(flags) for tier, flags in PLAN_FEATURE_MATRIX.items()},
+        "plan_catalog": PLAN_CATALOG,
+    }
+
+
+def save_billing_payment_setup(
+    tenant_id: str,
+    *,
+    payment_provider: str = "stripe",
+    payment_link_url: str = "",
+    clickhouse_enabled: bool = False,
+    clickhouse_dsn_masked: str = "",
+    webhook_secret_configured: bool = False,
+    actor: str = "workspace_admin",
+) -> dict[str, Any]:
+    init_platform_ops_tables()
+    now = _utc_now_iso()
+    clean_provider = payment_provider.strip().lower() or "stripe"
+    clean_url = payment_link_url.strip() or f"https://pay.omnivoice.chat/t/{tenant_id}"
+    with DBConnectionContext() as db:
+        db.execute(
+            "SELECT tenant_id FROM platform_payment_setups WHERE tenant_id = ?",
+            (tenant_id,),
+        )
+        existing = db.fetchone()
+        if existing:
+            db.execute(
+                """UPDATE platform_payment_setups
+                   SET payment_provider = ?, payment_link_url = ?, clickhouse_enabled = ?,
+                       clickhouse_dsn_masked = ?, webhook_secret_configured = ?, updated_at = ?
+                   WHERE tenant_id = ?""",
+                (
+                    clean_provider,
+                    clean_url,
+                    1 if clickhouse_enabled else 0,
+                    clickhouse_dsn_masked.strip(),
+                    1 if webhook_secret_configured else 0,
+                    now,
+                    tenant_id,
+                ),
+            )
+        else:
+            db.execute(
+                """INSERT INTO platform_payment_setups
+                   (tenant_id, payment_provider, payment_link_url, clickhouse_enabled,
+                    clickhouse_dsn_masked, webhook_secret_configured, updated_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                (
+                    tenant_id,
+                    clean_provider,
+                    clean_url,
+                    1 if clickhouse_enabled else 0,
+                    clickhouse_dsn_masked.strip(),
+                    1 if webhook_secret_configured else 0,
+                    now,
+                ),
+            )
+        _record_audit(db, tenant_id, actor, "billing.payment_setup_updated", tenant_id, {"provider": clean_provider})
+    return {
+        "tenant_id": tenant_id,
+        "paymentProvider": clean_provider,
+        "paymentLinkUrl": clean_url,
+        "clickhouseEnabled": clickhouse_enabled,
+        "clickhouseDsnMasked": clickhouse_dsn_masked.strip(),
+        "webhookSecretConfigured": webhook_secret_configured,
+        "updated_at": now,
+    }
+
+
+def create_billing_checkout_session(
+    tenant_id: str,
+    *,
+    checkout_type: str = "subscription",
+    plan_tier: str = "premium",
+    amount_cents: int | None = None,
+    promo_code: str = "",
+    currency: str = "usd",
+    success_url: str = "",
+    cancel_url: str = "",
+    apply_immediately: bool = False,
+    payment_method_id: str = "",
+    require_payment_method: bool = False,
+    actor: str = "workspace_admin",
+) -> dict[str, Any]:
+    """Create a real Stripe Checkout session when STRIPE_SECRET_KEY is configured, else persisted sandbox session."""
+    init_platform_ops_tables()
+    clean_type = checkout_type.strip().lower() or "subscription"
+    if clean_type not in {"subscription", "topup"}:
+        raise HTTPException(400, "checkout_type must be 'subscription' or 'topup'")
+
+    clean_plan = (plan_tier or "premium").strip().lower()
+    if clean_type == "subscription" and clean_plan not in {"standard", "advanced", "premium"}:
+        raise HTTPException(400, "plan_tier must be 'standard', 'advanced', or 'premium'")
+
+    pm = _get_tenant_payment_method(tenant_id, payment_method_id=payment_method_id)
+    if (require_payment_method or payment_method_id.strip()) and pm is None:
+        raise HTTPException(402, "Please connect a payment method before completing plan upgrade.")
+    if require_payment_method and promo_code.strip() and pm is None:
+        raise HTTPException(400, "Connect a payment method before applying a discount coupon.")
+
+    gross_amount = (
+        int(amount_cents)
+        if amount_cents is not None and amount_cents > 0
+        else int(PLAN_CATALOG.get(clean_plan, PLAN_CATALOG["premium"])["monthly_cents"])
+    )
+    if gross_amount <= 0:
+        raise HTTPException(400, "amount_cents must be greater than zero")
+    applied_promo, discount_cents, effective_amount = resolve_promo_discount(gross_amount, promo_code)
+    discount_pct = int(round(PROMO_DISCOUNT_RATES.get(applied_promo, 0.0) * 100))
+
+    session_id = f"cs_{uuid.uuid4().hex[:16]}"
+    now = _utc_now_iso()
+    base_app_url = os.getenv("APP_BASE_URL", "https://omnivoice.chat").rstrip("/")
+    eff_success = success_url.strip() or f"{base_app_url}/workspace?checkout=success&session_id={session_id}"
+    eff_cancel = cancel_url.strip() or f"{base_app_url}/workspace?checkout=cancelled"
+
+    stripe_key = os.getenv("STRIPE_SECRET_KEY", "").strip()
+    is_mocked_http = not getattr(httpx.post, "__module__", "").startswith("httpx")
+    allow_stripe_call = bool(
+        stripe_key
+        and not stripe_key.startswith("your_")
+        and (not os.getenv("PYTEST_CURRENT_TEST") or is_mocked_http)
+    )
+    mode = "sandbox"
+    stripe_session_id = ""
+    checkout_url = f"https://pay.omnivoice.chat/checkout/{session_id}?tenant_id={tenant_id}&amount={effective_amount}"
+    session_status = "completed" if apply_immediately else "open_sandbox"
+
+    if allow_stripe_call:
+        product_label = (
+            f"OmniVoice {PLAN_CATALOG[clean_plan]['name']} Plan"
+            if clean_type == "subscription"
+            else "OmniVoice Prepaid Usage Top-Up"
+        )
+        form_data = {
+            "mode": "payment",
+            "success_url": eff_success,
+            "cancel_url": eff_cancel,
+            "line_items[0][price_data][currency]": currency.lower(),
+            "line_items[0][price_data][product_data][name]": product_label,
+            "line_items[0][price_data][unit_amount]": str(effective_amount),
+            "line_items[0][quantity]": "1",
+            "metadata[tenant_id]": tenant_id,
+            "metadata[checkout_type]": clean_type,
+            "metadata[plan_tier]": clean_plan,
+        }
+        try:
+            resp = httpx.post(
+                "https://api.stripe.com/v1/checkout/sessions",
+                headers={"Authorization": f"Bearer {stripe_key}"},
+                data=form_data,
+                timeout=10.0,
+            )
+            if resp.status_code in (200, 201):
+                s_data = resp.json()
+                stripe_session_id = str(s_data.get("id") or "")
+                checkout_url = str(s_data.get("url") or checkout_url)
+                mode = "stripe_live"
+                session_status = str(s_data.get("status") or "open")
+        except Exception:
+            pass
+
+    meta = {"plan_tier": clean_plan, "checkout_type": clean_type, "success_url": eff_success, "cancel_url": eff_cancel}
+    with DBConnectionContext() as db:
+        db.execute(
+            """INSERT INTO platform_checkout_sessions
+               (id, tenant_id, mode, checkout_type, plan_tier, amount_cents, currency,
+                status, checkout_url, stripe_session_id, metadata_json, created_at, updated_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (
+                session_id,
+                tenant_id,
+                mode,
+                clean_type,
+                clean_plan if clean_type == "subscription" else "",
+                effective_amount,
+                currency.lower(),
+                session_status,
+                checkout_url,
+                stripe_session_id,
+                json.dumps(meta),
+                now,
+                now,
+            ),
+        )
+        _record_audit(
+            db,
+            tenant_id,
+            actor,
+            "billing.checkout_session_created",
+            session_id,
+            {"mode": mode, "checkout_type": clean_type, "plan_tier": clean_plan, "amount_cents": effective_amount},
+        )
+
+    applied_result = None
+    if mode == "sandbox" and apply_immediately:
+        if clean_type == "subscription":
+            applied_result = update_tenant_entitlement(
+                tenant_id,
+                clean_plan,
+                0,
+                actor=actor,
+                mark_paid=True,
+                requested_tier=clean_plan,
+                payment_method_id=pm["id"] if pm else payment_method_id,
+                promo_code=applied_promo,
+                discount_cents=discount_cents,
+            )
+            record_ledger_entry(
+                tenant_id,
+                "omnivoice_subscription",
+                "invoiced",
+                effective_amount,
+                actor=actor,
+                note=f"Subscription upgrade to {clean_plan}" + (f" (coupon {applied_promo})" if applied_promo else ""),
+            )
+        else:
+            applied_result = topup_vapi_credits(
+                tenant_id,
+                gross_amount,
+                actor=actor,
+                payment_reference=session_id,
+                promo_code=applied_promo,
+            )
+
+    return {
+        "session_id": session_id,
+        "tenant_id": tenant_id,
+        "mode": mode,
+        "checkout_type": clean_type,
+        "plan_tier": clean_plan if clean_type == "subscription" else None,
+        "requested_tier": clean_plan if clean_type == "subscription" else None,
+        "tier_details": PLAN_CATALOG.get(clean_plan) if clean_type == "subscription" else None,
+        "gross_amount_cents": gross_amount,
+        "promo_code": applied_promo,
+        "discount_pct": discount_pct,
+        "discount_cents": discount_cents,
+        "amount_cents": effective_amount,
+        "currency": currency.lower(),
+        "status": session_status,
+        "payment_completed": bool(session_status == "completed"),
+        "payment_method_connected": pm is not None,
+        "payment_method": pm,
+        "checkout_url": checkout_url,
+        "stripe_session_id": stripe_session_id or None,
+        "applied": applied_result,
+        "created_at": now,
+    }
+
+
+# --- 5. Staff RBAC, Revocation, Rollout Flags & Master Checklist (Tasks 95-100) ---
+
+
+def invite_staff_member(tenant_id: str, email: str, role: str, actor: str) -> dict[str, Any]:
+    clean_role = role.strip().lower()
+    if clean_role not in _ALLOWED_ROLES:
+        raise HTTPException(400, f"Invalid role; expected one of {sorted(_ALLOWED_ROLES)}")
+    email_hash = hashlib.sha256(email.strip().lower().encode("utf-8")).hexdigest()[:24]
+    init_platform_ops_tables()
+    mem_id = f"stf_{uuid.uuid4().hex[:12]}"
+    now = _utc_now_iso()
+    with DBConnectionContext() as db:
+        db.execute(
+            """INSERT INTO tenant_staff_memberships
+               (id, tenant_id, email_hash, role, status, invited_by, revoked_by, updated_at)
+               VALUES (?, ?, ?, ?, 'active', ?, NULL, ?)""",
+            (mem_id, tenant_id, email_hash, clean_role, actor, now),
+        )
+        _record_audit(db, tenant_id, actor, "team.invited", mem_id, {"role": clean_role, "email_hash": email_hash})
+    return {"id": mem_id, "tenant_id": tenant_id, "email_hash": email_hash, "role": clean_role, "status": "active"}
+
+
+def revoke_staff_member(tenant_id: str, membership_id: str, actor: str) -> dict[str, Any]:
+    init_platform_ops_tables()
+    now = _utc_now_iso()
+    with DBConnectionContext() as db:
+        db.execute(
+            "SELECT * FROM tenant_staff_memberships WHERE id = ? AND tenant_id = ?",
+            (membership_id, tenant_id),
+        )
+        row = db.fetchone()
+        if not row:
+            raise HTTPException(404, "Staff membership not found")
+        db.execute(
+            "UPDATE tenant_staff_memberships SET status = 'revoked', revoked_by = ?, updated_at = ? WHERE id = ?",
+            (actor, now, membership_id),
+        )
+        _record_audit(db, tenant_id, actor, "team.revoked", membership_id, {"previous_role": row["role"]})
+    return {"id": membership_id, "tenant_id": tenant_id, "status": "revoked", "revoked_by": actor, "updated_at": now}
+
+
+def list_audit_events(tenant_id: str, limit: int = 50) -> list[dict[str, Any]]:
+    init_platform_ops_tables()
+    with DBConnectionContext() as db:
+        db.execute(
+            "SELECT * FROM platform_audit_events WHERE tenant_id = ? ORDER BY created_at DESC LIMIT ?",
+            (tenant_id, limit),
+        )
+        rows = db.fetchall()
+    return [
+        {
+            "id": r["id"],
+            "tenant_id": r["tenant_id"],
+            "actor": r["actor"],
+            "action": r["action"],
+            "target": r["target"],
+            "metadata": json.loads(r["metadata_json"]),
+            "created_at": r["created_at"],
+        }
+        for r in rows
+    ]
+
+
+def set_rollout_flag(tenant_id: str, flag_key: str, enabled: bool, actor: str) -> dict[str, Any]:
+    init_platform_ops_tables()
+    now = _utc_now_iso()
+    with DBConnectionContext() as db:
+        db.execute(
+            "SELECT flag_key FROM tenant_rollout_flags WHERE tenant_id = ? AND flag_key = ?",
+            (tenant_id, flag_key),
+        )
+        if db.fetchone():
+            db.execute(
+                "UPDATE tenant_rollout_flags SET enabled = ?, updated_by = ?, updated_at = ? WHERE tenant_id = ? AND flag_key = ?",
+                (1 if enabled else 0, actor, now, tenant_id, flag_key),
+            )
+        else:
+            db.execute(
+                "INSERT INTO tenant_rollout_flags (tenant_id, flag_key, enabled, updated_by, updated_at) VALUES (?, ?, ?, ?, ?)",
+                (tenant_id, flag_key, 1 if enabled else 0, actor, now),
+            )
+        _record_audit(db, tenant_id, actor, "rollout.flag_updated", flag_key, {"enabled": enabled})
+    return {"tenant_id": tenant_id, "flag_key": flag_key, "enabled": enabled, "updated_at": now}
+
+
+def master_prompt_execution_register() -> dict[str, Any]:
+    """Honest status register mapping Master Prompt Tasks 1-1000 to code vs. external founder gates."""
+    return {
+        "tasks_1_to_100_engineering": {
+            "status": "implemented_and_tested_offline",
+            "modules": [
+                "backend/routers/customer_care.py",
+                "backend/call_report_store.py",
+                "backend/review_delivery.py",
+                "backend/routers/reviews.py",
+                "backend/coupon_redemption_store.py",
+                "backend/recovery_video_store.py",
+                "backend/routers/recovery_cases.py",
+                "backend/outbound_auth.py",
+                "core/recovery_assistant.py",
+                "backend/routers/recovery_campaigns.py",
+                "backend/platform_ops.py",
+                "backend/routers/platform_ops.py",
+                "workspace-ui/src/components/workspace/CustomerCareView.tsx",
+                "company-landing-page/",
+            ],
+        },
+        "tasks_101_to_1000_founder_operations": {
+            "status": "playbook_and_controls_ready_pending_live_execution",
+            "playbook": "docs/pilot-onboarding-and-investor-pack.md",
+            "requires_human_action": [
+                "Live consenting salon owner interviews and signed paid pilots",
+                "Real payment collection and registrar domain checkout approvals",
+                "Google Search Console verification and production DNS cutover",
+                "Investor pitch meetings using measured post-pilot metrics",
+            ],
+        },
+    }
+
+
+# --- 14-Day Free Trial + Real-Time Stripe SetupIntent & Subscription Integration ---
+
+TRIAL_DAYS_DEFAULT = 14
+
+
+def _stripe_secret_key() -> str:
+    key = os.getenv("STRIPE_SECRET_KEY", "").strip()
+    if not key or key.startswith("your_"):
+        return ""
+    return key
+
+
+def _stripe_publishable_key() -> str:
+    key = (
+        os.getenv("STRIPE_PUBLISHABLE_KEY", "").strip()
+        or os.getenv("VITE_STRIPE_PUBLISHABLE_KEY", "").strip()
+    )
+    if not key or key.startswith("your_"):
+        return ""
+    return key
+
+
+def _can_call_stripe_api() -> bool:
+    stripe_key = _stripe_secret_key()
+    is_mocked_http = not getattr(httpx.post, "__module__", "").startswith("httpx")
+    return bool(stripe_key and (not os.getenv("PYTEST_CURRENT_TEST") or is_mocked_http))
+
+
+def get_stripe_trial_config() -> dict[str, Any]:
+    """Return Stripe readiness, publishable key, and 14-day trial plan catalog."""
+    stripe_live = bool(_stripe_secret_key() and _stripe_publishable_key())
+    plans = [
+        {
+            "id": "standard",
+            "name": PLAN_CATALOG["standard"]["name"],
+            "monthly_cents": int(PLAN_CATALOG["standard"]["monthly_cents"]),
+            "monthly_display": f"${int(PLAN_CATALOG['standard']['monthly_cents']) // 100}/month",
+            "tagline": PLAN_CATALOG["standard"]["tagline"],
+            "most_popular": False,
+        },
+        {
+            "id": "advanced",
+            "name": PLAN_CATALOG["advanced"]["name"],
+            "monthly_cents": int(PLAN_CATALOG["advanced"]["monthly_cents"]),
+            "monthly_display": f"${int(PLAN_CATALOG['advanced']['monthly_cents']) // 100}/month",
+            "tagline": PLAN_CATALOG["advanced"]["tagline"],
+            "most_popular": False,
+        },
+        {
+            "id": "premium",
+            "name": PLAN_CATALOG["premium"]["name"],
+            "monthly_cents": int(PLAN_CATALOG["premium"]["monthly_cents"]),
+            "monthly_display": f"${int(PLAN_CATALOG['premium']['monthly_cents']) // 100}/month",
+            "tagline": PLAN_CATALOG["premium"]["tagline"],
+            "most_popular": True,
+        },
+    ]
+    return {
+        "stripe_configured": stripe_live,
+        "publishable_key": _stripe_publishable_key(),
+        "trial_days": TRIAL_DAYS_DEFAULT,
+        "reminder_days_before_end": 3,
+        "charged_today_cents": 0,
+        "plans": plans,
+    }
+
+
+def create_trial_setup_intent(
+    tenant_id: str,
+    *,
+    full_name: str = "",
+    email: str = "",
+    phone: str = "",
+    company_name: str = "",
+    plan_tier: str = "premium",
+) -> dict[str, Any]:
+    """Create a Stripe Customer + SetupIntent ($0 today) for the 14-day free trial."""
+    clean_plan = (plan_tier or "premium").strip().lower()
+    if clean_plan not in {"standard", "advanced", "premium"}:
+        clean_plan = "premium"
+
+    if _can_call_stripe_api():
+        stripe_key = _stripe_secret_key()
+        headers = {"Authorization": f"Bearer {stripe_key}"}
+        cust_resp = httpx.post(
+            "https://api.stripe.com/v1/customers",
+            headers=headers,
+            data={
+                "email": (email or "").strip(),
+                "name": (full_name or company_name or tenant_id).strip(),
+                "phone": (phone or "").strip(),
+                "metadata[tenant_id]": tenant_id,
+                "metadata[company_name]": (company_name or "").strip(),
+            },
+            timeout=10.0,
+        )
+        if cust_resp.status_code not in (200, 201):
+            raise HTTPException(502, f"Stripe customer creation failed ({cust_resp.status_code}).")
+        customer_id = str(cust_resp.json().get("id") or "")
+
+        si_resp = httpx.post(
+            "https://api.stripe.com/v1/setup_intents",
+            headers=headers,
+            data={
+                "customer": customer_id,
+                "usage": "off_session",
+                "automatic_payment_methods[enabled]": "true",
+                "metadata[tenant_id]": tenant_id,
+                "metadata[plan_tier]": clean_plan,
+                "metadata[trial_days]": str(TRIAL_DAYS_DEFAULT),
+            },
+            timeout=10.0,
+        )
+        if si_resp.status_code not in (200, 201):
+            raise HTTPException(502, f"Stripe SetupIntent creation failed ({si_resp.status_code}).")
+        si_json = si_resp.json()
+        return {
+            "status": "success",
+            "mode": "stripe_live",
+            "publishable_key": _stripe_publishable_key(),
+            "client_secret": str(si_json.get("client_secret") or ""),
+            "setup_intent_id": str(si_json.get("id") or ""),
+            "customer_id": customer_id,
+            "trial_days": TRIAL_DAYS_DEFAULT,
+            "charged_today_cents": 0,
+        }
+
+    return {
+        "status": "success",
+        "mode": "sandbox_preview",
+        "publishable_key": "",
+        "client_secret": f"seti_sandbox_{uuid.uuid4().hex[:16]}_secret_preview",
+        "setup_intent_id": f"seti_sandbox_{uuid.uuid4().hex[:16]}",
+        "customer_id": f"cus_sandbox_{uuid.uuid4().hex[:12]}",
+        "trial_days": TRIAL_DAYS_DEFAULT,
+        "charged_today_cents": 0,
+    }
+
+
+def activate_free_trial_subscription(
+    tenant_id: str,
+    *,
+    plan_tier: str,
+    full_name: str = "",
+    email: str = "",
+    phone: str = "",
+    company_name: str = "",
+    setup_intent_id: str = "",
+    payment_method_id: str = "",
+    customer_id: str = "",
+    card_brand: str = "visa",
+    card_last4: str = "4242",
+    card_exp_month: int = 12,
+    card_exp_year: int = 2029,
+    actor: str = "workspace_admin",
+) -> dict[str, Any]:
+    """Verify SetupIntent / card, start 14-day $0 trial subscription, and persist entitlement."""
+    init_platform_ops_tables()
+    clean_plan = (plan_tier or "premium").strip().lower()
+    if clean_plan not in {"standard", "advanced", "premium"}:
+        raise HTTPException(400, "plan_tier must be 'standard', 'advanced', or 'premium'")
+
+    resolved_brand = (card_brand or "visa").strip().lower()[:24]
+    resolved_last4 = "".join(c for c in (card_last4 or "") if c.isdigit())[-4:] or "4242"
+    resolved_exp_m = max(1, min(12, int(card_exp_month or 12)))
+    resolved_exp_y = max(2025, min(2099, int(card_exp_year or 2029)))
+    resolved_pm_id = (payment_method_id or "").strip()
+    resolved_cust_id = (customer_id or "").strip()
+    subscription_id = f"sub_trial_{uuid.uuid4().hex[:14]}"
+    mode = "sandbox_preview"
+
+    clean_si = (setup_intent_id or "").strip()
+    if _can_call_stripe_api() and clean_si.startswith("seti_") and not clean_si.startswith("seti_sandbox_"):
+        stripe_key = _stripe_secret_key()
+        headers = {"Authorization": f"Bearer {stripe_key}"}
+        si_resp = httpx.get(
+            f"https://api.stripe.com/v1/setup_intents/{clean_si}",
+            headers=headers,
+            params={"expand[]": "payment_method"},
+            timeout=10.0,
+        )
+        if si_resp.status_code != 200:
+            raise HTTPException(400, "Unable to verify Stripe SetupIntent status.")
+        si_data = si_resp.json()
+        if str(si_data.get("status") or "") != "succeeded":
+            raise HTTPException(402, f"Card verification incomplete (status: {si_data.get('status')}).")
+        pm_obj = si_data.get("payment_method")
+        if isinstance(pm_obj, dict):
+            resolved_pm_id = str(pm_obj.get("id") or resolved_pm_id)
+            card_obj = pm_obj.get("card") if isinstance(pm_obj.get("card"), dict) else {}
+            if card_obj:
+                resolved_brand = str(card_obj.get("brand") or resolved_brand)
+                resolved_last4 = str(card_obj.get("last4") or resolved_last4)
+                resolved_exp_m = int(card_obj.get("exp_month") or resolved_exp_m)
+                resolved_exp_y = int(card_obj.get("exp_year") or resolved_exp_y)
+        elif pm_obj:
+            resolved_pm_id = str(pm_obj)
+        if si_data.get("customer"):
+            resolved_cust_id = str(si_data["customer"])
+
+        monthly_cents = int(PLAN_CATALOG[clean_plan]["monthly_cents"])
+        price_env_id = os.getenv(f"STRIPE_PRICE_{clean_plan.upper()}", "").strip()
+        sub_data: dict[str, str] = {
+            "customer": resolved_cust_id,
+            "trial_period_days": str(TRIAL_DAYS_DEFAULT),
+            "payment_behavior": "default_incomplete",
+            "metadata[tenant_id]": tenant_id,
+            "metadata[plan_tier]": clean_plan,
+        }
+        if resolved_pm_id:
+            sub_data["default_payment_method"] = resolved_pm_id
+        if price_env_id:
+            sub_data["items[0][price]"] = price_env_id
+        else:
+            prod_resp = httpx.post(
+                "https://api.stripe.com/v1/products",
+                headers=headers,
+                data={"name": f"OmniVoice {PLAN_CATALOG[clean_plan]['name']} Plan"},
+                timeout=10.0,
+            )
+            if prod_resp.status_code in (200, 201):
+                sub_data["items[0][price_data][currency]"] = "usd"
+                sub_data["items[0][price_data][product]"] = str(prod_resp.json().get("id") or "")
+                sub_data["items[0][price_data][unit_amount]"] = str(monthly_cents)
+                sub_data["items[0][price_data][recurring][interval]"] = "month"
+
+        sub_resp = httpx.post(
+            "https://api.stripe.com/v1/subscriptions",
+            headers=headers,
+            data=sub_data,
+            timeout=10.0,
+        )
+        if sub_resp.status_code not in (200, 201):
+            raise HTTPException(502, f"Stripe trial subscription creation failed ({sub_resp.status_code}).")
+        subscription_id = str(sub_resp.json().get("id") or subscription_id)
+        mode = "stripe_live"
+
+    now_dt = datetime.now(timezone.utc).replace(microsecond=0)
+    now_iso = now_dt.isoformat()
+    expires_iso = (now_dt + timedelta(days=TRIAL_DAYS_DEFAULT)).isoformat()
+    local_pm_id = resolved_pm_id or f"pm_{uuid.uuid4().hex[:14]}"
+    provider_tok = json.dumps(
+        {
+            "mode": mode,
+            "stripe_customer_id": resolved_cust_id,
+            "stripe_payment_method_id": resolved_pm_id,
+            "stripe_subscription_id": subscription_id,
+        }
+    )
+
+    with DBConnectionContext() as db:
+        db.execute("UPDATE workspace_payment_methods SET is_default = 0 WHERE tenant_id = ?", (tenant_id,))
+        db.execute(
+            """INSERT INTO workspace_payment_methods
+               (id, tenant_id, brand, last4, exp_month, exp_year, billing_email, cardholder_name, provider_token, is_default, created_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)""",
+            (
+                local_pm_id,
+                tenant_id,
+                resolved_brand,
+                resolved_last4,
+                resolved_exp_m,
+                resolved_exp_y,
+                (email or "").strip().lower(),
+                (full_name or company_name or "Workspace Owner").strip(),
+                provider_tok,
+                now_iso,
+            ),
+        )
+        db.execute("SELECT tenant_id, vapi_prepaid_cents FROM tenant_entitlements WHERE tenant_id = ?", (tenant_id,))
+        existing_ent = db.fetchone()
+        if existing_ent:
+            db.execute(
+                """UPDATE tenant_entitlements
+                   SET plan_tier = ?, trial_plan_tier = ?, trial_expires_at = ?,
+                       requested_tier = ?, payment_completed_at = '', last_payment_method_id = ?,
+                       updated_by = ?, updated_at = ?
+                   WHERE tenant_id = ?""",
+                (clean_plan, clean_plan, expires_iso, clean_plan, local_pm_id, actor, now_iso, tenant_id),
+            )
+        else:
+            db.execute(
+                """INSERT INTO tenant_entitlements
+                   (tenant_id, plan_tier, vapi_prepaid_cents, trial_plan_tier, trial_expires_at,
+                    reference_code, requested_tier, payment_completed_at, last_payment_method_id,
+                    last_promo_code, last_discount_cents, updated_by, updated_at)
+                   VALUES (?, ?, 0, ?, ?, '', ?, '', ?, '', 0, ?, ?)""",
+                (tenant_id, clean_plan, clean_plan, expires_iso, clean_plan, local_pm_id, actor, now_iso),
+            )
+        _record_audit(
+            db,
+            tenant_id,
+            actor,
+            "billing.trial_started",
+            clean_plan,
+            {
+                "mode": mode,
+                "trial_days": TRIAL_DAYS_DEFAULT,
+                "charged_today_cents": 0,
+                "subscription_id": subscription_id,
+                "card_brand": resolved_brand,
+                "card_last4": resolved_last4,
+                "trial_expires_at": expires_iso,
+            },
+        )
+
+    return {
+        "status": "success",
+        "mode": mode,
+        "tenant_id": tenant_id,
+        "plan_tier": clean_plan,
+        "plan_name": PLAN_CATALOG[clean_plan]["name"],
+        "trial_days": TRIAL_DAYS_DEFAULT,
+        "charged_today_cents": 0,
+        "trial_expires_at": expires_iso,
+        "subscription_id": subscription_id,
+        "payment_method": {
+            "id": local_pm_id,
+            "brand": resolved_brand,
+            "last4": resolved_last4,
+            "exp_month": resolved_exp_m,
+            "exp_year": resolved_exp_y,
+        },
+        "message": f"Started 14-day {PLAN_CATALOG[clean_plan]['name']} free trial ($0 charged today).",
+    }
+
+
+def handle_stripe_billing_webhook(raw_body: bytes, sig_header: str) -> dict[str, Any]:
+    """Verify Stripe webhook signature and synchronize subscription status in real time."""
+    webhook_secret = os.getenv("STRIPE_WEBHOOK_SECRET", "").strip()
+    if webhook_secret:
+        parts: dict[str, list[str]] = {}
+        for item in (sig_header or "").split(","):
+            if "=" in item:
+                k, v = item.strip().split("=", 1)
+                parts.setdefault(k, []).append(v)
+        ts_val = (parts.get("t") or [""])[0]
+        v1_sigs = parts.get("v1") or []
+        if not ts_val or not v1_sigs:
+            raise HTTPException(401, "Missing Stripe-Signature header.")
+        signed = f"{ts_val}.".encode("utf-8") + raw_body
+        expected = hmac.new(webhook_secret.encode("utf-8"), signed, hashlib.sha256).hexdigest()
+        if not any(hmac.compare_digest(expected, sig) for sig in v1_sigs):
+            raise HTTPException(401, "Invalid Stripe webhook signature.")
+
+    try:
+        event = json.loads(raw_body.decode("utf-8"))
+    except Exception:
+        raise HTTPException(400, "Invalid Stripe webhook JSON.")
+
+    event_type = str(event.get("type") or "")
+    obj = (event.get("data") or {}).get("object") or {}
+    meta = obj.get("metadata") or {}
+    tenant_id = str(meta.get("tenant_id") or "").strip()
+    if not tenant_id:
+        return {"status": "ignored", "event": event_type}
+
+    init_platform_ops_tables()
+    now_iso = _utc_now_iso()
+    with DBConnectionContext() as db:
+        if event_type == "invoice.payment_succeeded":
+            db.execute(
+                "UPDATE tenant_entitlements SET payment_completed_at = ?, updated_by = 'stripe_webhook', updated_at = ? WHERE tenant_id = ?",
+                (now_iso, now_iso, tenant_id),
+            )
+        elif event_type == "customer.subscription.deleted":
+            db.execute(
+                "UPDATE tenant_entitlements SET plan_tier = 'free', trial_plan_tier = '', trial_expires_at = '', updated_by = 'stripe_webhook', updated_at = ? WHERE tenant_id = ?",
+                (now_iso, tenant_id),
+            )
+        elif event_type == "customer.subscription.updated":
+            sub_status = str(obj.get("status") or "").lower()
+            plan = str(meta.get("plan_tier") or "premium").strip().lower()
+            if plan in {"standard", "advanced", "premium"} and sub_status in {"active", "trialing"}:
+                db.execute(
+                    "UPDATE tenant_entitlements SET plan_tier = ?, updated_by = 'stripe_webhook', updated_at = ? WHERE tenant_id = ?",
+                    (plan, now_iso, tenant_id),
+                )
+        _record_audit(db, tenant_id, "stripe_webhook", f"stripe.{event_type}", str(obj.get("id") or ""), {"status": obj.get("status")})
+
+    return {"status": "ok", "event": event_type, "tenant_id": tenant_id}
+
+
+# ---------------------------------------------------------------------------
+# Dodo Payments (Merchant of Record — global cards, Apple Pay, PayPal)
+# ---------------------------------------------------------------------------
+
+def _dodo_api_key() -> str:
+    key = os.getenv("DODO_PAYMENTS_API_KEY", "").strip()
+    if not key or key.startswith("your_"):
+        return ""
+    return key
+
+
+def _dodo_environment() -> str:
+    env = os.getenv("DODO_PAYMENTS_ENVIRONMENT", "").strip().lower()
+    if env in {"live_mode", "test_mode"}:
+        return env
+    key = _dodo_api_key()
+    if key.startswith(("dodo_live_", "live_")):
+        return "live_mode"
+    return "test_mode"
+
+
+def _dodo_base_url() -> str:
+    return (
+        "https://live.dodopayments.com"
+        if _dodo_environment() == "live_mode"
+        else "https://test.dodopayments.com"
+    )
+
+
+def _dodo_product_id(plan_tier: str) -> str:
+    clean_plan = (plan_tier or "premium").strip().lower()
+    env_map = {
+        "standard": "DODO_PRODUCT_ID_STANDARD",
+        "advanced": "DODO_PRODUCT_ID_ADVANCED",
+        "premium": "DODO_PRODUCT_ID_PREMIUM",
+    }
+    specific = os.getenv(env_map.get(clean_plan, ""), "").strip()
+    if specific and not specific.startswith("your_"):
+        return specific
+    fallback = os.getenv("DODO_PRODUCT_ID", "").strip()
+    return "" if fallback.startswith("your_") else fallback
+
+
+def _dodo_configured() -> bool:
+    return bool(
+        _dodo_api_key()
+        and (
+            _dodo_product_id("premium")
+            or _dodo_product_id("standard")
+            or _dodo_product_id("advanced")
+        )
+    )
+
+
+def _can_call_dodo_api() -> bool:
+    key = _dodo_api_key()
+    is_mocked_http = not getattr(httpx.post, "__module__", "").startswith("httpx")
+    return bool(key and (not os.getenv("PYTEST_CURRENT_TEST") or is_mocked_http))
+
+
+def create_dodo_checkout_session(
+    tenant_id: str,
+    *,
+    plan_tier: str = "premium",
+    full_name: str = "",
+    email: str = "",
+    phone: str = "",
+    company_name: str = "",
+    return_url: str = "",
+) -> dict[str, Any]:
+    """Create a Dodo Payments hosted checkout session with a 14-day free trial."""
+    clean_plan = (plan_tier or "premium").strip().lower()
+    if clean_plan not in {"standard", "advanced", "premium"}:
+        raise HTTPException(400, "Trial plan must be standard, advanced, or premium.")
+
+    product_id = _dodo_product_id(clean_plan)
+    amount_cents = int(PLAN_CATALOG[clean_plan]["monthly_cents"])
+    clean_email = (email or "").strip()
+    clean_name = (full_name or company_name or tenant_id).strip()
+    clean_phone = (phone or "").strip()
+    base_app = os.getenv("OMNI_PUBLIC_URL", "https://omnivoice.chat").strip().rstrip("/")
+    resolved_return_url = (return_url or "").strip() or f"{base_app}/workspace?dodo_checkout=success&plan={clean_plan}"
+
+    if not (_dodo_api_key() and product_id):
+        return {
+            "status": "setup_required",
+            "mode": "dodo_unconfigured",
+            "checkout_url": "",
+            "session_id": "",
+            "plan_tier": clean_plan,
+            "trial_days": TRIAL_DAYS_DEFAULT,
+            "message": "Set DODO_PAYMENTS_API_KEY and DODO_PRODUCT_ID_* in Vercel env vars to enable live Dodo checkout.",
+        }
+
+    session_id = f"dodo_sess_{uuid.uuid4().hex[:14]}"
+    checkout_url = ""
+    mode = "dodo_live" if _dodo_environment() == "live_mode" else "dodo_test"
+
+    if _can_call_dodo_api():
+        payload: dict[str, Any] = {
+            "product_cart": [{"product_id": product_id, "quantity": 1}],
+            "subscription_data": {"trial_period_days": TRIAL_DAYS_DEFAULT},
+            "customer": {
+                "email": clean_email,
+                "name": clean_name,
+                **({"phone_number": clean_phone} if clean_phone else {}),
+            },
+            "return_url": resolved_return_url,
+            "metadata": {
+                "tenant_id": tenant_id,
+                "plan_tier": clean_plan,
+                "company_name": (company_name or "").strip(),
+            },
+        }
+        resp = httpx.post(
+            f"{_dodo_base_url()}/checkouts",
+            headers={
+                "Authorization": f"Bearer {_dodo_api_key()}",
+                "Content-Type": "application/json",
+            },
+            json=payload,
+            timeout=12.0,
+        )
+        if resp.status_code not in (200, 201):
+            raise HTTPException(502, f"Dodo checkout creation failed ({resp.status_code}).")
+        data = resp.json() if resp.content else {}
+        session_id = str(data.get("session_id") or data.get("id") or session_id)
+        checkout_url = str(data.get("checkout_url") or data.get("url") or "")
+        if not checkout_url:
+            raise HTTPException(502, "Dodo checkout response did not include checkout_url.")
+    else:
+        checkout_url = resolved_return_url
+
+    init_platform_ops_tables()
+    now_iso = _utc_now_iso()
+    local_id = f"chk_dodo_{uuid.uuid4().hex[:12]}"
+    with DBConnectionContext() as db:
+        db.execute(
+            """INSERT INTO platform_checkout_sessions
+               (id, tenant_id, mode, checkout_type, plan_tier, amount_cents, currency, status, checkout_url, stripe_session_id, metadata_json, created_at, updated_at)
+               VALUES (?, ?, ?, ?, ?, ?, 'usd', ?, ?, ?, ?, ?, ?)""",
+            (
+                local_id,
+                tenant_id,
+                mode,
+                "subscription_trial",
+                clean_plan,
+                amount_cents,
+                "open",
+                checkout_url,
+                session_id,
+                json.dumps({"product_id": product_id, "email": clean_email, "company_name": company_name}),
+                now_iso,
+                now_iso,
+            ),
+        )
+        _record_audit(
+            db,
+            tenant_id,
+            "workspace_admin",
+            "billing.dodo_checkout_created",
+            session_id,
+            {"mode": mode, "plan_tier": clean_plan, "trial_days": TRIAL_DAYS_DEFAULT},
+        )
+
+    return {
+        "status": "success",
+        "mode": mode,
+        "session_id": session_id,
+        "checkout_url": checkout_url,
+        "plan_tier": clean_plan,
+        "trial_days": TRIAL_DAYS_DEFAULT,
+    }
+
+
+def _upsert_tenant_entitlement(
+    db: Any,
+    tenant_id: str,
+    *,
+    plan_tier: str,
+    updated_by: str,
+    now_iso: str,
+    payment_completed_at: str | None = None,
+    trial_plan_tier: str | None = None,
+    trial_expires_at: str | None = None,
+    payment_method_id: str = "",
+) -> None:
+    row = db.execute(
+        "SELECT tenant_id FROM tenant_entitlements WHERE tenant_id = ?",
+        (tenant_id,),
+    ).fetchone()
+    if row:
+        sets = ["plan_tier = ?", "updated_by = ?", "updated_at = ?"]
+        params: list[Any] = [plan_tier, updated_by, now_iso]
+        if payment_completed_at is not None:
+            sets.append("payment_completed_at = ?")
+            params.append(payment_completed_at)
+        if trial_plan_tier is not None:
+            sets.append("trial_plan_tier = ?")
+            params.append(trial_plan_tier)
+        if trial_expires_at is not None:
+            sets.append("trial_expires_at = ?")
+            params.append(trial_expires_at)
+        if payment_method_id:
+            sets.append("last_payment_method_id = ?")
+            params.append(payment_method_id)
+        params.append(tenant_id)
+        db.execute(f"UPDATE tenant_entitlements SET {', '.join(sets)} WHERE tenant_id = ?", tuple(params))
+    else:
+        db.execute(
+            """INSERT INTO tenant_entitlements
+               (tenant_id, plan_tier, seats_limit, trial_plan_tier, trial_expires_at,
+                reference_code, requested_tier, payment_completed_at, last_payment_method_id,
+                last_promo_code, last_discount_cents, updated_by, updated_at)
+               VALUES (?, ?, 0, ?, ?, '', ?, ?, ?, '', 0, ?, ?)""",
+            (
+                tenant_id,
+                plan_tier,
+                trial_plan_tier or "",
+                trial_expires_at or "",
+                plan_tier,
+                payment_completed_at or "",
+                payment_method_id,
+                updated_by,
+                now_iso,
+            ),
+        )
+
+
+def handle_dodo_payments_webhook(
+    raw_body: bytes,
+    webhook_id: str,
+    webhook_timestamp: str,
+    webhook_signature: str,
+) -> dict[str, Any]:
+    """Verify Standard Webhooks signature from Dodo Payments and sync tenant entitlements."""
+    secret = os.getenv("DODO_PAYMENTS_WEBHOOK_KEY", "").strip()
+    if secret:
+        if not (webhook_id and webhook_timestamp and webhook_signature):
+            raise HTTPException(401, "Missing Dodo Standard Webhooks signature headers.")
+        raw_secret = secret[6:] if secret.startswith("whsec_") else secret
+        try:
+            secret_bytes = base64.b64decode(raw_secret)
+        except Exception:
+            secret_bytes = raw_secret.encode("utf-8")
+        signed = f"{webhook_id}.{webhook_timestamp}.".encode("utf-8") + raw_body
+        expected_b64 = base64.b64encode(hmac.new(secret_bytes, signed, hashlib.sha256).digest()).decode("ascii")
+        expected_token = f"v1,{expected_b64}"
+        tokens = [tok.strip() for tok in (webhook_signature or "").split() if tok.strip()]
+        if not any(hmac.compare_digest(expected_token, tok) for tok in tokens):
+            raise HTTPException(401, "Invalid Dodo Payments webhook signature.")
+
+    try:
+        event = json.loads(raw_body.decode("utf-8"))
+    except Exception:
+        raise HTTPException(400, "Invalid Dodo Payments webhook JSON.")
+
+    event_type = str(event.get("type") or "")
+    data = event.get("data") or {}
+    meta = data.get("metadata") or {}
+    tenant_id = str(meta.get("tenant_id") or "").strip()
+    if not tenant_id:
+        return {"status": "ignored", "event": event_type}
+
+    plan = str(meta.get("plan_tier") or "premium").strip().lower()
+    if plan not in {"standard", "advanced", "premium"}:
+        plan = "premium"
+
+    init_platform_ops_tables()
+    now_iso = _utc_now_iso()
+    with DBConnectionContext() as db:
+        if event_type in {"subscription.active", "subscription.renewed", "payment.succeeded"}:
+            _upsert_tenant_entitlement(
+                db,
+                tenant_id,
+                plan_tier=plan,
+                updated_by="dodo_webhook",
+                now_iso=now_iso,
+                payment_completed_at=now_iso,
+            )
+            session_id = str(data.get("checkout_session_id") or data.get("subscription_id") or "")
+            if session_id:
+                db.execute(
+                    "UPDATE platform_checkout_sessions SET status = 'completed', updated_at = ? WHERE stripe_session_id = ?",
+                    (now_iso, session_id),
+                )
+        elif event_type in {"subscription.cancelled", "subscription.expired", "subscription.failed"}:
+            _upsert_tenant_entitlement(
+                db,
+                tenant_id,
+                plan_tier="free",
+                updated_by="dodo_webhook",
+                now_iso=now_iso,
+                trial_plan_tier="",
+                trial_expires_at="",
+            )
+        _record_audit(
+            db,
+            tenant_id,
+            "dodo_webhook",
+            f"dodo.{event_type}",
+            str(data.get("subscription_id") or data.get("payment_id") or ""),
+            {"plan_tier": plan, "status": data.get("status")},
+        )
+
+    return {"status": "ok", "event": event_type, "tenant_id": tenant_id}
+
+
+# ---------------------------------------------------------------------------
+# Direct Zero-Fee Crypto Payments (MetaMask EVM, Phantom Solana, Binance Pay, RedotPay)
+# ---------------------------------------------------------------------------
+
+_ERC20_TRANSFER_TOPIC = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef"
+
+CRYPTO_NETWORKS: dict[str, dict[str, Any]] = {
+    "polygon": {
+        "name": "Polygon PoS",
+        "chain_id_hex": "0x89",
+        "chain_id": 137,
+        "rpc_env": "CRYPTO_POLYGON_RPC_URL",
+        "default_rpc": "https://polygon-rpc.com",
+        "tokens": {
+            "USDT": {"contract": "0xc2132D05D31c914a87C6611C10748AEb04B58e8F", "decimals": 6},
+            "USDC": {"contract": "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359", "decimals": 6},
+        },
+    },
+    "base": {
+        "name": "Base",
+        "chain_id_hex": "0x2105",
+        "chain_id": 8453,
+        "rpc_env": "CRYPTO_BASE_RPC_URL",
+        "default_rpc": "https://mainnet.base.org",
+        "tokens": {
+            "USDC": {"contract": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", "decimals": 6},
+        },
+    },
+    "bsc": {
+        "name": "BNB Smart Chain (BEP-20)",
+        "chain_id_hex": "0x38",
+        "chain_id": 56,
+        "rpc_env": "CRYPTO_BSC_RPC_URL",
+        "default_rpc": "https://bsc-dataseed.binance.org",
+        "tokens": {
+            "USDT": {"contract": "0x55d398326f99059fF775485246999027B3197955", "decimals": 18},
+            "USDC": {"contract": "0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d", "decimals": 18},
+        },
+    },
+    "arbitrum": {
+        "name": "Arbitrum One",
+        "chain_id_hex": "0xa4b1",
+        "chain_id": 42161,
+        "rpc_env": "CRYPTO_ARB_RPC_URL",
+        "default_rpc": "https://arb1.arbitrum.io/rpc",
+        "tokens": {
+            "USDT": {"contract": "0xFd086bC7CD5C481DCC9C85ebE478A1C0b69FCbb9", "decimals": 6},
+            "USDC": {"contract": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831", "decimals": 6},
+        },
+    },
+    "solana": {
+        "name": "Solana Mainnet",
+        "chain_id_hex": "",
+        "chain_id": 0,
+        "rpc_env": "CRYPTO_SOLANA_RPC_URL",
+        "default_rpc": "https://api.mainnet-beta.solana.com",
+        "tokens": {
+            "USDC": {"contract": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", "decimals": 6},
+            "USDT": {"contract": "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB", "decimals": 6},
+            "SOL": {"contract": "", "decimals": 9},
+        },
+    },
+    "trc20": {
+        "name": "TRON (TRC-20)",
+        "chain_id_hex": "",
+        "chain_id": 0,
+        "rpc_env": "",
+        "default_rpc": "",
+        "tokens": {
+            "USDT": {"contract": "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t", "decimals": 6},
+        },
+    },
+}
+
+
+def _env_addr(name: str) -> str:
+    val = os.getenv(name, "").strip()
+    return "" if val.startswith("your_") else val
+
+
+def get_crypto_payment_config() -> dict[str, Any]:
+    """Return direct 0%-fee crypto payment wallet/UID configuration across 4 rails."""
+    evm_wallet = _env_addr("CRYPTO_EVM_WALLET")
+    solana_wallet = _env_addr("CRYPTO_SOLANA_WALLET")
+    tron_wallet = _env_addr("CRYPTO_TRON_WALLET")
+    binance_pay_id = _env_addr("CRYPTO_BINANCE_PAY_ID")
+    redotpay_id = _env_addr("CRYPTO_REDOTPAY_ID")
+
+    return {
+        "fee_percent": 0,
+        "wallets": {
+            "evm": evm_wallet,
+            "solana": solana_wallet,
+            "trc20": tron_wallet,
+            "binance_pay_id": binance_pay_id,
+            "redotpay_id": redotpay_id,
+        },
+        "rails": {
+            "metamask": {"label": "MetaMask (EVM)", "configured": bool(evm_wallet), "default_network": "polygon", "default_token": "USDT"},
+            "phantom": {"label": "Phantom (Solana)", "configured": bool(solana_wallet), "default_network": "solana", "default_token": "USDC"},
+            "binance_pay": {"label": "Binance Pay / Transfer", "configured": bool(binance_pay_id or tron_wallet or evm_wallet), "default_network": "bsc", "default_token": "USDT"},
+            "redotpay": {"label": "RedotPay / USDT", "configured": bool(redotpay_id or tron_wallet or evm_wallet), "default_network": "trc20", "default_token": "USDT"},
+        },
+        "networks": {
+            k: {
+                "name": v["name"],
+                "chain_id_hex": v["chain_id_hex"],
+                "chain_id": v["chain_id"],
+                "tokens": v["tokens"],
+            }
+            for k, v in CRYPTO_NETWORKS.items()
+        },
+    }
+
+
+def get_unified_payment_config() -> dict[str, Any]:
+    """Return combined Dodo MoR, Stripe fallback, and 0%-fee Crypto payment readiness."""
+    base = get_stripe_trial_config()
+    return {
+        **base,
+        "dodo": {
+            "configured": _dodo_configured(),
+            "environment": _dodo_environment(),
+            "trial_days": TRIAL_DAYS_DEFAULT,
+        },
+        "crypto": get_crypto_payment_config(),
+    }
+
+
+def _resolve_crypto_recipient(rail: str, network: str, crypto_cfg: dict[str, Any]) -> str:
+    wallets = crypto_cfg["wallets"]
+    if rail == "phantom" or network == "solana":
+        return str(wallets.get("solana") or "")
+    if network == "trc20":
+        if rail == "redotpay" and wallets.get("redotpay_id"):
+            return str(wallets["redotpay_id"])
+        if rail == "binance_pay" and wallets.get("binance_pay_id"):
+            return str(wallets["binance_pay_id"])
+        return str(wallets.get("trc20") or wallets.get("evm") or "")
+    if rail == "binance_pay":
+        return str(wallets.get("binance_pay_id") or wallets.get("evm") or wallets.get("trc20") or "")
+    if rail == "redotpay":
+        return str(wallets.get("redotpay_id") or wallets.get("trc20") or wallets.get("evm") or "")
+    return str(wallets.get("evm") or "")
+
+
+def create_crypto_payment_order(
+    tenant_id: str,
+    *,
+    plan_tier: str = "premium",
+    rail: str = "metamask",
+    network: str = "polygon",
+    token_symbol: str = "USDT",
+    payer_email: str = "",
+    payer_wallet: str = "",
+) -> dict[str, Any]:
+    """Create a 0%-fee direct crypto payment order persisted in platform_checkout_sessions."""
+    clean_plan = (plan_tier or "premium").strip().lower()
+    if clean_plan not in {"standard", "advanced", "premium"}:
+        raise HTTPException(400, "Plan must be standard, advanced, or premium.")
+    clean_rail = (rail or "metamask").strip().lower()
+    if clean_rail not in {"metamask", "phantom", "binance_pay", "redotpay"}:
+        raise HTTPException(400, "Rail must be metamask, phantom, binance_pay, or redotpay.")
+
+    clean_network = (network or ("solana" if clean_rail == "phantom" else "polygon")).strip().lower()
+    if clean_network not in CRYPTO_NETWORKS:
+        clean_network = "solana" if clean_rail == "phantom" else "polygon"
+
+    net_info = CRYPTO_NETWORKS[clean_network]
+    clean_token = (token_symbol or "USDT").strip().upper()
+    if clean_token not in net_info["tokens"]:
+        clean_token = next(iter(net_info["tokens"].keys()))
+    token_info = net_info["tokens"][clean_token]
+
+    amount_cents = int(PLAN_CATALOG[clean_plan]["monthly_cents"])
+    amount_usd = round(amount_cents / 100.0, 2)
+    crypto_cfg = get_crypto_payment_config()
+    recipient = _resolve_crypto_recipient(clean_rail, clean_network, crypto_cfg)
+
+    order_id = f"cry_{uuid.uuid4().hex[:14]}"
+    reference_code = f"OV-{uuid.uuid4().hex[:8].upper()}"
+    now_iso = _utc_now_iso()
+    meta = {
+        "rail": clean_rail,
+        "network": clean_network,
+        "token_symbol": clean_token,
+        "token_contract": token_info["contract"],
+        "token_decimals": token_info["decimals"],
+        "recipient": recipient,
+        "reference_code": reference_code,
+        "payer_email": (payer_email or "").strip(),
+        "payer_wallet": (payer_wallet or "").strip(),
+        "amount_usd": amount_usd,
+        "fee_percent": 0,
+    }
+
+    init_platform_ops_tables()
+    with DBConnectionContext() as db:
+        db.execute(
+            """INSERT INTO platform_checkout_sessions
+               (id, tenant_id, mode, checkout_type, plan_tier, amount_cents, currency, status, checkout_url, stripe_session_id, metadata_json, created_at, updated_at)
+               VALUES (?, ?, ?, 'crypto_subscription', ?, ?, ?, 'awaiting_payment', '', '', ?, ?, ?)""",
+            (
+                order_id,
+                tenant_id,
+                f"crypto_{clean_rail}",
+                clean_plan,
+                amount_cents,
+                clean_token.lower(),
+                json.dumps(meta),
+                now_iso,
+                now_iso,
+            ),
+        )
+        _record_audit(
+            db,
+            tenant_id,
+            "workspace_admin",
+            "billing.crypto_order_created",
+            order_id,
+            {"rail": clean_rail, "network": clean_network, "token": clean_token, "amount_usd": amount_usd},
+        )
+
+    return {
+        "status": "success",
+        "order_id": order_id,
+        "reference_code": reference_code,
+        "tenant_id": tenant_id,
+        "plan_tier": clean_plan,
+        "plan_name": PLAN_CATALOG[clean_plan]["name"],
+        "amount_cents": amount_cents,
+        "amount_usd": amount_usd,
+        "rail": clean_rail,
+        "network": clean_network,
+        "network_name": net_info["name"],
+        "chain_id_hex": net_info["chain_id_hex"],
+        "token_symbol": clean_token,
+        "token_contract": token_info["contract"],
+        "token_decimals": token_info["decimals"],
+        "recipient": recipient,
+        "fee_percent": 0,
+    }
+
+
+def _verify_evm_tx_onchain(network: str, tx_hash: str, recipient: str) -> tuple[bool, str]:
+    net = CRYPTO_NETWORKS.get(network)
+    if not net or not net.get("default_rpc"):
+        return False, "No EVM RPC configured for this network."
+    rpc_url = os.getenv(net["rpc_env"], "").strip() or net["default_rpc"]
+    try:
+        resp = httpx.post(
+            rpc_url,
+            json={"jsonrpc": "2.0", "id": 1, "method": "eth_getTransactionReceipt", "params": [tx_hash]},
+            timeout=8.0,
+        )
+        body = resp.json() if resp.content else {}
+    except Exception as exc:
+        return False, f"EVM RPC unreachable: {exc}"
+
+    result = body.get("result")
+    if not isinstance(result, dict):
+        return False, "Transaction receipt not indexed yet on-chain."
+    if str(result.get("status") or "").lower() != "0x1":
+        return False, "On-chain transaction reverted or failed."
+
+    if recipient and recipient.startswith("0x"):
+        target_hex = recipient.lower()
+        target_topic = "0x" + ("0" * 24) + target_hex[2:]
+        direct_to = str(result.get("to") or "").lower() == target_hex
+        transfer_match = False
+        for log in result.get("logs") or []:
+            topics = [str(t).lower() for t in (log.get("topics") or [])]
+            if len(topics) >= 3 and topics[0] == _ERC20_TRANSFER_TOPIC and topics[2] == target_topic:
+                transfer_match = True
+                break
+        if not (direct_to or transfer_match):
+            return False, "Transaction recipient does not match configured receiving wallet."
+    return True, "Verified on EVM blockchain."
+
+
+def _verify_solana_tx_onchain(tx_sig: str, recipient: str) -> tuple[bool, str]:
+    rpc_url = os.getenv("CRYPTO_SOLANA_RPC_URL", "").strip() or CRYPTO_NETWORKS["solana"]["default_rpc"]
+    try:
+        resp = httpx.post(
+            rpc_url,
+            json={
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "getTransaction",
+                "params": [tx_sig, {"encoding": "jsonParsed", "maxSupportedTransactionVersion": 0}],
+            },
+            timeout=8.0,
+        )
+        body = resp.json() if resp.content else {}
+    except Exception as exc:
+        return False, f"Solana RPC unreachable: {exc}"
+
+    result = body.get("result")
+    if not isinstance(result, dict):
+        return False, "Solana transaction signature not found yet."
+    if (result.get("meta") or {}).get("err") is not None:
+        return False, "Solana transaction failed on-chain."
+    if recipient:
+        keys = []
+        msg = (result.get("transaction") or {}).get("message") or {}
+        for k in msg.get("accountKeys") or []:
+            keys.append(k.get("pubkey") if isinstance(k, dict) else str(k))
+        if keys and recipient not in keys:
+            return False, "Solana transaction does not involve configured receiving wallet."
+    return True, "Verified on Solana mainnet."
+
+
+def verify_crypto_payment_submission(
+    tenant_id: str,
+    *,
+    order_id: str,
+    tx_hash: str,
+    rail: str = "",
+    network: str = "",
+    payer_wallet: str = "",
+    actor: str = "workspace_admin",
+) -> dict[str, Any]:
+    """Verify a submitted crypto tx hash / Binance Pay / RedotPay reference ID."""
+    clean_tx = (tx_hash or "").strip()
+    if len(clean_tx) < 8:
+        raise HTTPException(400, "Enter a valid transaction hash or Binance/RedotPay Order ID.")
+
+    init_platform_ops_tables()
+    with DBConnectionContext() as db:
+        row = db.execute(
+            "SELECT id, tenant_id, plan_tier, amount_cents, status, metadata_json FROM platform_checkout_sessions WHERE id = ? AND tenant_id = ?",
+            (order_id.strip(), tenant_id),
+        ).fetchone()
+        if not row:
+            raise HTTPException(404, "Crypto payment order not found for this workspace.")
+        meta = json.loads(row["metadata_json"] or "{}")
+
+        replay = db.execute(
+            "SELECT id FROM platform_checkout_sessions WHERE stripe_session_id = ? AND status = 'verified' AND id != ?",
+            (clean_tx, row["id"]),
+        ).fetchone()
+        if replay:
+            raise HTTPException(409, "This transaction hash has already been redeemed.")
+
+        eff_rail = (rail or meta.get("rail") or "metamask").strip().lower()
+        eff_network = (network or meta.get("network") or "polygon").strip().lower()
+        recipient = str(meta.get("recipient") or "")
+        clean_plan = str(row["plan_tier"] or "premium").strip().lower()
+        now_iso = _utc_now_iso()
+
+        verified_on_chain = False
+        detail_msg = ""
+
+        if eff_network in {"polygon", "base", "bsc", "arbitrum"} and clean_tx.startswith("0x") and len(clean_tx) == 66:
+            verified_on_chain, detail_msg = _verify_evm_tx_onchain(eff_network, clean_tx, recipient)
+        elif eff_rail == "phantom" or eff_network == "solana":
+            verified_on_chain, detail_msg = _verify_solana_tx_onchain(clean_tx, recipient)
+        else:
+            detail_msg = "Recorded transfer ID; awaiting 1-click owner confirmation or receipt sync."
+
+        meta["tx_hash"] = clean_tx
+        if payer_wallet:
+            meta["payer_wallet"] = payer_wallet.strip()
+        meta["verification_note"] = detail_msg
+
+        if verified_on_chain:
+            db.execute(
+                "UPDATE platform_checkout_sessions SET status = 'verified', stripe_session_id = ?, metadata_json = ?, updated_at = ? WHERE id = ?",
+                (clean_tx, json.dumps(meta), now_iso, row["id"]),
+            )
+            _upsert_tenant_entitlement(
+                db,
+                tenant_id,
+                plan_tier=clean_plan,
+                updated_by=f"crypto_{eff_rail}",
+                now_iso=now_iso,
+                payment_completed_at=now_iso,
+                payment_method_id=f"crypto_{eff_rail}_{clean_tx[:10]}",
+            )
+            _record_audit(
+                db,
+                tenant_id,
+                actor,
+                "billing.crypto_payment_verified",
+                row["id"],
+                {"rail": eff_rail, "network": eff_network, "tx_hash": clean_tx, "fee_percent": 0},
+            )
+            return {
+                "status": "success",
+                "verified": True,
+                "order_id": row["id"],
+                "plan_tier": clean_plan,
+                "plan_name": PLAN_CATALOG[clean_plan]["name"],
+                "rail": eff_rail,
+                "network": eff_network,
+                "tx_hash": clean_tx,
+                "fee_percent": 0,
+                "message": f"0%-fee crypto payment verified on-chain. {PLAN_CATALOG[clean_plan]['name']} Plan activated!",
+            }
+
+        db.execute(
+            "UPDATE platform_checkout_sessions SET status = 'pending_owner_confirmation', stripe_session_id = ?, metadata_json = ?, updated_at = ? WHERE id = ?",
+            (clean_tx, json.dumps(meta), now_iso, row["id"]),
+        )
+        _record_audit(
+            db,
+            tenant_id,
+            actor,
+            "billing.crypto_payment_submitted",
+            row["id"],
+            {"rail": eff_rail, "network": eff_network, "tx_hash": clean_tx, "note": detail_msg},
+        )
+
+    return {
+        "status": "pending_owner_confirmation",
+        "verified": False,
+        "order_id": order_id,
+        "plan_tier": clean_plan,
+        "rail": eff_rail,
+        "network": eff_network,
+        "tx_hash": clean_tx,
+        "fee_percent": 0,
+        "message": detail_msg,
+    }
+
+
+def confirm_crypto_payment_order(
+    tenant_id: str,
+    *,
+    order_id: str,
+    actor: str = "workspace_owner",
+) -> dict[str, Any]:
+    """Owner confirmation for UID / TRC-20 / Binance Pay / RedotPay transfers."""
+    init_platform_ops_tables()
+    now_iso = _utc_now_iso()
+    with DBConnectionContext() as db:
+        row = db.execute(
+            "SELECT id, plan_tier, stripe_session_id, metadata_json FROM platform_checkout_sessions WHERE id = ? AND tenant_id = ?",
+            (order_id.strip(), tenant_id),
+        ).fetchone()
+        if not row:
+            raise HTTPException(404, "Crypto payment order not found.")
+        meta = json.loads(row["metadata_json"] or "{}")
+        clean_plan = str(row["plan_tier"] or "premium").strip().lower()
+        rail = str(meta.get("rail") or "binance_pay")
+        tx_hash = str(row["stripe_session_id"] or meta.get("tx_hash") or order_id)
+
+        db.execute(
+            "UPDATE platform_checkout_sessions SET status = 'verified', updated_at = ? WHERE id = ?",
+            (now_iso, row["id"]),
+        )
+        _upsert_tenant_entitlement(
+            db,
+            tenant_id,
+            plan_tier=clean_plan,
+            updated_by=f"crypto_{rail}_owner",
+            now_iso=now_iso,
+            payment_completed_at=now_iso,
+            payment_method_id=f"crypto_{rail}_{tx_hash[:10]}",
+        )
+        _record_audit(
+            db,
+            tenant_id,
+            actor,
+            "billing.crypto_payment_confirmed",
+            row["id"],
+            {"rail": rail, "tx_hash": tx_hash, "fee_percent": 0},
+        )
+
+    return {
+        "status": "success",
+        "verified": True,
+        "order_id": order_id,
+        "plan_tier": clean_plan,
+        "plan_name": PLAN_CATALOG[clean_plan]["name"],
+        "fee_percent": 0,
+        "message": f"Confirmed {rail} transfer. {PLAN_CATALOG[clean_plan]['name']} Plan activated with 0% fee.",
+    }
+

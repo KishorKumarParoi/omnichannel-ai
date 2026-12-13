@@ -1,36 +1,323 @@
-# -*- coding: utf-8 -*-
-# ==============================================================================
-# 🛡️ PROTECTED BY LEARN-WITH-KKP ENTERPRISE AI GUARD
-# Copyright (c) 2026 Kishor Kumar Paroi (Learn-with-KKP). All Rights Reserved.
-# Proprietary & Confidential.
-# Unauthorized reproduction, decompilation, redistribution, reverse engineering,
-# or commercial exploitation is strictly prohibited under international copyright laws.
-# ==============================================================================
-import os as _o, sys as _s, zlib as _z, base64 as _b, hashlib as _h
+"""
+🏥 Hospital Doctor-Focused Appointment Booking & Patient Medical History Tracking Router.
+Apex Care Health System & Medical Center.
+"""
 
-_k = _o.getenv("KKP_ENTERPRISE_LICENSE_KEY", "").strip()
-if not _k:
-    _s.stderr.write(
-        "\n"
-        "================================================================================\n"
-        "🛑 [LICENSE VERIFICATION FAILED] UNAUTHORIZED EXECUTION BLOCKED\n"
-        "--------------------------------------------------------------------------------\n"
-        "This proprietary codebase is protected under Learn-With-KKP Enterprise Shield.\n"
-        "A cryptographically valid KKP_ENTERPRISE_LICENSE_KEY is required to\n"
-        "execute, evaluate, or deploy this software.\n\n"
-        "Unauthorized copying, reverse engineering, redistribution, or deployment\n"
-        "is strictly prohibited under international copyright laws.\n\n"
-        "To request an authorized commercial or research license key, contact:\n"
-        "📧 contact@kishor.tech | https://kishor.tech\n"
-        "================================================================================\n\n"
+import json
+import logging
+from typing import List, Optional, Dict, Any
+from datetime import datetime, timedelta
+from fastapi import APIRouter, Query, Path as FPath, HTTPException, Body, status
+
+from backend.models import (
+    DoctorProfile,
+    PatientProfile,
+    MedicalHistoryEntry,
+    DoctorAppointmentCreate,
+    DoctorAppointmentRecord,
+    TriageAssessmentRequest,
+    TriageAssessmentResponse,
+)
+from backend.database import (
+    get_all_doctors,
+    get_doctor_by_name_or_id,
+    check_doctor_slots_availability,
+    lookup_patient_by_phone_or_mrn,
+    save_patient_profile,
+    get_patient_medical_history,
+    add_patient_medical_encounter,
+    book_doctor_appointment,
+    get_hospital_analytics,
+    reschedule_existing_appointment,
+    cancel_existing_appointment,
+    list_all_appointments,
+)
+
+logger = logging.getLogger("HospitalRouter")
+
+router = APIRouter(prefix="/api/v1/hospital", tags=["Hospital & Doctor Care"])
+
+
+# --- Doctor Directory & Slot Discovery Endpoints ---
+
+@router.get("/doctors", response_model=List[Dict[str, Any]])
+def list_doctors(department: Optional[str] = Query(None, description="Filter by department (e.g. Cardiology, Neurology, Pediatrics)")):
+    """Returns active hospital consultant doctors and surgeons."""
+    return get_all_doctors(department=department)
+
+
+@router.get("/doctors/{doctor_id}")
+def get_doctor_details(doctor_id: str = FPath(..., description="Doctor ID or name")):
+    """Returns doctor profile, qualifications, chamber room, and consultation fee."""
+    doc = get_doctor_by_name_or_id(doctor_id)
+    if not doc:
+        raise HTTPException(status_code=404, detail=f"Doctor '{doctor_id}' not found in hospital directory.")
+    return doc
+
+
+@router.get("/doctors/{doctor_id}/slots")
+def get_doctor_available_slots(
+    doctor_id: str = FPath(..., description="Doctor ID or name"),
+    target_date: Optional[str] = Query(None, description="Target date in YYYY-MM-DD format")
+):
+    """Computes available consultation time slots for a doctor on a specific date."""
+    if not target_date:
+        target_date = datetime.now().strftime("%Y-%m-%d")
+    slots = check_doctor_slots_availability(doctor_id, target_date)
+    doc = get_doctor_by_name_or_id(doctor_id)
+    return {
+        "doctor_name": doc["name"] if doc else doctor_id,
+        "department": doc["department"] if doc else "Specialist Clinic",
+        "chamber_no": doc["chamber_no"] if doc else "Chamber 301-A",
+        "target_date": target_date,
+        "available_slots": slots,
+        "slot_duration_minutes": doc.get("slot_duration_mins", 30) if doc else 30
+    }
+
+
+# --- Patient Tracking & Medical History Endpoints ---
+
+@router.get("/patients/lookup")
+def lookup_patient(
+    identifier: Optional[str] = Query(None, description="Patient Phone Number or Medical Record Number (MRN)"),
+    phone: Optional[str] = Query(None, description="Alternative phone query param"),
+    mrn: Optional[str] = Query(None, description="Alternative MRN query param")
+):
+    """
+    Looks up patient by phone or MRN.
+    Returns demographics, chronic conditions, allergies, active medications, and full encounter history.
+    """
+    query_ident = identifier or phone or mrn
+    if not query_ident:
+        raise HTTPException(status_code=400, detail="Must provide phone or MRN identifier.")
+    patient = lookup_patient_by_phone_or_mrn(query_ident)
+    if not patient:
+        raise HTTPException(status_code=404, detail=f"No patient found matching '{query_ident}'.")
+    return patient
+
+
+@router.post("/patients")
+def register_or_update_patient(payload: Dict[str, Any] = Body(...)):
+    """Registers a new patient with auto-generated MRN or updates an existing clinical profile."""
+    name = payload.get("full_name") or payload.get("name")
+    phone = payload.get("phone") or payload.get("phone_number")
+    if not name or not phone:
+        raise HTTPException(status_code=400, detail="full_name and phone are required to register patient.")
+    
+    patient = save_patient_profile(
+        full_name=name,
+        phone=phone,
+        mrn=payload.get("mrn"),
+        email=payload.get("email", ""),
+        dob=payload.get("date_of_birth", ""),
+        gender=payload.get("gender", "Not Specified"),
+        blood_group=payload.get("blood_group", "Unknown"),
+        allergies=payload.get("allergies", []),
+        chronic_conditions=payload.get("chronic_conditions", []),
+        active_medications=payload.get("active_medications", []),
+        emergency_name=payload.get("emergency_contact_name", ""),
+        emergency_phone=payload.get("emergency_contact_phone", "")
     )
-    _s.exit(1)
+    return patient
 
-try:
-    _salt = b"KKP_OMNICHANNEL_AI_SHIELD_2026_ENTERPRISE_KEY"
-    _dk = _h.sha256(_k.encode("utf-8") + _salt).digest()
-    _d = _z.decompress(_b.b85decode(b"c-p0Vdpy+n{=aE3<1*%A?qkSEHH1BTwmsS|n48OHWG>8@F(cP0gLF~qP^_U^(Wat{L?Oziwp9m3ZD%)^6ct_QC_;$jq^;fZdw)LT)}Ft<kKf<#$NTe{&+GkqJuk1<dsOp@f}`#~Q=PsL=B0X&i6haQYK@u)cSuTN&rYJG*Ogqs3Zp7XLkQEaplv;d{*ooXBsftlrykT)^cvs>Xpw3cv!Cd1!_A~=yZkw}uN@>;u<g&;j@g@QM~$t|uiPm9%ICP^jz+dFD~CsB7Ey&K30(thb^Yp!5vKSij<tntcvgMKZX>ecE=yxIx?EOB$Q#{G&N3_PH&l0^SwVJ~E8=_WH+mk)=W`H$ELUAc<PC?LWN)f1ca^uJoykc0S#et!&G)x9tr>YDigEybJv+`UTRSj9;?<+06>OiXz}umw(x$`SWZVQRsLCgAEQF|wsOU5BKTqEvxApm#q9u{$pW5buHF~v-JHBY3SwTLurQ&xP?!P8cyrqK4^__`0#NHJ20{b2}^`zi+YcRVw@$9G}uh~*d*DkJ9-L#d73UZVb<J}(qg(eS*qp9Dmujs{D-?EGp&!<g_?<P^i1#JczX;CyK*W}4qq*>*r(qX2uehr$e^?{y`=jqb7;pn|AMU~IRVzzubK0azU>q@ViUS#Q!?+xedFO0wPf~ji7N6B2-73$7JCgxcinj`&nfuz)=@n)h)wx;A0P1=NBBX%*WQ2l_CA)4C$iL>fiB04~7>fUa;FTCW_Lg{^zD88%U0X^SIw&ln%ZzJ3<uDmKz(}0$8P+aleP~C)$q6@eWly^c&h&?&qn&5_AXqQpVz0uU1@PQthd!t1HIXq+%?6=_+RCrs^x?E(HgpPOHrGvHu<&wa9bg;<I<gE0Lh%UQy+#8GQTENf5c9tRK^|k{qt)#zFrq|7U)6x|yiT`y_)uA2_N8k=_>)j>6>6Ec@J4Ct9^CX%yHCI4(=>Af3%A#XPyD)oGZojc=PXY_X@0_AZv&esMx(A9eLG&y%c{&_n)ocddkGnxjShvFLtoUJ=d2)L0YBO@rB25jp3B>P+(+#k$V@8TB>DPq!HDu|f0$*dRXAX)?WP4wvc@}j3-{_Pqva?a8|MPVePC<UqO5&U4vTAfQ6d(P5Mij?#UZwZ#aC7&J3U71b$d}w|qbB|L{f_7UN{kXMGp>$!xCJjNI3_T1=vnSri)|kZx60b0|Gu?>ER*Vh=NbdAymSw9LYIT*DU;TrB%&^^wj>#>vx4ktXCpe-5|j6)$}m>LZb4P(<_Y^v4Q4m`7=brv8_4lKKS>|2$NOb=`k@dl3)WmhHdZ+PEqmjY9s~ad=NPUlwt{*PwNadwp+upI5-1109_xrSKNwzJWXP$fM+@V<UMp^g2L?Xwa>p3IVR0{-9xY>IQX*?EyAWPk#tZDNuLa~g$|BN!P-0L;=zv1x(TDRl4Vn#=%bB~C0=Wyw&wOvZI15_;BN{)x^!{Ly{IsU#B|}hev4d=4SmV<cPL}4i8TrX}du%N<xjm*eYl*D*q$KR6#z<X_D!dD9W#X(98HO?Dthr{=*&V?<r>XhmvbotNA;!(Rf}FpaEUP+?(BS)>D0Sfc0+`vMwJ(gh`>0U@C+gWiaK4PDt1`0HEBk=Dl}%$i7Syj8c!H327&&aSGpr`(uVadK@A4oZh8D<2c%OzNFuF|x0~p+O+Qz_D))&?H5@jY?oqnsO*B$tmu^lfXt&cbj+{E)cEMw)4mgDqS8Y{28=|N`Xu~5<nztn6{pSFW%0z&K2TX`(nq~d8JJ}|3oI(~V5k(8Xxr$3QYt;$F^J}pi(zw9;z1@*#Nc9nFv)KLM~2M6Bob4A@CqWNZ2tj3Th7Vu9BJG&F92euTC(s_Ba--mwoJBx*SwTfFsJp5dXxn<Ws!VtGwZs3REYot#TDdJ1VR@(%g^$=GX<bn0Nh|-q^>JGa|v8!2CK#RSVaCf>V&SA&}GfrxL$L7_0<_#Ih_KB8ILwst~EwQFv$I?A8jJkDt{Fj&U2VNNCnwW9oSnh<uWha0icTL?F^}BHj(M`oM<nOkW{w{Ivunbqv$BxsRx6yo44|*Vo6D;t32aDI^Q?%uy#<&j47)6NBHOV6<hESIhY=P);Q`MsLdbCz8c7tc&{08+uiOOHklwLaQi9ozsrnz9#Kcpe*RHeT=%CAfG@p~R_g@*BM$cb{*q#1hua=89LeQK%K#4Uhd>PogP!aQ^KEX8&V*_s{<shvc{{R;3mUNvg*gOe4nAjiYPt9SbQe%pTT1%=mW5v*QJ`JH|*)Eu!dKiC{!#FCF&bW9}T4u+gA$H_ZrYdLn*5@NxEjQ~H<INZc4{#8Ne;Chh%yMJf!TWK4pj@Yw=0+v3$#uZ<P;pZ>h6Y+B~O4*2xCq{(SsGq?2s6XFKR7-CNDJAUms3W(*GJ&th&;OtE8UF&{H=-aX$Otz<6kjBC)v>?czoqa6-M?W`JZIHEKzx-L-jVMOme7Zt8RPT1Cf1wniLdQpsPa?+fvYgp!u)kKX;zzux%3GkcJH@uZ!K7P+V;m6#=$qy^KAs&7x42N?wZ=tN0)O-kxj)KY>MXe5LsETTq|eM$^#m-=3Z&X(PXPpXUa*_j<N0X^w{ch67ISs6u(L7JtrC>FVz=e)ytBM&wDhc4ZLAD2;*P$8m(caFh7wd&dgP=#P_&~UTX6o{sZ-4;NJn^tHm|pLnl5WJ4cB^3@sFWM0dQgUDL9$_ICoW86RaG>z7W+3y~UT-$lUusDFQ#?b+veaf{tl{v;EH1u0vR$R3vBqG9XH5X=$w%=rr@g`GR$^Fbo|LsyOq@}T^(eOqoRZJpj9he+1t@KFvRKda~Me-=qU7+d{-DanNSr$XJZ&D5`H4~ql6AM7vH*N3C(CO(Ro-~;M2AjofTfv@}GB9{O7ypBG$Rp!Qua-8~CbPUfDSwn{F3(D`4E}~PYMwlN4D<zUf8#!??_PpXwA_?dNQ#UC8FPl6m){+4Ko>}BxZxbCjA9+rgFC=>Dj(zJc-wnSX#P3Gv$swAk-Xd6L=k<dAD3r0i;RkmlwcDAWiS8(s$oE7I0Q}I=V)<;JkBJYoByQF&v_Jo+$b>Py{($g_(8}E4&$iyB0{Q~k+NMMT{NiRp=cng)sQ!pfR@cO>TDosmg~Eb9;YxZbXnGlm$#I&gPp@+UZHbHcCw6&5_^i2xZGW9)m1Fk?`hHP_*p>6qyEW82IXfc=3E^|5S?kbtMYHW6)xo%CI*bqM)?_B);SD&xK995)OW2azO9md3c+E5|N4u&*@iY?fUz-KTwckZmiMn6xfy)8$$KbjNkpes91!0Sm)cn`K;^znbemDM4(zZy9f5Q`&F|IdSQEPJVb>hPPA+<etRjUNnXW~ad9{_wqp{_)4J4I+6jG|@+)qFCJ(Rr|<mSHQnhqx5Ktfy#W+}L7%HMw~>lG0@d>Q`P*NFZCytCT!+`dX5{-xnu+wTyBC**UzPnrVA<l%npSvbHTlT~*(4TBH3}Ey7*-qX%?;Z`YEu!rzoHcW))d$efJRyc>4fBih>%DY(~P+T@$GciYR;!fRd{%O9Yl<*dMuJ6aQ&VqK2X4A~#;Sp(MD=tJSv;}Z9q7Ga8Md`RCVkV$VZ=T@7v_eQXCwp4dWFgmBL;#HRKHn)W_F-?bk@#NPm7(c&K6vhDkuDXeic4zw>(2P5oNV0&wH|kjyaE<pv_IxgU{)7w_9G`@?P)ku$h77E`senEyjy9-|Kly?#)md&JBV2zV!ufsDmu&Fbo(J$}Akz9k$d%_zar+vUbOE(eaz9qaNjtvU3_AalK6$+nB;BU-J$UXOWth|zS*FepVe(Udfb)kpDR?v#BTwIax=$i)vWelctgF59BY?ij4`L|b{6AXixCzQ%BR<d{>+CJ6B@F;SQV;u@BZiz*Rm41ipZnL9_Tq7k7A(aoLs<WM?Q0WY5Jlf`s)*MghcJQus!Z1Bug|1cXSf-!srsK^+yC}=Nfms)w>H)e8SvZf*2))SpIhu(DM4iCDv?$r38WL2O=E161F_e7a8jN5dN~U_DZS&gbW?GghcRy0P4zRj>)j$n1FTOUFcZ|k|Il|i5rt_-f(Z_99JtlU_OSrQ5!IFF3{|}yzz0-?<j_AM{N8GY@3-fEfbkL3Z!d$VGY{j~V=o9ZP*eC(v@D>S)K%=^bjg3;8;TUp56(GZXCg*)=?70^T-{DozfayXEe7ECWddQyk|l7mu7dQBXIh59SUT#!t+Z$ziUs`muSq<o(=J*BexK)2yC6OPzINu85Zj9r_5Sah^9dZDoekvQ(89cQ1NWe*-@hGv-?>o&u7ef<{7bdh^H9^|6R8ls5<M>xTDzk#x8lpjsp^|lS27w|E9^@)7ys6_&fNSz(Wc`II-YItZ*l266>NGQ#*dHGQH>4I$G$k@A_vM<<elmF<Jw3GDy><$ux-8#PnQeuqu+&c;;V_`NVEFQS0Mj~Wd*W)syX+Q&AoJo&<NU)J&X^DX4z4NeR%5()%+FUeChYJBwo`UG=ccXBH6`xdVKhClB)bb2ve}VCg^QDW&V4==V6F_5o@Xl`%9y!`@#oL!TBLrV01y9|HbF)iTLceiZj7behHi`f0A~t3lL<1_!tc?kXJ2he;v-yZJOGzcJR3%ZEzyHr{|)9zP6W@3U0lMr0D)H`o?rd-<)*f)S1Hi$+oN)hkHPbk+FTQc|CM8<sHrNz~TC$xwV4E?pT126+pj%`WCaS$ACY8@(0G(sq+E)`8`QcZ?`ef6$$D`gcheA^svB{dra|5ebm)HY8<3L;tj6_KD6C9m4ABt`O0K>Y{{tJKSA-myOV5nEXUu1-s3{Mglw*GBp!$xJT<%iFofonaYu$UA6XD^+3P>uN&Yv&i-(xXj5RFcG=4$P$G>8mo<d!J8A(lZIX`MZ&7g*H*h?#w&*Sjof}^HF>B)80lQa6kQrbj~;>FXiaa%)a{C^+vB?q5eBDy-S>z$*t-Y)%x0dB%PN@{OjrGDh%ulLUoe;eK(jAYhDR=+^F=b4B3%{RKH$^rWHm%Ba|^j9vLOT>=XiGZI5|3g<aS#FWd{e8rdMWRAPYxj2E{*ViO4FBtTep9rrWr{P8`QihAjMirP9n7BMSKP0}4RRK;HsWb0nV$;jyRih%i#GQMHB7xf`rq|+jPaE(&e?COpW<IVK0cp=k0azqe@2i~BKlt8dHYoVyFTWV_f)b*?~kGQvr*Mvk2Pe@feHbV+W-0c>+w-MN9+apO%c%V>D~xLmwmuBB=Cod8;kY+6*|A_z=uFT>3;BE3Fo)sR__K<cF4KYKtD<5i*2zL!4Jb2GJrqkh@QpVO!D2qD61Pz17`wgaD8)O{1s=V2jdt;%L7WWT|-I#qp#8K1;+q>kA<&3g=!uK{##WzVq$Zf6c6chkiS;EeQm)1c1`VHxEuIK2B%XpoxgZ~Yny@$`QJldKN?#L;Y*1`QjcBBvxoafd}IyaPk_&qqb!IYD#Yn$f@uY?zWYcmP&1_`b_wv(XLkHrG~^HWgqHP5#0?}Z-2VdSBRX+H3G0_}i`I!G@_}u=<@4mN%vgSi&v~zh$qaF7s?v-;?8+ENwLfD6{Xg&?5qyieLCvO(Q43t)`Z2W{bCVU?<XvG~>$c=h=@Uy-wd#H>&G*t#4?OTk!avB5#zKHT%<aMH<43I)-r7k<?7u4m?{}7$E^B=T;-mSo2hYh6Oym0^uk5F2cf>2VfVyQ}L+i<h;sC#M!Fmwe@SO<YqwvW02v9%H@=BB2LrGQ#HUj-AYsMzXS6LQ)aT(>R?;o67E;|YEZJ|lZmO|i9+r^2q&(B6p{r;opkW5|Fzz|OI0Usr@H@Oz@e2SkP`t2pPmhHg*-<r#R5%<?|5P9iA9Iqlw)J4MGiba7fP6H!&?ynZn0#{_EWS7fg{rMNo+ca*{Sj=<$(e9bPKQe`{9K`u!-;$lj-1w7%_d^>X|9^`i>69#?hH@WR>iN;sJ@A+1o>l112{yGpuHxhD`GNcto;VKmM*#jJ^UB%!{sQhgDa@Z`bWYsjWG-w<1@!~?_rIjP0WA|g|Ec)QoF4)BU(r<pI6qQ$?5Rn^xasfv&*nw`-{lKn|8R}iUNOaAam`dmn1Aj^%ly*Pr}wAM;6n#98tC)f*q6a8<-2p?{)Wv-!lSW&n%0Guj^Hsrtp1v=wWt<$h7+y!-QA`?e?h^g+2`-X!~QCoBGDZ-c2~ms2-f%EB`+ELCUg`}8#t+Wv~H$<7F0E_wNFE;n_1WUQz(A3`SsP*`F~PHi(>yVi+|MD_NG(y88p~$tje%;hQAM5&(8mrOn*(3Uo`8wl1M!gQ#ypRzClZ{j<u+iHvoMA`73~rq+H_R;vn+=b%jHcZ8wdg_@Ci_|MGxB!UMohT~qpD3GgTHsE;&g_ao_i@cRKi^2VV2jRWVCR8NhT+8b6=56<$Fqz2p76F|?_Ug;yro6v5b@iTdlCHi^UlfiJ4%#gxf1HvBV{BWRe#P>9^(6r+U3T?sx($A&yXZ?@J-t3B`Eg3IrPxWTdUO9+ABD%(G6=|BXS9EndDV`Vt{8ei>*=u(WkMqTU9TX)fNI%ZS&oXg?miU+bhc&fBR4(8@-@ncIexujUyh>v0+az3eT+L-e|4v*?;9}ktb%TA7|B+k;0yPBd`w75rL5Jq>EAVH@c^P~x@%5LV^CvD$Vo9y`Y1?Tox|9-(rS>cn0)8lUoWl<+qqFLkFVOA>PIw~m=az^{g-81$a9NtOLxBG+6U1&_<Me{L{AtkfGJ>4D`O4?N&ok`=4>RxGa!nx;#FwaxJ2#4h;!BKx^UL26`aTrgU&`x_qGxX|`Gn`3Pe7Bjo^L4m-f;hw^Y>SaIVX{w#a<@+W5M|ZL;lLbsM7y_m<{5`<EshuA$#sg!J#t?HVt|J{^r$NED_kzApW5FAItYJM~s5}CFS-<lE1fmwhJfyMHwQuL+n!APNI0};QR@j;=jkXnQ(t#&ivy-5Q;eAY_0E4O!qI`!Txjf&M=w#u~bhp#>7IX{@;XPcH5Sfqh|fNzJI)WClsGWO%oy3SsVNNn5q`+jQ$4x&k%gStEdpyHNmFu4k;eMb9C5PxvOAO+>(sp<+Uj>*8TRBtCkP?wPww*zPnC}2m5P950hp5)I;$6#`7Yn=`7rTJ`+HI`2k%iZ4W04fW9@LznZVP49^ehLauyZfc%dG`tRLre(C+&V@Th={Xp_=unZH0PWQ*5{{4?L`Y*oh6I0rR4u<vbt|Xc)Bj4LtG3{UeqW>O+GNfs{wwe=1ooDiIs{bN$LRHW9Kj!qubEoGwf#(%B*HYZGJG}`;uUPU@Gl<{QLTX11<hN*Z@FiD<M8Wabz10|G#+Ho)N$SnRc&;eG|FiWUaEjb99EE}AACA0E^C+_wW+ee_S}W|F{`%u2gZ<%9e=TFFR_%(s7LYHb_~m8r$Z&s?H>=;;jp78ZMi;$jzJKh?pi_j7f$j3_O(6bO=cm3uAMkfZZqQ2HsDr9*Mjsjax00e{u1l)}0e&OWcA?z^XXC4_?)7%RX%s7WvKR}z6DDz-`u&trWP5KErcQHiroPUq?`gsL99zwyzm6u=m^8f&!KB3K^Ha|+cQodbBgf(MS6xM1%tkId5PKEW*Y}JlPB_&6pUHn$(g$s4cbq&E=qE>6BX*<O)$FH;&Lp%j^|%rX^bzk5IRDdP&jNi_p!9|LxpS?Zs9@I?z~6MpKUa8?v%-7Jang314eAxvRnmK31VyEufcTXyg!*4VAK8`+(WDtt{rSz}cRb}d?5|T|a^4$oepkAYnKsp4H|@U`>T(SM{<}&FvA4!T$XP1}o0&?W56RA!ld6YFG;u)z&<7_&8IPd&>HU$Z?(Z8p_C^;JtpR4zBj?d->Ah8=LYw_fz+e4EU##-V0RB?i{Ut@uul4Nj|NTwEu(RJLv|uvvjr-!5A4_5u%8Sqm`Su?h_$y8?2LA1T^&!x=)wr(Wwd9=m!cQcnj=2%;KiviOlh+CK2h6{ZUPdfTiLZSx!RT<&eAlJd0$N3L@oE2<mXZ=z`+zCQQ>~Y~(W``=Yp48oVRS+rsiQcA@?Ff;5j^fXEj)0U@mYF{mMGM<DN&3bd+s>)X>pQO&X&SnOWdy(F?=^qeSXaCpKC~&s<ICTT>bBd>Ia%XcoPs~z<-+p{kkwE=JW%S`vc2p8C*ZfYtYYrhw{%!RY&N0r)2_t)yjtJ+rg-U-kD^MNIi~5(ng2@rwC1T$f^3!k;2J~jcSF!KfCJ=qmAj$fIjrPKbUNFfc>nTu5MLE%e0(pJ`Hv@yn@H3`t@b)z2Q^-Ko`ggTwy&H{4jA1GB4fV0_aQ4Rn&uS$iEGq3bt;r+#+7ZnVL^b^N&%-P!cX{bHxn5Rw?t>G5z=Mg7cSh5#3oFW3@k|8lI0X39@5WdmUN;>n}4#k%MQc-hW0^d?0b)`Kq4Zuo?Mk6skNF^GGo5FTwL|Vq~t!3w{r0`Y$a1aZ+<{l6ek{&+X_i&NAAV-|Zx(_?IVWuGj4I_5CB2Gdb34f_N(l%{%fKA=_Cr-M@wAqYPCmNy}x==r5reZNiyfHSch5q6y&7B9eQn6z;!yJxs)ibu;U8>f1bq5Bw)-ZvFnreDpSvyeF=<AFpb)ix&NjU!iV^#qqK;c&MrQ(L1f_ck3!f5XySHuvz|l%=#;S%C8Gpd{^ouD*s!c&yO0cR-B8XTt+ta?ZCnF2TaDQ82KXPh2VVN3dAqD#zu-F)2NJZ_x`-x@3wq@+Y(Kt%8@RB@^1=1{fe-vN<z;>65zKzy%?y!y4lX6gpgwwfPVIb0QdLDct<;CejnW5x#n{_6z>Puf03JP9F;euwWyCM`-Hb?CB=!g%qro7sricZ*#h~`*v0`3W>0L%=>S3ooc|ZpjUp@QU;95LqsX}H%mlG3@}hcb{zG8CvKNgj@}~JEupaF|TmkiWT_lKxsrkcI<ekU*`N3!UhY!zB_5S%BTpv9I9MDf>7WPcUqeRXOz89ieC$#c2(&LZ+=JhKL#xFukB29WCWh;W-=WN;^u)B=S)NLv2p<*%!Q6BJoBoV(ltIY#1eeEnL!8Ufs1m0MD1J3^qVmF`X0RPQ6-{r2R(E5p@v)HDw5K0E9e?xUMAwdEB31Oywo;fJ$kd2Sw{?%neStB7ze?HLqabJ={p98mw&^n;yWrf#0!14CX;0Ilpb_AMVv&18)TW=$AS@8Vw11a+J{bO!Icz#Ps(N<ihOWUCNivIoq^nNmK*g@|v6uV<<J}`MVar*w8zCYz*C>>tF9Vd28{C%eXu_4f&R!x5^UlRZ0-fvMx5I+l>#x$5i8*^VWB=sI&8*dW;en^D+OG5XrX6N^|qhoXMO@!wket<^M-z^f4qdUgf44rNDC`x>r7RjBDt@+FR@0ZeWtDKExukeHd<@~KH=#}Do@O%c1H+Z&KbdvP+bp+|i-2K!aoPy@)!=rU<Gu_6YcO`%G!UCSp6K{u_Nq@PELK?kUpt=hCn;hq#h78>sNm`CA_JZ(vxRvte58meF{zX&#{9Q=NOT6;K9Dex)#^*Wr2LOK*DC0S+!1@0XOp|{1*m$+#$7pdC>B+kglY^SlUT;FbWlXTW;T8ISy@Sxd!TXm7l$&<+#&GNTg)a@F+tC~7TE`3AZYMsXEPpj4xX;=DqUHUu0GkxZAA9Ekf8{#YUtf2SS0e8Nf1PDJC%=F`wn7}q<)MgU&b)EL-R>!WO=<speu!Z9ER<Fe^Clw52VDlw1i<_P*B5yIXZ=H1Uj|s|RP$}%{7S}fcIPVa(z<BLMf8*Ih=sbu!uJO9CPr}J?D-fV;Qrh)xWBpr?ys+5N$iX+iSMmn<duDAuD;w8(OYgHZDMLUmdF}ZK?Fr~?3fZsJE@-!hS=1{m41?N@7k;tyU||E=x0<9i&ype{UB>M>ubVW$%{B?hkex^7k5JQ*D(z)bH$Hmmd@s%lR9Xw{tRK}FNFL1^cXJ7V!A&YghISqCLd=W9nhNQgq$A@Fx9E%-p^7{$j_X4Ck<}Dj4-GVE$gL78)%V`|CF_bT6*aYZ8gK6jHg^A-x>^|9Mn$r2UZ9|{-p1pFGZX=;b9Kle;NO>aad!mv)%I^C2hw-{$O(Fz4ds%tk3Un#FxGY{!yI31O8WiKx-z-N>RAWi<XH_k~@aBTh(bxNASwL#T(R4nCcxZ$xKlmgwJ=Kd8dFs)vg(gs2G;`w_~IDZcEQ`?<ScG(^Cwl@He$M*lZ8@zNOrDT09@h|51&JBr8Svt>0(!ou!F7w^%g`S*vJua+IZ~Dlya|8-6wFKi%vVS&@akcxzaHJ68)I#+r+oa=xV?`lA)q23=>8@CU*HKd71s5wrczHlYRag)8L`qr2VPF~HyS(5-aX1fCtDnw+1^49wc)3;8q8YT_g4{*djDLrmpeizt2mY03Pi0&jxxbpKMGv#t1pf%+Df#j%6<X(z@1$T4p+u4tj?GWJPtggh<$%8)Vd7Bs(HJ?VX0!|>XB!UK;e(%+w21b^Q&KTXGHs|Ee7Gk*^Ma69oEId-UX#MV$Oq#yM2Z)8jN4&1?Q1D7S!{=xg<4yHIY-G8MqINz#edmbl|>%RECoWap~qhWkK;pD)}Zi@xqAHDG!vhlf=^4+$97Cf)sCP8hdpO5j<bAya<!;6KPn65vQ$p<28%Dr))X7E1<@QZ>hedC}4{;1fIeqeLWbEfKsa;=I@I}72TcUDdiS=!^qy=Zi=)LwogqHvfX|J5Xxv()FR*F&wjcj|G!&*s-<y^uZ(;jzumieP?CQR3(?ok^2|qdgk>9_W4sr_pjFl;7U1+f2n-htYVWerHJy^nOzI#+q_Q0Hn{{Osb@}lF7Wh6jR}hzEbSpR62~{)+<AT*w`9S|3R3hy9x@v&sjcBe)LX5I<m3wJ%lgu;%~4O>ih_%dv=?Lxy?I$f8?K(1K~9v7^-&CW^pX6&+K9Twi+XfX5x2Q;@@QC5UfRBpto!$`4{B#@eU&k+yTDzM4HvFALyauX8Y@wyaPH<9DXd6QVZ};i`8u^{Di?B^I%~G@bmGWO~(|#KRWX-A=~>laA*2YJhpYY*FC2t;?x{J)K_D!fPWzVxTybqG=~{~tnVMOWQEw~Kfh8Guip3Y?^}l46vU8_*>#{_d6~!u-8-yxac9T9!#hmo@V|ckC#f|9&u8i)a!2s)H!Wa%M-_OHct;NTnv?&Cj;J+xP;9&6;^KjGlJE}ZR)v$#arM1Krnuqh%>4*R-)^dS$p{AdFJfElQnkgJ3y<6}bz+=H2h^G7)hpzeHkD1%{B<r{L3}DD`Hr$pSt-GI@{n5qH2-2d=|YOn%=Q<c-?w`TzcNvs;~}Qmn=V`q*z|5`z)q}V4*gG$m7D5rp_kL&Eu$17Zw>Ci=pqK*V}c)`V-#*aRgy>H4EKUuG*bFz0T<x!u!dBxow}boGr#!vUH$#bX?<Stp5ouYgz96L_+GNP_{0xzf8TWM>-*grQ=RSEA*xcx|2s;Hycqa!9UeTN$AISlr-&VWTB|hM+7}YuZ5m6)HUs)QQ5HU3U*oK<w;D4TpRIMSF;M@F{%9w3zsw(F@Y+>WXK=W5#$QRN>vsk37^p95Kk$D`uMZ?*vb6)h0ewT#`orfJZjIP`+~3C<y5B_7uh%@Fs@s5nhWuN*6W*_>%+wUuvy2PncOo?t@~;qoLG>lNzaEF!bHWpYFIvv8A~n6<0sAv6?+3IE9Jb*(aa$NvKi`_tN1S=3$i~44Xg>Cm#JNrilg9pIjz8;j_AC|XiXFd6*>tXlp=@OAAkO61VNV3$Z@B-<qaFyo`d$)wldx8-<s28?*H|Oc4x(*|uU%BNrX9~Wthq7MpLDV)6Sst#%7A`%|GH<HxZ33YU@YLj(q0t50r)SVpMm~m2-5-o;QL)DKbtfbuP5(|uO0=O9}C@Ys8!rqhZpAOC=doC4*YRsOK*gE3glm`_4r#Ia6cOO*Y6EXq(k<UlQs|DCXx4T%<W@%)?2XF*ik3_^TWxA%De6;VxNPg2A+@Y)13dEByXb4r)#}x#J_C?{0Z~pI$jm_##H?1{9D#qpdUVx^Igci6T3VK#0fhXU!u)YG$m))v{`>{#XFXcR!dJBiAsp@{Y1N&`LIQ$JpT(B^87Ai&KD!j@{5AO!R?srt!3rP&CM23(EUn!TeK`LD<cSF{EQ{KYSc9`UonFpfs3uGyxVpn5bbTIOK|U&$?8o01K&@nctZ+qCj4*wN=@>5x0~t!zS5<4En?iAXtjQ=T2sWn3;_a~e|_ZX=L@HSzqv`+VZ8{{SAH^L^|5qMtZ~;O*=b~BaUA)8?WuC6O1Egf#Llo9;)ie3jtR(6|NjcQ3-<TrLllM1JWS1k{CBje`|k8$9PVTkWen9gw$^OV7Ck<%SFi9nuecBApMn7Nmwasb53~ITYLvhg=-&d4sr0*i845qNm^U^vAI7PFRl1R5ohyj>tHF9k5XZjXUR;N49*mOT@~#-d;Tq|z#8uXprMER!Uc1|NK=(KK<$gzJ`hPd6o7HYc6<jF(r*|n$>2I9H)kb;UJE@tQ%RVvHP0B55*Ljnw`&t{nv=pToxrh~X5dqz=xFvt_kmSAhZ)<i&_*AH$hLToi9bb*YpIZm(OD$<n)W8tkdmn|RX8o1_4LaVj3H6$iau-5_Nt_^7FiCCLMiL&mYsd-gX30*Gu0#B~xn$Jby@44mV_Qu6J`A_<E@<OnjG_54uVZLEIWzYBI21ql{;^lV8h^%2|9)QA+a!6H?cl%Z;znGI|5C3Re`ZX77HvAt`}5r*d6nkWC!ik|ua~bftfn7QG5u2WgE(KmvgehUHupwh>V+jQq56*IyK+Cy&d2*!s!p0T{>kRm+hz1p)D4yqep=dj_0w>gZ)%E?L!R0X%{K;q$BP^BKz~|PtMa2M;-<qMNW$;}UMcoT@peoK(07*q$NK!%)M~^9(htK?HYstnXJohx>oCbuD8G`J{L~yJ&gvNypQqhBtq#~0_DaOJNwFd*zD-&NC-pcyKPP4R&Cchp1And!oTSd)57wU_w0`ad1(&Cszi}0BGV#G$3a_cs*PPMs#vK>_@hZeB-8OF&C%=i_pmsrClN@xJ?N49EwN60#@@;uQNIf+=(3M&x&yR)g_aSLT4!o1drU|G&J~uu&`u!-{nDcCZ3h;9)l;3t2gb#O;-80%Ep!`=|Mb75$b<4Hnc%P5SckE;v(^B2dh(*YNa%5An?KitMK%c|&GbiK8El;BHoUC04_Zj^}P1{=dp26vap3klfyuFj@opoFR-9JmdO6YnQ1@J=$zVBC(R;<OADO$JDq^bD=pr04Zt^t1)W0mGIxJy63U4^Xlx}ON+&zFmu3?q(y`K*+UOSi2VohR)eCHQG2&*^)en7(<rX!k|8t;3Ek{#ZJ7zn*v3LQAGns}zql%S3s=|3Unhf^2#lNy!QCp6UOc_qrcy>Q(SPiGUhfz^^7;FPrU8#;=>v|94`MAbyOQ_|1v$^V$BP>1E`tvDy0<8^kU~fZxNcc-d3;dq?JV^v$lX4YD_^l6S6M<er`8fv3Oz()8lImf`Kt{eao~6W&j?ME8PYp5_ii_PkQ!?LPf{k3e{95hDfql->|3<EG_vKd+CEOx|r}qR7sqh<-mz7L=VUBcrGAWA=W&&s6_d7Mq_NM6~K(L3t~9_rO<P7+2PZ;WgXDlh=B_`Qoy#sqjR)FHZ5onfnJXcM#<N*1}OFAu}OT>;T_S$4&h|h$t&YHjal_<+7jY@5d2iz4pQPU-N)JC5}XLtIg*0ziq+<P9{~to3=82|EtJFRfv27`=^>oTJTMa9dxbP1y%mk|2w4Pt3)Npya6rdfadJ`py~UC-VIvd-|nEH`_1ZF(yienYNo2Jm!#}OM@!u}6JN~Emt83%g8y{u``7yWwbScIa+MU+aP;b#^F3pwZa0tSI2rGfbcR6pTTShZ`u|SZk812@|4kQi`jZuI!YH1@Mon7fyTkWqETq?+<v`z*&YtgljuYl5@jXotqv`H;6ywzjdDXnUR;}4VP1)}lTpx3TIK*e4x<x}1?>>rlWQ@6~N-dka+3I@tl=6Qln+b4zCANhzys~!rq2|ng?8-)PoO*0LF~R2}X7@^2Oxkfj68)76<p8d0=$}^2wtHWoc#Q<s4z>l9U$O{*p8&ty7~_ubi<f=d`o+gN`nW(dt<ORH2=|AhtZpnHIHN}BBwwL+a3|4wS4e4(8>yV&Us?Prqvqn(j`h;&9#UYvbpEXVzw3=4zXtq9cm&N~?B0|IZ0}pj+UjCbp?(x@4*a79$F*mPyo!+5p`~X>mh^ydsb=SMz`r38W9u+*f82C-zC1Pm7d70Pnh%g*{qWBl{|{3y+0_"))
-    exec(bytes(_v ^ _dk[_i % len(_dk)] for _i, _v in enumerate(_d)).decode("utf-8"), globals())
-except Exception as _e:
-    _s.stderr.write(f"\n🛑 [LICENSE ERROR] Invalid enterprise license key: {_e}\n\n")
-    _s.exit(1)
+
+@router.get("/patients/{patient_id}/history")
+def get_patient_history(patient_id: str = FPath(..., description="Patient ID or MRN")):
+    """Returns chronological clinical consultation history, vitals, prescriptions, and lab summaries."""
+    history = get_patient_medical_history(patient_id)
+    return {"patient_identifier": patient_id, "total_encounters": len(history), "encounters": history}
+
+
+@router.post("/patients/{patient_id}/history")
+def add_medical_history_encounter(
+    patient_id: str = FPath(..., description="Patient ID or MRN"),
+    payload: Dict[str, Any] = Body(...)
+):
+    """Appends a new clinical encounter note / doctor diagnosis to patient's medical history."""
+    patient = lookup_patient_by_phone_or_mrn(patient_id)
+    if not patient:
+        raise HTTPException(status_code=404, detail=f"Patient '{patient_id}' not found.")
+    
+    encounter = add_patient_medical_encounter(
+        patient_id=patient["id"],
+        mrn=patient["mrn"],
+        doctor_name=payload.get("doctor_name", "Dr. Sophia Hayes"),
+        department=payload.get("department", "Internal Medicine"),
+        chief_complaint=payload.get("chief_complaint", "Routine Consultation"),
+        diagnosis=payload.get("diagnosis", "Clinical Evaluation"),
+        vitals=payload.get("vitals", {}),
+        prescriptions=payload.get("prescriptions", []),
+        lab_summary=payload.get("lab_reports_summary", ""),
+        notes=payload.get("clinical_notes", ""),
+        followup=payload.get("followup_recommended", "")
+    )
+    return encounter
+
+
+# --- Doctor Focused Appointment Booking Endpoints ---
+
+@router.post("/appointments/book")
+def book_appointment(payload: DoctorAppointmentCreate):
+    """
+    Books an appointment with a specialist doctor.
+    Assigns/links patient MRN, reserves chamber slot, issues token number, and dispatches digital pass.
+    """
+    booking = book_doctor_appointment(
+        patient_name=payload.patient_name,
+        patient_phone=payload.patient_phone,
+        doctor_name=payload.doctor_name,
+        appointment_datetime=payload.appointment_datetime,
+        department=payload.department,
+        appointment_type=payload.appointment_type or "Initial Consultation",
+        symptoms=payload.symptoms or "",
+        caller_email=payload.patient_email or "",
+        mrn=payload.mrn,
+        tenant_id=payload.tenant_id or "hospital"
+    )
+    return booking
+
+
+@router.get("/appointments")
+def list_hospital_appointments(
+    doctor: Optional[str] = Query(None, description="Filter by doctor name"),
+    department: Optional[str] = Query(None, description="Filter by department"),
+    status: Optional[str] = Query(None, description="Filter by status (CONFIRMED, COMPLETED, CANCELLED)")
+):
+    """Returns active hospital appointments."""
+    all_apts = list_all_appointments(tenant_id="hospital")
+    # Also include default salon tenant if testing cross-tenant
+    if not all_apts:
+        all_apts = list_all_appointments()
+
+    filtered = []
+    for apt in all_apts:
+        if doctor and doctor.lower() not in (apt.get("doctor_name", "") + apt.get("stylist_name", "")).lower():
+            continue
+        if department and department.lower() not in apt.get("department", "").lower():
+            continue
+        if status and status.upper() != apt.get("status", "").upper():
+            continue
+        filtered.append(apt)
+    return filtered
+
+
+@router.post("/appointments/{appointment_id}/reschedule")
+def reschedule_appointment(
+    appointment_id: str = FPath(..., description="Booking ID (e.g. APT-2026-XXXXX)"),
+    payload: Dict[str, Any] = Body(...)
+):
+    """Reschedules an appointment to a new date/time with doctor confirmation."""
+    new_dt = payload.get("new_datetime")
+    phone = payload.get("phone", "")
+    new_doc = payload.get("doctor_name")
+    if not new_dt:
+        raise HTTPException(status_code=400, detail="new_datetime is required.")
+
+    res = reschedule_existing_appointment(
+        caller_phone=phone,
+        new_datetime=new_dt,
+        booking_id=appointment_id,
+        new_stylist_name=new_doc,
+        tenant_id="hospital"
+    )
+    if not res:
+        raise HTTPException(status_code=404, detail=f"Appointment '{appointment_id}' could not be rescheduled.")
+    return {"message": "Appointment successfully rescheduled", "appointment": res}
+
+
+@router.post("/appointments/{appointment_id}/cancel")
+def cancel_appointment(
+    appointment_id: str = FPath(..., description="Booking ID"),
+    payload: Dict[str, Any] = Body(default_factory=dict)
+):
+    """Cancels an appointment and releases the doctor's consultation chamber slot."""
+    phone = payload.get("phone", "")
+    success = cancel_existing_appointment(caller_phone=phone, booking_id=appointment_id, tenant_id="hospital")
+    if not success:
+        raise HTTPException(status_code=404, detail=f"Appointment '{appointment_id}' not found.")
+    return {"message": "Appointment successfully canceled", "booking_id": appointment_id}
+
+
+# --- Clinical Triage Assessment Engine ---
+
+@router.post("/triage/assess", response_model=TriageAssessmentResponse)
+def assess_symptoms(payload: TriageAssessmentRequest):
+    """
+    AI Clinical Symptom Triage Engine.
+    Detects acute life-threatening emergency flags (chest pain, stroke, severe respiratory failure)
+    and maps patient symptoms to appropriate medical department & specialist doctor.
+    """
+    symptoms_lower = payload.symptoms.lower()
+    severity = payload.severity_scale_1_to_10 or 5
+
+    # Red Flag Emergency Detection
+    emergency_keywords = [
+        "chest pain", "crushing chest", "heart attack", "difficulty breathing",
+        "cannot breathe", "stroke", "facial droop", "slurred speech", "loss of consciousness",
+        "profuse bleeding", "sudden paralysis", "severe head injury", "unresponsive"
+    ]
+    is_emergency = any(k in symptoms_lower for k in emergency_keywords) or severity >= 9
+
+    if is_emergency:
+        return TriageAssessmentResponse(
+            priority="EMERGENCY",
+            is_emergency=True,
+            recommended_department="Emergency Room (ER) & Trauma Center",
+            recommended_doctor="On-Call ER Trauma Surgeon & Resuscitation Team",
+            clinical_advisory="CRITICAL ALERT: Your reported symptoms indicate a potential medical emergency.",
+            escalation_instructions="Please call 911 immediately or proceed to the nearest Emergency Department. Do not drive yourself."
+        )
+
+    # Department Symptom Mapping
+    if any(k in symptoms_lower for k in ["heart", "palpitation", "high blood pressure", "hypertension", "cholesterol", "cardiac"]):
+        dept = "Cardiology"
+        doc = "Dr. Marcus Vance (Chief of Cardiology)"
+        advisory = "Cardiology consultation recommended for comprehensive cardiovascular evaluation."
+    elif any(k in symptoms_lower for k in ["headache", "migraine", "dizziness", "seizure", "numbness", "neuropathy", "brain"]):
+        dept = "Neurology"
+        doc = "Dr. Elena Rostova (Director of Neurosciences)"
+        advisory = "Neurological examination recommended to assess neurovascular function."
+    elif any(k in symptoms_lower for k in ["bone", "joint", "knee", "back pain", "fracture", "arthritis", "hip pain", "sprain"]):
+        dept = "Orthopedics"
+        doc = "Dr. Arthur Pendleton (Head of Orthopedic Surgery)"
+        advisory = "Orthopedic evaluation with diagnostic imaging (X-Ray/MRI) recommended."
+    elif any(k in symptoms_lower for k in ["lump", "tumor", "biopsy", "unexplained weight loss", "oncology", "cancer"]):
+        dept = "Oncology"
+        doc = "Dr. Viktor Thorne (Senior Consultant Oncologist)"
+        advisory = "Oncology specialist consultation recommended for diagnostic staging."
+    elif any(k in symptoms_lower for k in ["child", "infant", "baby", "pediatric", "fever in child", "vaccination"]):
+        dept = "Pediatrics"
+        doc = "Dr. Chloe Bennett (Chief Pediatrician)"
+        advisory = "Pediatric clinical assessment recommended."
+    else:
+        dept = "Internal Medicine"
+        doc = "Dr. Sophia Hayes (Chief Medical Officer)"
+        advisory = "Comprehensive Internal Medicine evaluation recommended."
+
+    priority = "PRIORITY" if severity >= 7 else "ROUTINE"
+    return TriageAssessmentResponse(
+        priority=priority,
+        is_emergency=False,
+        recommended_department=dept,
+        recommended_doctor=doc,
+        clinical_advisory=advisory,
+        escalation_instructions=f"Proceed to book consultation with {doc} in {dept}."
+    )
+
+
+# --- Hospital Overview & OPD Analytics ---
+
+@router.get("/overview")
+def get_hospital_overview():
+    """Returns real-time hospital capacity, doctor directory summary, and patient queue metrics."""
+    stats = get_hospital_analytics()
+    doctors = get_all_doctors()
+    return {
+        "hospital_name": "Apex Care Health System & Medical Center",
+        "tagline": "Renowned Tertiary Care, Research Institute & AI Clinical Concierge",
+        "address": "750 Longwood Avenue, Boston Medical District, MA 02115",
+        "emergency_hotline": "+1 (617) 271-8180 (Direct ER Triage)",
+        "accreditation": "JCI Accredited & Magnet Recognized",
+        "stats": stats,
+        "doctors": doctors
+    }

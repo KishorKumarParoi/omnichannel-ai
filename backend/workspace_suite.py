@@ -1,36 +1,3566 @@
-# -*- coding: utf-8 -*-
-# ==============================================================================
-# 🛡️ PROTECTED BY LEARN-WITH-KKP ENTERPRISE AI GUARD
-# Copyright (c) 2026 Kishor Kumar Paroi (Learn-with-KKP). All Rights Reserved.
-# Proprietary & Confidential.
-# Unauthorized reproduction, decompilation, redistribution, reverse engineering,
-# or commercial exploitation is strictly prohibited under international copyright laws.
-# ==============================================================================
-import os as _o, sys as _s, zlib as _z, base64 as _b, hashlib as _h
+"""Workspace Suite business logic & persistence (prefix /api/workspace):
+- Bulk Marketing & Post Scheduler (FB, IG, LinkedIn, X)
+- AI SEO, Viral Reels Scripts & Article Generator (Claude API with offline fallback)
+- Photoshop & Video Editing asset-prep helpers
+- Jira-style Kanban Board (columns & tasks assigned to invited team members)
+- Collaboration: Excalidraw scene JSON persistence & Meeting Notes CRUD
+- Batch Cold-Email Campaign runner + Zapier webhook/trigger registration & dispatch
+- WhatsApp-First AI Executive Assistant
+"""
 
-_k = _o.getenv("KKP_ENTERPRISE_LICENSE_KEY", "").strip()
-if not _k:
-    _s.stderr.write(
-        "\n"
-        "================================================================================\n"
-        "🛑 [LICENSE VERIFICATION FAILED] UNAUTHORIZED EXECUTION BLOCKED\n"
-        "--------------------------------------------------------------------------------\n"
-        "This proprietary codebase is protected under Learn-With-KKP Enterprise Shield.\n"
-        "A cryptographically valid KKP_ENTERPRISE_LICENSE_KEY is required to\n"
-        "execute, evaluate, or deploy this software.\n\n"
-        "Unauthorized copying, reverse engineering, redistribution, or deployment\n"
-        "is strictly prohibited under international copyright laws.\n\n"
-        "To request an authorized commercial or research license key, contact:\n"
-        "📧 contact@kishor.tech | https://kishor.tech\n"
-        "================================================================================\n\n"
+from __future__ import annotations
+
+import json
+import os
+import re
+import uuid
+from datetime import datetime, timezone
+from typing import Any
+
+import httpx
+from fastapi import HTTPException
+
+from backend.database import DBConnectionContext, init_db
+from backend.founder_access import ensure_default_founder_membership, filter_countable_members
+from backend.platform_ops import get_billing_and_unit_economics, init_platform_ops_tables
+
+_PLATFORM_ALIASES = {
+    "fb": "facebook",
+    "facebook": "facebook",
+    "ig": "instagram",
+    "instagram": "instagram",
+    "li": "linkedin",
+    "linkedin": "linkedin",
+    "x": "x",
+    "twitter": "x",
+}
+_ALLOWED_PLATFORMS = {"facebook", "instagram", "linkedin", "x"}
+_ALLOWED_PRIORITIES = {"low", "medium", "high", "urgent"}
+_ALLOWED_CONTENT_KINDS = {"seo", "reels_script", "article"}
+_PHOTOSHOP_PRESETS = {
+    "ig_post": {"width": 1080, "height": 1080, "dpi": 72, "color_mode": "RGB"},
+    "ig_story": {"width": 1080, "height": 1920, "dpi": 72, "color_mode": "RGB"},
+    "fb_cover": {"width": 1640, "height": 924, "dpi": 72, "color_mode": "RGB"},
+    "linkedin_banner": {"width": 1584, "height": 396, "dpi": 72, "color_mode": "RGB"},
+    "youtube_thumb": {"width": 1280, "height": 720, "dpi": 72, "color_mode": "RGB"},
+}
+_VIDEO_FORMATS = {
+    "reels_9_16": {"width": 1080, "height": 1920, "fps": 30, "codec": "h264"},
+    "youtube_16_9": {"width": 1920, "height": 1080, "fps": 30, "codec": "h264"},
+    "square_1_1": {"width": 1080, "height": 1080, "fps": 30, "codec": "h264"},
+}
+_SCENE_KEY_RE = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
+
+
+def _utc_now_iso() -> str:
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
+class _SafeFormatDict(dict):
+    def __missing__(self, key: str) -> str:
+        return ""
+
+
+def init_workspace_suite_tables() -> None:
+    """Create Workspace Suite tables idempotently in SQLite/PostgreSQL."""
+    init_db()
+    init_platform_ops_tables()
+    with DBConnectionContext() as db:
+        db.execute(
+            """CREATE TABLE IF NOT EXISTS workspace_scheduled_posts (
+                id TEXT PRIMARY KEY,
+                tenant_id TEXT NOT NULL,
+                platform TEXT NOT NULL,
+                content TEXT NOT NULL,
+                scheduled_for TEXT NOT NULL,
+                media_url TEXT,
+                hashtags_json TEXT NOT NULL,
+                campaign_name TEXT,
+                status TEXT NOT NULL,
+                created_by TEXT,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )"""
+        )
+        db.execute(
+            """CREATE TABLE IF NOT EXISTS workspace_asset_jobs (
+                id TEXT PRIMARY KEY,
+                tenant_id TEXT NOT NULL,
+                tool_type TEXT NOT NULL,
+                asset_name TEXT NOT NULL,
+                spec_json TEXT NOT NULL,
+                status TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            )"""
+        )
+        db.execute(
+            """CREATE TABLE IF NOT EXISTS workspace_kanban_columns (
+                id TEXT PRIMARY KEY,
+                tenant_id TEXT NOT NULL,
+                name TEXT NOT NULL,
+                position INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL
+            )"""
+        )
+        db.execute(
+            """CREATE TABLE IF NOT EXISTS workspace_kanban_tasks (
+                id TEXT PRIMARY KEY,
+                tenant_id TEXT NOT NULL,
+                column_id TEXT NOT NULL,
+                title TEXT NOT NULL,
+                description TEXT,
+                priority TEXT NOT NULL DEFAULT 'medium',
+                assignee_member_id TEXT,
+                due_date TEXT,
+                labels_json TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )"""
+        )
+        db.execute(
+            """CREATE TABLE IF NOT EXISTS workspace_excalidraw_scenes (
+                tenant_id TEXT NOT NULL,
+                scene_key TEXT NOT NULL,
+                title TEXT NOT NULL,
+                elements_json TEXT NOT NULL,
+                app_state_json TEXT NOT NULL,
+                files_json TEXT NOT NULL,
+                updated_by TEXT,
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY (tenant_id, scene_key)
+            )"""
+        )
+        db.execute(
+            """CREATE TABLE IF NOT EXISTS workspace_meeting_notes (
+                id TEXT PRIMARY KEY,
+                tenant_id TEXT NOT NULL,
+                title TEXT NOT NULL,
+                meeting_date TEXT NOT NULL,
+                attendees_json TEXT NOT NULL,
+                summary TEXT NOT NULL,
+                action_items_json TEXT NOT NULL,
+                created_by TEXT,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )"""
+        )
+        db.execute(
+            """CREATE TABLE IF NOT EXISTS workspace_cold_email_campaigns (
+                id TEXT PRIMARY KEY,
+                tenant_id TEXT NOT NULL,
+                campaign_name TEXT NOT NULL,
+                subject_template TEXT NOT NULL,
+                dry_run INTEGER NOT NULL DEFAULT 1,
+                total_recipients INTEGER NOT NULL,
+                dispatched_count INTEGER NOT NULL,
+                results_json TEXT NOT NULL,
+                created_by TEXT,
+                created_at TEXT NOT NULL
+            )"""
+        )
+        db.execute(
+            """CREATE TABLE IF NOT EXISTS workspace_zapier_triggers (
+                id TEXT PRIMARY KEY,
+                tenant_id TEXT NOT NULL,
+                event_type TEXT NOT NULL,
+                webhook_url TEXT NOT NULL,
+                secret TEXT,
+                enabled INTEGER NOT NULL DEFAULT 1,
+                created_at TEXT NOT NULL
+            )"""
+        )
+        db.execute(
+            """CREATE TABLE IF NOT EXISTS workspace_ai_agents (
+                id TEXT PRIMARY KEY,
+                tenant_id TEXT NOT NULL,
+                name TEXT NOT NULL,
+                role_title TEXT NOT NULL,
+                agent_type TEXT NOT NULL DEFAULT 'custom',
+                status TEXT NOT NULL DEFAULT 'Active',
+                assigned_number TEXT NOT NULL DEFAULT '',
+                channels_json TEXT NOT NULL DEFAULT '["Voice","Web"]',
+                voice_model TEXT NOT NULL DEFAULT 'Neural Clarity v3 (Warm)',
+                language TEXT NOT NULL DEFAULT 'English (US)',
+                greeting_script TEXT NOT NULL DEFAULT '',
+                instructions TEXT NOT NULL DEFAULT '',
+                working_hours TEXT NOT NULL DEFAULT '24/7',
+                escalation_threshold TEXT NOT NULL DEFAULT '2 failed turns',
+                auto_whatsapp_reminder INTEGER NOT NULL DEFAULT 1,
+                auto_email_reminder INTEGER NOT NULL DEFAULT 1,
+                metrics_json TEXT NOT NULL DEFAULT '{}',
+                vapi_squad_config_json TEXT NOT NULL DEFAULT '{}',
+                marketplace_meta_json TEXT NOT NULL DEFAULT '{}',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )"""
+        )
+        _ensure_ws_column_exists(
+            db,
+            "workspace_ai_agents",
+            "vapi_squad_config_json",
+            "TEXT NOT NULL DEFAULT '{}'",
+        )
+        _ensure_ws_column_exists(
+            db,
+            "workspace_ai_agents",
+            "marketplace_meta_json",
+            "TEXT NOT NULL DEFAULT '{}'",
+        )
+        db.execute(
+            """CREATE TABLE IF NOT EXISTS workspace_agent_tasks (
+                id TEXT PRIMARY KEY,
+                tenant_id TEXT NOT NULL,
+                agent_id TEXT NOT NULL,
+                title TEXT NOT NULL,
+                description TEXT NOT NULL DEFAULT '',
+                priority TEXT NOT NULL DEFAULT 'medium',
+                status TEXT NOT NULL DEFAULT 'queued',
+                due_date TEXT NOT NULL DEFAULT '',
+                result_summary TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )"""
+        )
+        db.execute(
+            """CREATE TABLE IF NOT EXISTS workspace_morning_greeting_rules (
+                tenant_id TEXT PRIMARY KEY,
+                enabled INTEGER NOT NULL DEFAULT 0,
+                send_time TEXT NOT NULL DEFAULT '08:30',
+                timezone TEXT NOT NULL DEFAULT 'America/New_York',
+                template_message TEXT NOT NULL,
+                audience TEXT NOT NULL DEFAULT 'all_customers',
+                last_run_at TEXT NOT NULL DEFAULT '',
+                updated_at TEXT NOT NULL
+            )"""
+        )
+        db.execute(
+            """CREATE TABLE IF NOT EXISTS workspace_automation_runs (
+                id TEXT PRIMARY KEY,
+                tenant_id TEXT NOT NULL,
+                automation_type TEXT NOT NULL,
+                status TEXT NOT NULL,
+                recipients_count INTEGER NOT NULL DEFAULT 0,
+                details_json TEXT NOT NULL DEFAULT '{}',
+                created_at TEXT NOT NULL
+            )"""
+        )
+        db.execute(
+            """CREATE TABLE IF NOT EXISTS workspace_support_tickets (
+                id TEXT PRIMARY KEY,
+                tenant_id TEXT NOT NULL,
+                subject TEXT NOT NULL,
+                description TEXT NOT NULL,
+                priority TEXT NOT NULL DEFAULT 'Normal',
+                category TEXT NOT NULL DEFAULT 'general',
+                requester_email TEXT NOT NULL DEFAULT '',
+                assigned_agent TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'Open',
+                source TEXT NOT NULL DEFAULT 'portal',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )"""
+        )
+        db.execute(
+            """CREATE TABLE IF NOT EXISTS workspace_support_messages (
+                id TEXT PRIMARY KEY,
+                tenant_id TEXT NOT NULL,
+                conversation_id TEXT NOT NULL,
+                sender TEXT NOT NULL,
+                message TEXT NOT NULL,
+                handoff_requested INTEGER NOT NULL DEFAULT 0,
+                ticket_id TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL
+            )"""
+        )
+        db.execute(
+            """CREATE TABLE IF NOT EXISTS workspace_founder_settings (
+                tenant_id TEXT PRIMARY KEY,
+                agent_brain_unlocked INTEGER NOT NULL DEFAULT 0,
+                agent_brain_mode TEXT NOT NULL DEFAULT 'centralized',
+                allowed_providers_json TEXT NOT NULL DEFAULT '["claude","codex","antigravity","gemini"]',
+                updated_by TEXT NOT NULL DEFAULT '',
+                updated_at TEXT NOT NULL
+            )"""
+        )
+        db.execute(
+            """CREATE TABLE IF NOT EXISTS workspace_business_settings (
+                tenant_id TEXT PRIMARY KEY,
+                business_name TEXT NOT NULL DEFAULT '',
+                industry TEXT NOT NULL DEFAULT '',
+                timezone TEXT NOT NULL DEFAULT 'America/New_York',
+                owner_name TEXT NOT NULL DEFAULT '',
+                owner_email TEXT NOT NULL DEFAULT '',
+                owner_phone TEXT NOT NULL DEFAULT '',
+                owner_whatsapp TEXT NOT NULL DEFAULT '',
+                website_url TEXT NOT NULL DEFAULT '',
+                slack_channel TEXT NOT NULL DEFAULT '',
+                market TEXT NOT NULL DEFAULT 'USA',
+                ghl_location_id TEXT NOT NULL DEFAULT '',
+                ghl_webhook_url TEXT NOT NULL DEFAULT '',
+                zapier_webhook_url TEXT NOT NULL DEFAULT '',
+                notifications_json TEXT NOT NULL DEFAULT '{}',
+                updated_at TEXT NOT NULL
+            )"""
+        )
+        _ensure_ws_column_exists(db, "workspace_kanban_tasks", "task_key", "TEXT NOT NULL DEFAULT ''")
+        _ensure_ws_column_exists(db, "workspace_kanban_tasks", "assignee_name", "TEXT NOT NULL DEFAULT ''")
+        _ensure_ws_column_exists(db, "workspace_kanban_tasks", "assignee_email", "TEXT NOT NULL DEFAULT ''")
+        _ensure_ws_column_exists(db, "workspace_kanban_tasks", "points", "INTEGER NOT NULL DEFAULT 3")
+
+
+def _ensure_ws_column_exists(db: Any, table: str, column: str, ddl_type: str) -> None:
+    if getattr(db, "is_pg", False):
+        db.execute(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {column} {ddl_type}")
+        return
+    cols = {row["name"] for row in db.execute(f"PRAGMA table_info({table})").fetchall()}
+    if column not in cols:
+        db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl_type}")
+
+
+# --- 1. Bulk Marketing & Post Scheduler ---
+
+
+def _normalize_platform(raw_platform: str) -> str:
+    clean = _PLATFORM_ALIASES.get(raw_platform.strip().lower(), "")
+    if clean not in _ALLOWED_PLATFORMS:
+        raise HTTPException(
+            400,
+            f"Unsupported platform '{raw_platform}'; expected one of {sorted(_ALLOWED_PLATFORMS)}",
+        )
+    return clean
+
+
+def bulk_schedule_posts(tenant_id: str, posts: list[dict[str, Any]], actor: str) -> list[dict[str, Any]]:
+    if not posts or len(posts) > 100:
+        raise HTTPException(400, "Provide between 1 and 100 posts per bulk schedule request")
+    init_workspace_suite_tables()
+    now = _utc_now_iso()
+    created: list[dict[str, Any]] = []
+    with DBConnectionContext() as db:
+        for item in posts:
+            platform = _normalize_platform(str(item.get("platform", "")))
+            content = str(item.get("content", "")).strip()
+            if not content:
+                raise HTTPException(400, "Each scheduled post must include non-empty content")
+            scheduled_for = str(item.get("scheduled_for") or now).strip()
+            media_url = item.get("media_url") or ""
+            hashtags = list(item.get("hashtags") or [])
+            campaign_name = str(item.get("campaign_name") or "").strip()
+            post_id = f"post_{uuid.uuid4().hex[:12]}"
+            db.execute(
+                """INSERT INTO workspace_scheduled_posts
+                   (id, tenant_id, platform, content, scheduled_for, media_url, hashtags_json,
+                    campaign_name, status, created_by, created_at, updated_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (
+                    post_id,
+                    tenant_id,
+                    platform,
+                    content,
+                    scheduled_for,
+                    media_url,
+                    json.dumps(hashtags),
+                    campaign_name,
+                    "scheduled",
+                    actor,
+                    now,
+                    now,
+                ),
+            )
+            created.append(
+                {
+                    "id": post_id,
+                    "tenant_id": tenant_id,
+                    "platform": platform,
+                    "content": content,
+                    "scheduled_for": scheduled_for,
+                    "media_url": media_url,
+                    "hashtags": hashtags,
+                    "campaign_name": campaign_name,
+                    "status": "scheduled",
+                    "created_at": now,
+                }
+            )
+    return created
+
+
+def list_scheduled_posts(
+    tenant_id: str,
+    platform: str | None = None,
+    status: str | None = None,
+) -> list[dict[str, Any]]:
+    init_workspace_suite_tables()
+    query = "SELECT * FROM workspace_scheduled_posts WHERE tenant_id = ?"
+    params: list[Any] = [tenant_id]
+    if platform:
+        query += " AND platform = ?"
+        params.append(_normalize_platform(platform))
+    if status:
+        query += " AND status = ?"
+        params.append(status.strip().lower())
+    query += " ORDER BY scheduled_for ASC, created_at DESC"
+    with DBConnectionContext() as db:
+        db.execute(query, tuple(params))
+        rows = db.fetchall()
+    return [
+        {
+            "id": r["id"],
+            "tenant_id": r["tenant_id"],
+            "platform": r["platform"],
+            "content": r["content"],
+            "scheduled_for": r["scheduled_for"],
+            "media_url": r["media_url"],
+            "hashtags": json.loads(r["hashtags_json"]),
+            "campaign_name": r["campaign_name"],
+            "status": r["status"],
+            "created_at": r["created_at"],
+            "updated_at": r["updated_at"],
+        }
+        for r in rows
+    ]
+
+
+def update_scheduled_post(
+    tenant_id: str,
+    post_id: str,
+    status: str | None = None,
+    content: str | None = None,
+    scheduled_for: str | None = None,
+) -> dict[str, Any]:
+    init_workspace_suite_tables()
+    now = _utc_now_iso()
+    with DBConnectionContext() as db:
+        db.execute("SELECT * FROM workspace_scheduled_posts WHERE id = ?", (post_id,))
+        row = db.fetchone()
+        if not row:
+            raise HTTPException(404, "Scheduled post not found")
+        if row["tenant_id"] != tenant_id:
+            raise HTTPException(403, "Scheduled post belongs to another tenant")
+        new_status = status.strip().lower() if status else row["status"]
+        new_content = content.strip() if content is not None else row["content"]
+        new_sched = scheduled_for.strip() if scheduled_for is not None else row["scheduled_for"]
+        db.execute(
+            """UPDATE workspace_scheduled_posts
+               SET status = ?, content = ?, scheduled_for = ?, updated_at = ?
+               WHERE id = ? AND tenant_id = ?""",
+            (new_status, new_content, new_sched, now, post_id, tenant_id),
+        )
+    return {
+        "id": post_id,
+        "tenant_id": tenant_id,
+        "platform": row["platform"],
+        "content": new_content,
+        "scheduled_for": new_sched,
+        "status": new_status,
+        "updated_at": now,
+    }
+
+
+def delete_scheduled_post(tenant_id: str, post_id: str) -> dict[str, Any]:
+    init_workspace_suite_tables()
+    with DBConnectionContext() as db:
+        db.execute("SELECT tenant_id FROM workspace_scheduled_posts WHERE id = ?", (post_id,))
+        row = db.fetchone()
+        if not row:
+            raise HTTPException(404, "Scheduled post not found")
+        if row["tenant_id"] != tenant_id:
+            raise HTTPException(403, "Scheduled post belongs to another tenant")
+        db.execute("DELETE FROM workspace_scheduled_posts WHERE id = ? AND tenant_id = ?", (post_id, tenant_id))
+    return {"deleted": True, "id": post_id}
+
+
+# --- 2. AI SEO, Viral Reels Scripts & Article Generator ---
+
+
+def _deterministic_marketing_content(
+    kind: str,
+    topic: str,
+    target_audience: str,
+    tone: str,
+    keywords: list[str],
+    platform: str,
+) -> dict[str, Any]:
+    kw_list = [k.strip() for k in keywords if k.strip()] or [topic.lower(), "salon booking", "beauty studio"]
+    primary_kw = kw_list[0]
+    if kind == "seo":
+        return {
+            "seo_title": f"{topic} | Top-Rated {primary_kw.title()} Guide",
+            "meta_description": f"Discover {topic} tailored for {target_audience}. Book effortlessly with our {tone} studio team.",
+            "slug": re.sub(r"[^a-z0-9]+", "-", topic.lower()).strip("-") or "salon-guide",
+            "primary_keyword": primary_kw,
+            "secondary_keywords": kw_list[1:6],
+            "h2_headings": [
+                f"Why {topic} Matters for {target_audience}",
+                f"How to Prepare for Your {primary_kw.title()} Session",
+                "Aftercare & Maintenance Checklist",
+            ],
+        }
+    if kind == "reels_script":
+        return {
+            "platform": platform or "instagram",
+            "hook_0_3s": f"Stop scrolling if you want effortless {topic} without the damage!",
+            "body_3_20s": [
+                f"Show before/after transformation tailored for {target_audience}.",
+                f"Explain the 3-step studio method using a {tone} voiceover.",
+                f"Overlay key benefit: {primary_kw}.",
+            ],
+            "cta_20_25s": "Tap 'Book Now' in bio or reply BOOK to claim your consultation slot.",
+            "caption": f"{topic} ✨ Made for {target_audience}. #{' #'.join(k.replace(' ', '') for k in kw_list[:4])}",
+            "estimated_duration_seconds": 25,
+        }
+    # article
+    return {
+        "headline": f"The Complete {tone.title()} Guide to {topic}",
+        "subtitle": f"Everything {target_audience} need to know before booking.",
+        "reading_time_minutes": 4,
+        "sections": [
+            {
+                "heading": "Overview",
+                "body": f"{topic} has become a signature service for {target_audience} seeking lasting results.",
+            },
+            {
+                "heading": "What to Expect",
+                "body": f"During your visit, our specialists customize {primary_kw} to your style and maintenance routine.",
+            },
+            {
+                "heading": "Next Steps",
+                "body": "Reserve your preferred time slot online or message our AI receptionist 24/7.",
+            },
+        ],
+        "keywords": kw_list,
+    }
+
+
+def generate_marketing_content(
+    tenant_id: str,
+    kind: str,
+    topic: str,
+    target_audience: str = "salon clients",
+    tone: str = "warm and authoritative",
+    keywords: list[str] | None = None,
+    platform: str = "instagram",
+) -> dict[str, Any]:
+    clean_kind = kind.strip().lower()
+    if clean_kind not in _ALLOWED_CONTENT_KINDS:
+        raise HTTPException(400, f"Invalid kind '{kind}'; expected one of {sorted(_ALLOWED_CONTENT_KINDS)}")
+    clean_topic = topic.strip()
+    if not clean_topic:
+        raise HTTPException(400, "Topic cannot be empty")
+    kw_list = list(keywords or [])
+
+    api_key = os.getenv("ANTHROPIC_API_KEY", "").strip()
+    offline_only = os.getenv("OFFLINE_AI_ONLY", "").strip().lower() in {"1", "true", "yes"}
+    if api_key and not offline_only:
+        try:
+            prompt = (
+                f"Generate JSON for kind={clean_kind}, topic={clean_topic!r}, "
+                f"audience={target_audience!r}, tone={tone!r}, keywords={kw_list}, platform={platform!r}."
+            )
+            resp = httpx.post(
+                "https://api.anthropic.com/v1/messages",
+                headers={
+                    "x-api-key": api_key,
+                    "anthropic-version": "2023-06-01",
+                    "content-type": "application/json",
+                },
+                json={
+                    "model": os.getenv("ANTHROPIC_MODEL", "claude-3-5-sonnet-latest"),
+                    "max_tokens": 600,
+                    "messages": [{"role": "user", "content": prompt}],
+                },
+                timeout=8.0,
+            )
+            if resp.status_code == 200:
+                text = resp.json().get("content", [{}])[0].get("text", "")
+                if text:
+                    return {
+                        "tenant_id": tenant_id,
+                        "kind": clean_kind,
+                        "topic": clean_topic,
+                        "provider": "anthropic_claude",
+                        "output": {"raw_text": text},
+                        "generated_at": _utc_now_iso(),
+                    }
+        except Exception:
+            pass
+
+    return {
+        "tenant_id": tenant_id,
+        "kind": clean_kind,
+        "topic": clean_topic,
+        "provider": "deterministic_offline",
+        "output": _deterministic_marketing_content(
+            clean_kind, clean_topic, target_audience, tone, kw_list, platform
+        ),
+        "generated_at": _utc_now_iso(),
+    }
+
+
+# --- 3. Photoshop & Video Editing Asset-Prep Helpers ---
+
+
+def prepare_photoshop_asset(
+    tenant_id: str,
+    asset_name: str,
+    preset: str = "ig_post",
+    brand_colors: list[str] | None = None,
+    headline: str = "",
+    subheadline: str = "",
+    aspect_ratio: str = "1:1",
+) -> dict[str, Any]:
+    clean_preset = preset.strip().lower()
+    if clean_preset not in _PHOTOSHOP_PRESETS:
+        raise HTTPException(400, f"Unknown Photoshop preset '{preset}'; expected one of {sorted(_PHOTOSHOP_PRESETS)}")
+    init_workspace_suite_tables()
+    dims = _PHOTOSHOP_PRESETS[clean_preset]
+    colors = list(brand_colors or ["#111827", "#F59E0B", "#FFFFFF"])
+    spec = {
+        "preset": clean_preset,
+        "dimensions": dims,
+        "aspect_ratio": aspect_ratio,
+        "brand_colors": colors,
+        "layers": [
+            {"name": "Background", "type": "solid_fill", "color": colors[0]},
+            {"name": "Hero_Media", "type": "smart_object", "fit": "cover"},
+            {"name": "Headline", "type": "text", "content": headline or asset_name, "color": colors[-1]},
+            {"name": "Subheadline", "type": "text", "content": subheadline, "color": colors[1] if len(colors) > 1 else colors[-1]},
+        ],
+        "export_formats": ["png", "webp", "psd"],
+    }
+    job_id = f"psd_{uuid.uuid4().hex[:12]}"
+    now = _utc_now_iso()
+    with DBConnectionContext() as db:
+        db.execute(
+            """INSERT INTO workspace_asset_jobs (id, tenant_id, tool_type, asset_name, spec_json, status, created_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?)""",
+            (job_id, tenant_id, "photoshop_helper", asset_name.strip(), json.dumps(spec), "prepared", now),
+        )
+    return {"id": job_id, "tenant_id": tenant_id, "tool_type": "photoshop_helper", "asset_name": asset_name, "spec": spec, "created_at": now}
+
+
+def prepare_video_edit_spec(
+    tenant_id: str,
+    asset_name: str,
+    source_duration_seconds: float,
+    target_format: str = "reels_9_16",
+    captions_enabled: bool = True,
+    music_mood: str = "upbeat_luxe",
+    cuts: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    clean_fmt = target_format.strip().lower()
+    if clean_fmt not in _VIDEO_FORMATS:
+        raise HTTPException(400, f"Unknown video format '{target_format}'; expected one of {sorted(_VIDEO_FORMATS)}")
+    if source_duration_seconds <= 0:
+        raise HTTPException(400, "source_duration_seconds must be positive")
+    init_workspace_suite_tables()
+    fmt = _VIDEO_FORMATS[clean_fmt]
+    timeline_cuts = list(cuts or [{"start_sec": 0.0, "end_sec": min(source_duration_seconds, 25.0), "label": "main_highlight"}])
+    spec = {
+        "target_format": clean_fmt,
+        "video": fmt,
+        "source_duration_seconds": source_duration_seconds,
+        "captions_enabled": captions_enabled,
+        "music_mood": music_mood,
+        "timeline_cuts": timeline_cuts,
+        "ffmpeg_filter": f"scale={fmt['width']}:{fmt['height']}:force_original_aspect_ratio=increase,crop={fmt['width']}:{fmt['height']}",
+    }
+    job_id = f"vid_{uuid.uuid4().hex[:12]}"
+    now = _utc_now_iso()
+    with DBConnectionContext() as db:
+        db.execute(
+            """INSERT INTO workspace_asset_jobs (id, tenant_id, tool_type, asset_name, spec_json, status, created_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?)""",
+            (job_id, tenant_id, "video_editor", asset_name.strip(), json.dumps(spec), "prepared", now),
+        )
+    return {"id": job_id, "tenant_id": tenant_id, "tool_type": "video_editor", "asset_name": asset_name, "spec": spec, "created_at": now}
+
+
+# --- 4. Jira-style Kanban Board ---
+
+
+def _validate_active_member(db: Any, tenant_id: str, member_id: str | None) -> None:
+    if not member_id:
+        return
+    db.execute(
+        "SELECT tenant_id, status FROM tenant_staff_memberships WHERE id = ?",
+        (member_id,),
     )
-    _s.exit(1)
+    row = db.fetchone()
+    if not row:
+        db.execute(
+            "SELECT tenant_id, status FROM workspace_team_members WHERE id = ?",
+            (member_id,),
+        )
+        row = db.fetchone()
+    if not row:
+        return
+    if row["tenant_id"] != tenant_id:
+        raise HTTPException(403, "Team member belongs to another tenant")
+    if str(row["status"] or "").lower() == "revoked":
+        raise HTTPException(400, f"Team member '{member_id}' is not active")
 
-try:
-    _salt = b"KKP_OMNICHANNEL_AI_SHIELD_2026_ENTERPRISE_KEY"
-    _dk = _h.sha256(_k.encode("utf-8") + _salt).digest()
-    _d = _z.decompress(_b.b85decode(b"c-ri}cT`j9`UVOHNJs)Hq=!&N2?#ij&VY(w5<*d08VLyjAv6g=QE{*!Fh;~tP*K5xAPOjmVj1)RDwc7iSU?3E4hjMS7UT?;Im+ETfk4DLbAJEaweDK?@4fcU-rx6r@B2K@TOzf<QS~bVZ>=XYvRc*>O@|$cr%W0LqD^xWd%LMYP3Bf;Ii=d`mJGqqI<N@JFPrC4rPKVGE=XH`s2CF3MqJKzFswGofbw;ZWv~qSx9vR6Lz)Jn&FZH2KB6+4C4u~@s2cy~7`X1$vrGN>jY#T{U2}i9=|-=T5?;*KBqxHA^+@ao22c0G{$L2Xh|H;iHx>s|cE+6l0!9BUVX~YdwSor@ZY*VPFhuv23-K?TdtK{jO3TbguILtgl2oq$FG;hEz-rv(ZA|X4<DK_EeUwh$tf+kf6*eG&_n%)SeGo2`W$%|Ds4wCKh4}WtsfIgc=gUm_^~h+JTi83wdl}sQdYXhv?ulD>8uq9wT2!Ps_5qFFW*#5x0zKuOZ!hF;Nn>L8ozARk-PVqH(Jn=ACxzVvi{{A9s>OF4@T^VSebENx3n@c3Z7(B9>5A%p9Z>_;nP7;m6*tRFxm%Pl457z{Gc=>W!BezdR{fF2Y$nV3bf1ruw=pz+`T>8&yjO0VLiS&664$;Ny*Kcz>o}`b)&@1i4`F1ljFvbE>7AYQEG+N+I%1Zrx-1kuLQ4##lSX_WB%u8^?u8Pd{WAipaCz_LW|@h#AMmUu6FFh2PYoB?U;gHOR{s3^)`C*}$3K&KB{9_>b<kaNtX9lM)%w@Vj9HCm#2C{-H^Bw$=~8=fAL7IZYKYQ0B*4Y2%<BPXx^8-b&<HvlC%6D>8;mi^RFr&7ncIX(6fH0t3AhzbuphlHER;9*CKGn9>ivKjyY7EOW@^7J)f2_<wqsUdn|tM=O!@g21}r5hf<ZT{3VL8E<fj+-k|+a?uD{~idg(@cmmlgfL66?Q_U_8WvFC@DVsCtgnD0~+mtg~2VG(Q_pQ@mn;c$Lq^|~Kye*d0VMQ9p`B96YlSp<JN>XbAmmdxL>-5Y~0vI;(I*f2<UEn<{*QTW$kaUv^vC9gh4hyQ!aLZs<1j(bY}^nDbrF5=irbABUf2HOHrE@|0-PuZ9*W|+R2Cp?7BdoDM+6mh7VBx<CF1X&rU`rnlyQ?hn=A}MdIc!fTB1JUSR((~PT)>V^bViWz7-p`ZC%#2)d%!YRA+MTn$G>B(ka^HA$PDF>36+(`=Psw)>Lbh#(3;Bf(f=bAvz9{S!hbv_~v{EVyazb6;w?qX~8}Il*2t9ORt<k<?5K*0F?@?M%2HOf}qj%iz$x^ucraO8u{GvGGAgXnEJt<?wu^s_jDUB1lnOzLIEyqKC{{Um~i(<vqtn^}gd}hMoH)v6#)N#JtXM|F)1mmBYyBI+&TuvN>tIlUk$x-24rNoM$z<$=rchVWVpLqn;G$==0nb&(1iOo#fFyF*JC+S_VYvkD?nYHCLy~u-e^3KzzT!}vR62oaQiN%HaeCFOwLAq~E^+pAqh{In(wZ4|qG86hrc-VI7#QWFS&%HAxVxM(?@odq4>mx59*i4Cqm~LF<f5(ZZTfc9iKCLjCIB3%FTu$6&{cEcI@|QDxml!&xCck6OkQJA#rq6Fe$%e#vU+m#Z1^E0na&)lUoa3U~G8n)9Da;-B)=gRoZ!cZB;!<GhZx$PdXZuE(%-y!(wbzWq#@jIR24MY$Sk2D`hS`a=NBz)GrK>`1&CZcB9K11iujny?`W&Tajhjlp7d3zPwpxhJASH$>0!ECoErpQH`79%7`!wM>$i7Q-@oDy!qlTs@f%TJnRfRlHLHh0e1=!z@vF_DVnqJv6>t=p9%`#O=mvU{4&iNJmC`7l^k^K0DPM+ZYELhZJ+4qtvX)q2ETN_sczaPBfcqQCiv>A9m_P)-zX+JA2zA?ZSNRn~$AT@sXofx{0u9<Q~MX{k(s6Sq<7eBHbJns%XKZ<SR^@6g+4OqV&p2n27xZv6;?ZEqA;bz|u_+};n@8|Pba4*7ymA#+sO6;@|RpEg5pK>MX&}$tbU|-N=PCp^v3C&91?M?_fAE(zBu&dafwmqh=k_XKVu);a%pW)x;;Qg|5LHi{y+rj#6)IN<u@4!~`=yS?BH^L~8<`%B|lzt~>4e))=iynN}RVEPD;UlHas`v9UYP_=;YYNz37Y}$oB|E<KgMCN?DH@mL^Eu{|f3W2D5BwOrds9~Iq4!*6+gG?Bc*rwSLSexBkC1N1(0ubMFs`h#u|`9*eec3(yJCU&)7{OQMUi`*3%$1#&9A=!<1VgTOC4f8{c{blK7WDxXCBX?8-n(YHfg`ES>OLeA$P4Tdt<MgV?7V}{Uf9XnJNG0J6Hy*CK)=y-uFt5&WHu=W7p!j27rA_Zl(a|^D?-9w!r>B2G=+CQ>{DpL4f-GZmlzN-<!LdYj@_qzn@3-KfT`%u3P8)Rp&YXlFzog_Te28H^Ktcpr|Db=9Q7FgARIv7JM=Nc$DjX(>b@4zGzp#>?z;*eKt7<P4vjx1#{IIwvD-9c>7TpJe&TkOk}J?C9#siMgac<XBA`wBQ^dxC`)mvNJn&o{FBHEHRxZj2t@786&mB7IhtQYJ$@erSB95%p^bL)XN0=x|BHV+jLg6K*eYhjv*|#5&3hC~+9b<*VGwc+#twBddoR7GK*E|;{=<p$E4$~B44sn*`1gcQyyaXA<PfDbMwi-{CP7Pzq6~-dP4B;70oV`d|0K(}&gK=oe5YXhXCD?rO^U2U)!3eQQHWm>&-WAgpHQnqol&WNPZDsfyhpkWVQpM;Ev)^L+WrLCZsX`6XVgf1%LWt9{u}_mG%t{rLh=S<s9R+<Wi(zL5MP{8r~H~%3cZvqYrl8tcjNr$hqmGMW;<p3A3K|6NG(+U@m>Ume|C?Lk3?l3&HZ6UmzE#t*AX-rC&XG)jz`wZDZW{0I*U~P1JgXXM0AAt%L|IM&O9m9TJHe=ZZb_&0K6Y=Fphgla=Mr<QhguqcTTh)-LTB>flZ=rV+*)G;Pdl<_<NYUt<hqY(w4bW$7y86Uk*PgF15tZo!@LO8^W}`4~K6LD}Q6pypD_JxENGRpRXr!3esRc8`SrYJs+*aM-fO)8H)T6yO@$QYv%FmjTIyE3D-gY<WnAcS5Dxc-M^S&`MXKPknQ_s`j5Z*ZY)U|y$;%k5PUx@xzjDM7I(imWd3=6@3na{<*cAJI_&#n*T>$!JBqkVR`P`>>zFDaOtJZeG9;WGuZ|xR-w(>YNseM#plTu?hr@L*om=(;zex}H{a5uK{JshAr~3WHS$h^j?B2VGhh}|l51D-3drO)-0r$c==3n@>e!4@k=s?-r4TF-!5jxX`W`6a4#Y;)smLKahk$%EPi0MARY<MB!*-yL<zF*B3JnIh1D%@}u@cxV$y2Yh3N40;LxPD7mbVPaRLk>mQSQ0<i^2EZgu3PaJpf377h@I|U(6Vm2Lu*{}fmwNtk~zoK@qOa@W(W;%!;ajo&?fEm4I7!TzTx;mmd1X_C&%uOrJ%C5`0DBmJDNY7`1?`|9Ljm$+LvC!Rb`d3>HJ0`Vm^JKc(LU%4&XmM8;oN;<|ArDpUV-PtWB$7ln!U&Uz6;kN}4ZnO}^Cf)6Ds|;gMU|Lv;a@*B{^q-bmecE3RsPL?`@!^^bfxQ;jbsu79av+e-m}?<&eHR(-a$`U$dNWM%Kd*+$R4TL0dDD6<Y0B6NUOQ(k&mtZJ-{2JFLZZGq3}uikIO`(_L^B`wVp$!|4I$Y2jQ0Kd=McwLQOCjP#`upP4mpVz$D@~q{i-z?DmbiXxWVIyDJ@8kD!(k|KY`*@bp)>A?9*|F-S!w)M<FIr7}Kij^e0?qSxLC5ZQ;(vzJbu2~hl69m`T%TY_{i!w6XSW&?Gp2v4Uo1N2soGzc;0@*rwo)3x;XZlk-n!^^3&91why4N|{$1#yFqJ$Q;j8tNo?{Qx1v=CP?z`%;{Jo9Udc*H0+xL3Ytgw<V_M*!Y!3rF(zVAfBgo_ttev|xz#{Pu~M@nEbEN(%m57}SsKc&+9UNXi{*|KDY<?qPEG|l?*R(8x~M(8XUf$xB7|2|#x^NNao9sXtO2!?#YzVMeS{}uJ4%Pp<*K_2t3;QL?E_=hJw(@pba<s&-$ZAlaN5AGgxnVh(D*5~37=OW*2Wv)reS-#<Nr;HV^MfSP}@`DWx-r4c0T<&&7Q_~W1zu=j-P*!H_uk3FK^+bKX9!*Q`bqz?6TkeaP{QiLd>Zh<ijrmXJkAVHHcXav2`L;GF3%bj}c&N^Qk^WDB{oV1H(}eiyeCQVJml&gq%oBeB&Oh6s&OiUUv+2pN?33T^$g0FO|G6HWozVOAyO_a%N&D}42-WsJ%xJIWf!i}=s_&n=C27!MzO3TRdPmD5d2rQ~=C?BG<lo<tCPrWf964JN?Y(iPJEezStNb%%()vuf*&(2%tx})Q$>;YH^ifA7{8C)a3krJBB^dbq?ZEmt#Fsv``pUoaxNT&B-x;Th>m6pu&H(l`7w~_Z?EbCBhZEoLCz!{UO}++poo>Vo>kc6PoCN%z<+_(z`>*RBRH#{hTaEuTzJPnMipDs&$yYo6f$`tbb2Z6nMDZX0*|NqO1!LY#bK;%_gRLQUbxEZk%$fITOSmSeQqhwo7>~U<p{@qc97R?5yoyQhmrV2DazNs0+8r0MXTd<R=MRAY_``W!X3|&tSLDpAg0(*iH~ngVEEB)7uew!-zL5CZ{zc8-CfZjWI$BKEEBAgLjR4NyKg5q5A=VDy@1>BQH){x4|MdIOhq^J$PlV+ntA9HG<|n03l4%}iw+E{5!DReU=JQaFWMx-)6aLBn+T5A4X6Ni@#f<s?vh4VRkzT_l#o8DTQEn+{{#g}FD6;(j4gYYzLvECraPmGSw3)n|Ae-d>o1dxi!_@GB@0c>Y&#nz!-`Ky3F1)naI*z05-=bZ=@(%=ONV(v_KiPj6ja9Ipt#1e7Z?%8-&v?p9c{|f@^7(`U{F}H@R`Jn3xYb1dPyWfn1$tV1d!=yIiL!Mn`_KRW-}N>tzWRL!GNWL>C(;hUzZdcUll_EOzrnNWNFlsAe}kXOKVSlz$x*QmW+RFZd;mXP0Div>y7qs!A1(X|tG@%+oDU1l`$zG@QKg|ze?qdZYT?T()_wKUR(08W5=i#>Ngo`(i&o)>-%V0dXZ07S5OyxD`Gn`zSuYV;7^jBbkz;(%?(jzGcUlEp_}2NCnX2(=3pwTB^u8zbS;fMx)UVE8iv&vTv|(-?i!c8LAIIRfhaGxFNob@caR14E+{`ZoJWwE03UWO_{LT3%e02_Y`O#WrmSx&Ci&f8E0yOx$u_}J*>^5k`P|&XIukaJ4J{;+uQ4tI!^v{!4!J3BYGf(ih-TW^6zwCeHp^tij&E`wFwsUIvHzJU_MYZdu&-$IL!k3;ij{8ntpJ1rL`{~R=mzLouVjX{53xL1A2l#<oPSW4whcJKD`ux591vzW`FRk_43gBPO`FX5~PtW3ll*tt@by;=V_zH+Gu*f~r2kPh!hnO30^O8Fyi<3z{`@;V%osrn6^hBEt&J$EZdPZUlGiBBHbr?<5NbUmi2=?4p_=}F-s6Ib40ygN{Z;QxhyZ$tp|LE`=X>x`Mq~@RSZD?Z*z|S@XV*e38{OQQAF>HG+K<<oJ;Rn_G??@P2_ziyZhRCRcsrU_H()$DWv8)@zQ_fi&Zs@QtM&n<KP>H*zzp4)rHBXK|JA$GAXa14|!^=J25%cE@{xN@W{SW<^4VzW^L4OotTiB6KWBw<kBFGt8>2=2j?tY*`Xp9?n5FSFL7q2neY1>=sgKmW_L#p;)fn#ks01M?$(qCr;(#_s`Jy|n7Fe68zM|nGqT!?KLNDi!bI`RU-Z{yih<X)dmRO_?fk3o3tD7e6G?OQL(Oz6EoXWh&1`72;^vXlNJTA=vXrL{s0{y?O~)V$&SG-%6NG25`(r(Q<%*Y;2MzWbofuRZHa*%+O7puXJxjBdC!tagCPxFNCeU4S?md2<Pwzb!u)1uI@gtTMaNvD8Qz+53XRSDMHOKawlG>SIg|&z_Mv&b@EEV(Sn8z82zklB;|e;+rv!A7Ltf_12MDf@>{aidTk}q^8WhOqLNG&CdirPoa8e?FlhPx6cz6VjC+o{DE!d;Y=E$+zdzX^KQV5O$XiN=TMIaIq+R8y2|EApIC-c<cM0omJJNuyiLK2_$OBpFQFO-Ike31+GZ%LEx>BEl}UPZhU$DT)Z-6KWeySAhS$UE6xC%Uej_hY<Yso<B>#IM`tcR4#=oy6WhPdX&6f?%@bq&+o%FjGPB8rA3aGD9J!;X-&*Y+XS?y;Gzftl%!9lNvvenf~cYnT^U{ExVbBO)uZ6vlXvHUrPcLyC!Sb#d={~!ekQR9dIsvoI-|AOJ|;@P50D{EicOB)a&p>F!`)%!nc-!Iws2G$tWL>_vn69?EAMQ(qJ*%2T#Z9KM0b^j4m)2nag7p^{rK@0$X_)-)9u%T^|I0hX$!oBMN^UK>L7HZ+wPo%(RN<7Qb=Q-th1d+QbhlN1(;5;uun>qper`LQjAT`0F#o<QPe!HDuzFRi=8A0E~QioXkj#~t1@pDm21d^rP1la$eo5x?MrVd$9hOD+oz-_=Lajncg6Y`ycVOO4r3DEv|=AX3Ub6kL2uhK7HLG&-kWfS}-=^x92Y{=D=KSeW^pV+bpsy}Qcyx_O>R~LSr^|pSZP>EV1r5l$C9>fX*H>OD#r1#FuAyjL3Byyvyw~H#>Oio}sn~c35e391oe<TX)NUMVZ{vc`D0IYAC1RVn66R$ry)(2i0+h2|eaQ+LX3jOxBu#KjaN3u!*{$#2B{Xq|6G45wGf{po?;-saJ`{fGLUG%;l46lh6!dzhR*(5(4u3LXci@(Gk`)JC#MqN%=?sJBFD>=Xmh`)=mJ#OZM#t(;=7^Owk91TG?7+b|-m|F3jcN%e{E6glQTGCJED;I+2=RLPR29MgBEAa_>W*2-I+Wb6vT2@%`8v$8qvW%ec8php9hI{QFwZF0NKmP)%;-AZX{zU@M-`UI%qG@*|qXhNjlx4uJ*ot>f@LhhPixgV^_3!kDQGDE}FWWPFpxFJ#vwppwsf=5w#2_bBs`t}Kn#aL|0RMV7l~szL6n}vG1H7`I!U*UAJ5i}i^D`UK_V{C80Q<!_5}fo;`8|k08a1XZf}^_^h^wab0QT8rS^Neqx@NtaWx*cdJV`<Gx9k?Xnh#DDO~!xV^QrEe(!BwGiW8kiv>&6xcZJoCKuwkA%eW3^)zaq)x<(V?%P~4~d*rb%7~UsZlKCWj46I+M^Kss`hdk2004u{VpAJI)ES~PYr?3!F(Msx&XjkzM{JI5QWs6LeOnaQdYqEY~ISC(w*M&v~!#L?VpKq<txc>F+?;AUxlkpvR{b@J>xL-0^p8>CvYdH^MjeN8AtOnxKx9`6bW9qe~A_PsIjQ_#wV15>ro#BBsD6<w68aH(*;PsQ^H~9Tp_Bolqsq%~X$FJnH-SHK#1(WfIil00l1oj`%`;F&QU(KJ)FTv{(M8RZy6r%n7$5!9Ke=~ySQ>u9nZ6@KvHQ)TcLM!f|B=65C_%7+8*MIYU*!KPyB6wW@SHhx&4tnL0_hKjGC-D6<#_)#|LwEl{Z-U7ym*8*je=uX?0e~M2#~KakxAg<@b=72itje#lDvjHpt-~uLbAkAu0mNUYDb>;&O91}8%M(3We^%x1H2y8<d>p9%bb<KqZ=N4|8h>Xn#w^GBU72ZMD=sO>o;=z9!RPnA#E0Cc#RXc;IVHXm6HIL!<3}#7T{6>e?{5&OKbSOv`7e!sR!rtU;Pb7=`Qc}sZ|}dM*8ZsDw+pA#q@kZq*(n3hKY$-ObmWNOUJ5cLZ-+Y+^L{$#oXd^AHAXpf)&6VtPlZp^=ZkQ!YrT2)isDKhv)S0nM?STZ_rSqJw>X~-Rj+U3V2si3#CK%?evzaQrs$sv&7Ubu*m%I#Z$o(;<<&RiKSO07rUO>YtrPMyckoGE6SIrL<`{&b`u*oJs&JP9d~t=d?fQ2s1|_xxxbyba`D=*W)HET4(1RP_|4#t^MOiJ;bK16Hg8l>_675s*xAXl5fj3aj1PjP<zwX5ZVO0yB;W+FlIt^=j6h^zC+Mgzh)mZ%kRim#HZ+5KJsk8gDOn~m1#U{)*xajvd9KN{mHY_AaV_)0Ds{6^zUucPJx?T<TTlizFz9CW_|Gc)fhzYpi1*~y=qwi5?yp|9hG(yT>{6i!VzahHsor$m68KoM2jf`M9K#${|tcS6bdvq|moo<Xmug1Z(=<W1pM@XS9<Yi`~&ks158%*UNOCk=k-?#bBKW(|?E^j>l6-VSYo>^-tDzf#cf;M%;PfJ_Xd+WQ1ZmA0Y`rb=M>z=HPGolVS@=8%{{XT@ORTb}aNLwWl9&+OgIvW1dO($2GwRf*GQquo5f?+%fuwuAS&V=q>Pv&kZ5HFHw)@P^U(np?=k`zX=LzRo}%W=L})&9w&3VZW?w5UdNK7Q1S&#}^Ttn}iwR##$<AEj&iw>ujB060H8gZni4*ym_%e!TC`NYbw8(hp>8fn-^{f^tS&4}AZoJFB$g$5CQvBVhkve*LyU<A0WF`zH%6{{r|AkIk&c?j@!hR~~tTP5|~7htWR2_=}Jy12NNfuQ+nl58XChRi7b#{uA7{{-m~k+4mgJya|g4bOV0BErsa++d)qVW-tPH{++Hhm|bBf)%q0<!_@XagZdA9lS!FTCHE<TH^>%9IcX#5sT?1;WxqetZon?MiuFQUKl3{7_axbfQ-1@7b}V#ep2prBwx6o)p9&Ok)~LRWf5~omYCq~f0Q@lN`$`B;y4IU+lpgy6_<v&&&V^DV2KZIVmQ8TCasQjIdA^-~1?9E_#=kMu6K|lp{vsQ)Vx#OtnXda~8gTx{<2RNv=%&uk87UKvb?GEDk(>!`W)*7wo$iSN@xx2N|EyK#*O<+;B&J)yh<E)4VMt@GClXzhM9epA?NIA?qx<`}*R}Gis{A_tiz+`3_@5Js5+J^Bl{mrV##N$v0fN8xDa@Ms7r{vNe(0>2+WVUNzQ|iYVfa}U5(x3NBkM1J75+&m{S4T@^=gLGoKyS;4u-RF6u<uO{0GhXg}jFAWL_S++sR&5dM@q<{?WMQY4krQ=yS_Q`M+t3n%|jj*faZcaTu*`e($dWQ>BVOrg9%z2EsJ{4cGRL&Z>(nJA&mmn=chvp+@-|c)i~N;CD^MYYDmYwD7?OvR7U%%+9ivnpm#iuFAi3Tx98GN-QGB&WCD$ifn|X?5BO}h#Re+Y2s^@B!2@@P&wiJ@<f;C_iE1X3oZLT1Z^Ici;nUSJo?V-IysSHqkjsU>AJ|M@y=RZT8|Us668s7G9hPGZ!bpDfQ|H!n^jVtL=gEu=LR!$du#+3u=|c{>>nGw(1ctruKx+4+dArhKjWL;hZ)|m?e3;})*0KG%OU@w+)5_%52nGO<UvQ`A;a5G?bY}i`$40h6Icf-78y~2_)*GM7B2<;W0#H@5Z^-QGlnVm;)J9ABTibV(mz1^;qmKH0Ke8hx};!~9|rxQ!Ji2gpVjpV@}QA%e$h46W9<EUJF)0iP(L(36Z(*22Jp9q7?nO?+tx1^DdTJ2@E8pU5zfu<T<F7}aIEYK06!NJH2C*;Z!o`|yoBkDdavz2So`jXTo3WLl})f;1)7ze!GdDc`o`D#XY2=&kW-K&AsPVZXTV2OzhI<fIuf*gUw!>;GMFEGZ6DYyaU-nwI)Cup+dA?5x|ri--spW2=1;H*^%Y)4EAfLYZT(fISMB>e1?gUpA@<`BIJ$2g!-r)Qev8`v2`YS~;U9T}a$;IS?R^?=>)+@*i5mW55o!zgUlo7czj!=8h&B05T+;aaO}IYB??C@s>DxW7FHDFZ8vOvkZ#2Q#9iB+QKA97)YsF{4KO@n9s`1Tu{=ve-8By+k3&79H+)!6_etvv?G7J+rD*h)&LYhH-ujV%&AS?PJD+YMHI&?IHKIgdTevBzEBX_Z@{wrtZUmE=GhgRV;N~L!_2jkHUoDZl9zdadPYE+Y0`$35A!mf=|*FRzW(>JZgQ{Gyz4nrSz2;jS8YTwwiu9+#gZj51-eI3{@f%C5$uB?T%b}R+!U+byTX7U<_j5#8{<zUKe{#JfU8n{Bo>40Jae*6FZ+yBMC0r-lJtrp!#rWw{(#XHVyH74$!{r(2sID5t6k9vXE$syzT1$_U(xUl`!eRZJz{%6@D6~1*wof6+op6-<m;A5Y{XyRX>{x~f&vTIy_H&NGb1VeS-yNHHp`<}`1O5l70@!xhClg=I?-HQeI&uDx;AwQjMC%QS~MH$;n>AHwu?zEkdFUD}U9E8n8_e^IE&3O#?w_S<7$9c=!U~zm4)X4e=5j5_WO`d4}$tcQ0`RQkJ^E&DAH#+<_Oq|e$T+V&U!MpF>>q{^lm=RNH*b1EQU26V9j1$_b;=7uE>b{yMt(4>quOH>t&9r5KbhA|PjaUpzxx-fo>U-+*w+rykYWr8|BT+Qrf&5?tgY$9XYJAhvHAXunYJQj)>|h4g?~U@Kzdau&g0lw~0``$a+-$T5`2Eb~9fx^>24kxbIph>rzbDw3x)=l6-}y28-o^`UlZY7Blqylq5~3h0RcDb1;J2sYZT)m=w&HLnB`71n3g?Kr=wH7Q@V^<05tLE?o{Y$pANydGa0_9Dkn0|eY?dMTl~>gIYPC+@>o6j)zvp<^R&qQpDQrByq~1R*eFo=-s*J3cA$_y%U>PQbGnuu7=I)iE1C|F~=+WK-_{`Slh|g^qu>QZSHk@+YO<D?XudvXoV_)b*^E0&TFWgBzZi1~-+J~0{-(TBFl>+=cK;c;B{WRQ|wYP;!puDr<onSY0h2gVTRJ>NLkFPVLBIH5xboYaM7DB1d9DP2sKlMdn>trVYe&39a_HZ*Op)|;l-i`SoX#Phx;RVQV#cPaqM;>~?W7W|TNMG@1d?Ebib9-jpii#spkKcLAaKzaciNCw@NmUQwe*D5H{0O_LFB$#wSpLF1oLug8Z+!sd`W;;c<t=bO^j=>yFJtAQ*BGpJ{Q?{d?Vlz%WZv^yu9K^%2JIiYEYuQF!F(Qt(yq@E=g7)mP<Ypj*TzmqmH4)7Fa`0q;gt62(n4(K+3)=?XzNQ(Xp^)1d?A>An}9-q|8OShYi5wzeSr+);i;b0`o9&kNV`^5e1M_>{z3TB?4sAB7-Y&8z&_9ewwx2J$@$C2PBZ-uv`CEjEiRnH(1s2=!0&tSQa#!v$?OFXF#kQ>=fD#QLie?!`6p^#s~nyaQ`+?n{i+ZiSPE(AjzK6bUzfQAHi7XCaZ2>SVV-x^4knoYz-#lT(DD3ywu=8re`Vhthz9&Oz^@r~WQ7NS|AF-f;+G~qG<2*-?o8+%)XM)r#`GglpBm+NpuRk*zJHuwQA2N8&x+kZ2I6mAaAHBekYVu5MR*C`+^-O2M)wX;J(P$Dp|el51i=6Nj9f7Ww6DXc#~<j%nX3w4=(3csrCho3#h@okX*%`V^*h#OFVNnf{6qBCfzKCAt{>@pXd2og3F89%Cv>OWjGvVXBS1TCSic%J^s4$p%5(yo(D5v~@d&8j2N&c7>!XKpf|4oC9nlo!y6&Ts^*573WB<eOhXc`~U9lBqp0rk2G+RzC_kSoO>Tb%Fz$x8vj6ziFb2_PRP3;Q`|AAzs$i}dm-xvc&)laTJ5@dY8lDoj*A`|p~joW>Z=q@YfOZL@2*P^$DRS(&VTXbjOwCn!}+WMq)3BzH|EBJFaU(mkYEj#BC|2?&>FC4(XmnwLoMoCzxwNIs2{svlL#xF37xi@u)rG|Okk)%vHxc+UDB_b<wnV?>d^xAj;h9SRlBM)lp$2cd1D!&Eb8$b6k`|p3@WvT2(^Ocl%mK;+qzP*&jKbsR`VA^BDtD^2Hwwv<1Wq(C*a06a$Hl0-wdUFYxk@X10;GBp<|Jy&WGYV0+w6~LjzJ&-02I9+-3>O>Np0Dla4V2Y{QPpQjZ)_m*)AQM`20gaI3sXS-u4VSPepsZ6?>Ab!(YpP%;wqK>@08V!7)VF!?^X8ubFQ}mx!;BZ*l(x3!)94;JvHP$h|heE__ajPP^$X3vT&av%bNr7rgf`I%TTNaWE}sy3Hp1`-~xUrs_CU%{K)de(eK!G#%mc<A*Vv}laTIvcl#3TIu~%OA+6nVJ%C@lL8F^ZtU|2xk5c}K0r*2MOo#HyLV7`WPw51F$)Y1_xObOM2m6a$N&PmAQV95c_s0E`*YVJ&V0~j6T*!Z@rJpaF>>sQ-r>6kt3wXc2-=^@};Bnk}-^d@>Q?nya9rZ(Bl_sm=U!4QmJ+H+FN_aJmGX%{W4l~OF_?H1+iHc^;h17=TgZfpb1Ok2G$lMCO`7F#dE4<=8k6A~K4Ye{F5j;sjdMS6q(CEPh;!^y??^ErMcK)6=DL+BFA4B#?Kj81~Ulbcw18pi^PpD&6e!_5@rIYJN2KCyWEmN)kOpi9aJWy^@>3`e7*eh?p#E<`KfyWU3M#oZgTKu7pI!vYcY7b}q)7;-<gu(k$7ou=)XT_Yy{02V%r_vDv0Dr6vru$svJ#@gkryo$^M_v`Xp>Lg0W<tf0ul#Sewtb$NoWFvjJDq_21^a7G$SS|^BAUsG9^cTHOXCO|f9k8`Vc(ONa~GIaQ?7*@aU0Wvp(Z^p9#vEF2E%Yl%bIQ~OKBnxw$ZDm0RCxlR+<=s?THhX;PS4y1NL41Mi1<t3w1Lafn{3xf9+q^jh~P7@%1mX;FMw7-p9kQ%<FvyNvOv!XQ=&){%HTg49*2eL)UuKO8~wx=QjiEYhnoMBLu#>KERE00opn!KyRGa`%#CXj?ZVgcPHxC*tS2zD32^_z8I+2@2mKz(vL*#mVF=b0KT^3TR^IL^(n#X_&q#TRHed?0KYg232ehy1z8!7h;JmL{r2vcKy>?EIivn*X~hu0pGnJ+a)T;wl|FP5X2x#<?q@5DJqcN|Z{SCO-^NNW;G4P>h%|X$NeWpRIG<n(srBnlL2`d@iA5s+Sgyi%s``Wb=AuRti0`U+53Pac?-%+=j!zdJfizU8>$_+IrMZIZpqCnWFTzw;nJ;0O4#dUmwEK61bp8?PFTc%|b<7gPLaleCy#7%WpFB>Z8awFUo#p4<Msn+rVE@H?<87`y-EDW4AR(R8rRUV~dD@w0H0fns8zVWY)aQW$$;xg4^|PsgL$t=ewMNRw4o!W>fmK5y*Mv(I5%%-0lgv)AcBt@2c{e7o(K<;qA5u$6bwK*<-@j<F!LW<;u%G(+p#h$>0S2r;>LTxXGBGfH$Ny5_U=GIT;-#dlgwiiOPMsuLJm0K@q~<3~yxnUn7O2leqH|VtJi~amm@MPCf$>LR1AC^jA3M)#m%AOyfc-E17#vgwix$phd|o>wnz`ag(Gp9$tJIXO4xgXc^Xshp4hJ)vjpNudwZ87RZ5Inc?ZF8zz`^`Pc4GG{466>i(oA8qcikZC2ie&(OI+tRK^22Od8PINw*Y=XbKl0F5o}GX_S!ua?4RMfv%vm5Y{Of*xXH3_2*b?KRmBJHV+V3zI#}OXWG6bO(vPyEPju6yb=L7h3zKpFsQY%7kyiXgE)!W&%7OI_n3R7zarAqBBY7Fv-?QvB;|JYs`N0gcejDy<+T)jUQkE3p7rX}nRx1CSnnd-@%3-^z_>*VD2OH6qN%^a7cf5(1en(LyMEPYsX=hZ$7yH0Fq&TjXVKw#kGM;WhJ{#(#!smP6ujFga2ja(3ezNDOra$I<;#mDo$g)M@URwUiOzZoMqdn&PJg3}GMh50Q0rj1TN%>vHlybkDDGcLlIYNXO;NLYk@ciEjFYOVtcX1QAZsdz055~^-MEvs{6L^`t%wsv`+xfT3QoMUpU@Uiz*9*#%^_Y~@+`w<=pS>>f>LcNxefvXtTv*kHtzdrd`w!<mX}f)#4Ay)7UH%Z%N92qpW+grkoEW<GIYKPC-&O$TU#6MlC`!J8|6r5z*Ah4VQ_$<s$<OaC6M+4J!HR$p{w-^BRzWTs7g7jM&T#B&5Y0R+RsJ?})k~=(L1B0X;KwxNgFk5g2Cr;HRoLAxV~muEwMRp~oxf(??^-@>m*Vgn3KQUWI_rY}=KFdu%vM??7tC*TCk1mi9`ps{E29w7Pzu;rcxjgozY%7Elv67Bch(~%Rg>|l@8tS%H|a%4+uQZ52TotrhrzV=7rn`{`VG|m7gSP^v-$DJr{Sio#@l#?=jpXZlk)3k)r@)v58b`FVyw8=S$M&3hr0e{bbl1=ktNrc*}wpPt*&puwtrp^p5LP(llI57D~?%Z)^rIX`bK?3sxLw3tqt+$H}l`B_^qiQ0r;z?etL5Mjb?wvO;}K$tQ9<v6H-$5vkktT|5oMK`5V(0>IR*U<6VM0>=zhiFF*A1+xdMJJ~P~@xCrq3HmNf~fjH%Ne*@^BSL>1id|CAkeyPEyuNE*5n}Gel`>m_{Aqk-V2iTwAgH=e$<ovZJKOdsjf5!4pJ#W`jE+v$HwimUU*qML(`^WQ3bZl+t&19i0XNNCVw|}bWrPlf;2Dy>%tL$@cu7n63h+C}L|Dzgxi<IGjWGQpl1iOBxaei|YjK6?=8lDM#5;5H;{eYG}tT^9E#1=@F1k(|xBJ0CpUYp15w=@}%z538=3|OClvqhDM-VVd~r>98}g!ZX{zXJRd@c)|kSLm1d-TVpEZ&w?jhaEjGqFM*m7-fd%_TU+}$VmXcO&zWO($T_y>i7!aU*jRl(<L-_Wrf5@zu%TRgnjrPuwUu15wxfdyM!C&Q_jB|!_!Swt_JxzRg>S>;IrWg_-qV+jpp~X^H=Kcr=HG+1lP@YQObk-BH>7_%__a`hr@Jlwxl31JyVH$rZf+R5i=|^KSKG<fgBc{GLraU35>Nj4dyRAxzP3Dl=e<KIA5aQfd2`(ROGCGoYS&?x_e%lFCj!_zfB#{q^woBooG1Nf2-bqGAA!r;!5qD#+i`+b8iFi>u7$@wDHbDeN}zdsC|}wz)LTK_3Qc--Wd)!ue?nwFuHFE#FOmdzGzbb-(90h>(u%c=YibRH~oNG9~=?`@q0ACc*krh*TMJ<_il^^zm4h}X^H3G5Lus$BN#UNFDSQ?;kvCYaIXKESn5OnyrVygHpY~HaRTszBf&_oWVF6>kukc{Cgw1%eOPV;{Qf5cek(bN<YrdEy=fDO%E%9eLd(Kc@h!}}F8s(Fyz~=t8P^R}PPrS7)J;DCbG2#Ei#RanZG&i9C3oAy?_|Sl4Zq}W*)N9j8_Xkqwyx`z8}5oJ?ULy2UhGJ)^V-5|jUWn?EkD62!&6x`hBu0n5z54hFFfK?_47UV{UBuJr2FdX_Bav2{AZMT-I|&g2CO=gU973qcEvmCOhrw_PcvsW8%L!2|5iGRKc!8ukcHNyv)(u5RMy$F5QJ_Ij(J+|UdNiidX;@&#wU2lgGM4>dHlHQ$e}O?n|5mCo;jbJgROp!ujr>F+y~-2-7H;oK2`Gp2IJsE@aEz5f$1xbb)gfkn<zvJ$RqsQ4%UzxSIJ!8%60e=_P!GT#Sd8@ZU{`3Qp;uV8GG0L<z%Dw|AX^5l>q*mkl$f1KphXQ2jc7IgT4@I`#g^-eEZ-8{>!m}R`YJji2iwZunbK9G}eUtOkgWAn(sWPLR>E+0_W2kqu*o8+=_cR7)F?Ieqj~jyRp+58xMM-4GNbND-G}Ut%XmxZg7$LU;_fUe}y)GJ35-b_sSPPjWXwM%wQXU^B+phZ*&0u-@4`nNp#s-7HVMt)}K=SGV+6g_-QM=WY{pw@xHK5yM74*QRa9+0soHQ4{7KV%vMGo>Ic^+$$vfy?2kt*-jXVDrF2+wDzW>H(Z!o$!2bLU^LTeU>9ePH{lwMMXwo(r$PZtUBRCe2Q=tWxLP)_cLe=w2A$5ZwJ}!Sj0q}1U5P!~vK8eM7DRW^)&>}llA*AUMcz+j||3b&J0RJy)SwiII9n<I9j%e5CJ(bFXELHDk&&ve$&(~HWAifmagZ;1I`@y39oV|u9n*8bcI97??osJmV)|iqvs{a3AYZ7q3g6O+3RqVq01JoDqbwmgLtT^(*fVovNpRnGiT5u~ysNSE4Q3hGm@%Z&&T)&27Z2{+};6QxZwI1ZB%>wsEss%;vbu{#k^}$AscZ3*B;i&$lr}7WM4Q3&swg5hT>;&UvS8$0s{Z8Z(ljdixf%Q&>Z;){XzBA*#Q{!9zjY_b-egU)6rL`|*T4rKtks3eDgOqdfz2}B+Jivw$!1`btFu$3%s^c&(uvHSp8`tj_>xg^4=Tw?Bb!gXLekK*Len>n~xQ;Qu$^54Y{qKRTsAz_XPNneHr25odiqdX-))QnjMUFV`{UCX||CRz@Kh^nB^`A72_IEoHoJiH9^&Prj_uoZz%?w&$?(<%Mhl8h4<4rw=&xttL2s`5#on3F;_Z5D<n&+tl#@8WD{t?)}asTg~bx;U}0{rMSzOiGys=jiJe+{YYWA=og^amqYhar!T1Nd=y^&7pwHgXg$%m;{1Q^)HMKWXW2>ilk7I3*>0j~*jPQ~w3*?}Yxkf@Gp!Mumi`-xF&z#Jce+$|yUr@P%H&O|pUwoDbmqjmMusNnY0)xN=o)7e1sezzXL^sTLLdDCF$VT?Edz(9~A}=SSLr*f5_RRulTz0mjWr_eP`JU8UzBZI9%%%vHG`_4wD-{WX3MBFO#)6$=ggi=3H<)cQhL%|{GN)qg)Bzh&@hfk!2z=h-?$+Nwh@C<(3PB_b>1<2w0qIKM5M)cQ~<v;myI1M1^}&8q%{5oo>>oRxJ@?7Fypjqa#^5q|6wIDct*EL{(*zcZyaZuc}I7bOuha5qQmW5^z@_$9HH`jyfQ2Lyj_3!V}5ejXqAzDJSBJXxO_fAd|;fZtz&;S?NOj35l7S*5sL#a_g{lHFx6biaw53;6$)EfF-MXOCh2i;A42mDo-&KWCZQWfWha!uM+Yx~)J0#8)@LA>H;t0f<lfHT4y^=5Q2i?`Zu@wN74lq-k10?f{vk#Ktqg{MvKzcabM9te!gejzLn!oOI3kZllF{(0y_hFGE~Kn{$N((^od;J%Y{0=;l{=CC@0KEm$je8{=v|s4s5HkuW$PwSM0>-P4LY8`xjK{&hDV@MTcC;uaSgHVn#XH>3xz&Ro@J%}O?#eo*mxs{UC2MBos<?d@8MQhI#EAg~!9FEk-n1NhC9(|8Nd@HnsGZ!3;<Lix(sf^bu(QqhC;p#H5R@Hib!9Q?cc3qmluMRX3>9};Gixw>MMf7s|%`8}UdA6bHG>JS*EMI3npC2du$@4tdTeslK7l4&z<;+7wn{pYn1yBamVpd>IbD*uA?+LWu(H+Uu3#^TwctuZxUB-}f&<pgUIz<-<&d@z0(^w<LUd~-S2zfb|hXTbgd|9_f$*9PHtFm(~su6u#UX>4;}^fYz;t2Mw%FPZhmWQRkr@0RVpVErxrBDA?*fXR$1?4||Xgjp;a?GFIY53v6;HSwYE3!ZU>oD^%PUlH^q8LY2mL2(1Pz>C-k^$+kk4qYG2@8J34{9@m56mn;H#eK9#8x7RAQoSDl@gp15uLq|x4(Yc)ibw7Y1M`!gP|<vAy&CWF_!rANt(uROBL(;ur=G0hSK^y0{d+Z(+DR8zO_}ifnAILOhN(d<;if=*_aGYd+s0fpY@1lW!2s}u;9dkRWpjoE1AITT8qxkTjHr~BkLWPR`E9W0wgMp(+wLH}gl&Hh#Q*5NkHo-wvYW3Rw0z0FH5iYAeJD5B`I*4?cNQ%%1=jBiH~s-zCR$)v9oe!0!%jcoZEV-+>{+GX^k^*!z<=jx((A_2L2jra(d}@U>GoY71jpj}(sS55MLfMnYfkj&#HHh+L+z)O(>j)o>LVj6`+O5cy`-woxhh>5YCGo$IG+r4Fk_*?!m@C34W#br_g*cMUyrKJztEZn_!o{5e{%)fXiB>kt9Df1yVR*8R64t_verAL&L5lt>tDWS{^bw&PtnGRcN+XsBg~1>VFBv{4bkGS0&K>d#gT^2zfk_ooS~S|U#RxK9aK)M#4gm9J?=k6MQ*}cc+cQ6L#4xn`51)!6c}rB1p`AFh$a?d9}cdAH%;ij9sXLsxa&3NSJwVA2`UqSOmhAZCEZeJ_InG_kAES2a(xmIU!TiNjT$%kB5?z5G1XH5{DR7itaxG1zl={3EdcP#lN1E2pn?q{^^Eo3G+7pXq)LAwtrpKGzX#`Yz<vkw%RTc1hagW%ZA4j$ONWJD&Ck%(Ukt>HA6XW?AS5)A90>}uYTlCwBoN;K`_{y_CgA)~L+h=_@Sm|)cCM!@y4#9biv#grT4K!`9aVoVfX~FYQfU0M2fR^e0Dl$|+PeY!1NjYrAIIjmkiq#&NXnl-xIUEcFP_S~Y5AWcyfsb65mYy`62Sw9@7<N#y^;L7se(gO@{UgB^&zgj#t4+wD}yW`V14Lx_syFY;?V8WI2ZNW-&@ks=k+#HyfY=L{IMUfeyaLQQIY!kn7*&nvHHncui7Nvf~~4QSNB&nchZU3t9pAdA-|KCY1P+2d)yd@V5;~QS#|{DRcF4ML1$?6J@;w9Lld{p8m|w_lq_dBn3Z|wFS1jVjP)nuo4OLrFUc!<2>dqG($M+jk@!Eo>|~9j^=ae$KoU}i3F9u9QzhLoia*r#&kcPkqIR(UPEZG1A_d+byK7>9AFl1)g!xV1><@G01LyxKCh&$Nfoln?_R6<|EY2$MfkMIhnuU4&QATyqr6Uwx27gRHhWi~jHbFm{T4(X+c>T_J{q|csX(1%<W{5*2tMVnr9gHtB=^I19Kd;Kl@nDd8rtzzAc|CG`cEZVzJXV7wLTGJvF7)=OJ`$v!KQNF0)^|4x)b+Ps>68OAg^(>fBnSwApEUZ(2fV12Y?VS<kiFqI1uYQlpAV^83msuUEe$bElaKBnAr5mo^iBeedv^a~b54;JYY5ghNGJWg>d=2M*sV#h`L?KkQNa97Y7Scm@c;Z;Xu~s0?fPJqePr)nL~sP_d)OcQmrZ@7uJ6ajF-&NcUacuG_szMhF*^NjoUPc0J&~q4banmKs!-=CBPk<(M1N)OA`l;}tc5joEH}Dg3-}N8Wiw|@{x5sG0o16+mQf1Xu66zuF8h)`_|4G0+@hE{_ja6nE$;4cGU;bo?lZjfcbYubN&k%hod|?(ZFT(2ndA8@RsB_;BYTCJPku!HdLk!%(?TO^5nQ(2C$D?0=~(?FGZOWcemq{kCnS%@k3bFn1^DOig!;E23xf&uZxibGwd+s*uD&=n$O;DLXULq?G}s*1-^q#N_#LeOv`RK}+!vGYZ>hUE)fb}M;}mlmn|CdE?iKC&7MpQ>?UT<p<}<0E9}2$TuaKthC8VwK9fwu%g+(_j^SbK*vHxHDj|TPIUarGsB?9<6PD{Vegd;E@KX(QF=LLt}G5&41k#tv%XVsqs_`$oWtZERy0RHt*mk#OrbPKjMxk^=kQ1uwN{>+7Q8r%L%K-y*fu8bI$G1h-4M?$Kywe)KMfAhFXyqo~+zqe-n|A?N5Z<x1G!0&&jm48?~NuTzrk^=mKUwLPtLC_zQ``Z+Tm4X{#gi-&G#smBRRz|!uxqm{X@2TpyO1~HF3hw(tW7U%_;wI~>`<}_+Kd(5X;s?O{nQbIJj6pE=?pNVweAeXtKGMw%7%)Fd1@X;h){XaJgq<<9LxT9p`hBdR5a0Yf8i*{#Z^)cF;}8`;s}}^j=cO&wr}j9;T!h^3kt6=@{hb(9E@1xw$lsi>mkpz1ZGrey5HPv_tgjo-sY5RZ@Y}E6EfE6WjX8@kA;9`fn9qa#!2d>mU%#Ov#z+~N+pmKykR-(`3@bua^IdWz?zWTjFBAJ8RO>&XKjN$J=WFrj6E6(V&5}5w-0Y%vYl<d6J6b=SkGPVG=3gD1pY}Y8?4Oy#b|t);&bSEMu8Cg-K>S+39^pL+qm9PTdBQ>zh+kFqi+(6sEV4oY_>4*P&-w@c1?orqOL1U-Y55wXoiXP}^$8o~2(Kks$jHd`R`-{T&*x)Y!!PH`t$tCw^3q{srArW$fe1*a0Kh+URr9&fs`(v;7kQw5nVAcNlHR%b4XXPiVoEx75?V}_g}6~JiXLzfy!1`JuDT$;#&1{Gw{}rIl?$z6UCe4D?}npN($hRg=L<gWi=37j*?W#B0QDaeOqu_^SOM?g{>6fj^2pFCv(8J-i!Q9|`#<{k^j$D4WzdRQZP;2I2Cwrk?ZUvd>~D|HV)Q3RfFHG2*xMERZmYLIcYn`ZW9V{V!)|w%<g4kP7*jBQ`|m2A>Q!%<`H&ZKO)muSA0zADFy>62zx9$Txr32=$X#<cyz!baA5NTCZO^Zx*S?_yHo}1O!5%izs$Ws_KSc?E&zrDGX11_F$%AC7H^5JQBoAYQPn-4p83n&0c~%yR-lefWQ|52E0Z_twH;(rFIt!e_dPnSs&>7%-5(oaDQ$5b(Z*(m+y|naL7a_0_)X&XN^Cs&@s{U8>eUs&(&X7vp4hJeXD@OvwwA(R1eVyN$e=w=n%U<{DKj}j|JdMBBhpwZegVg<%JaB#i0?hA>uv`050><^#$cghgKdSr3mJ+tA^(9Sw0QloXd`?W0gZkpc=hu(zA8>y%AtwgphnW(K@%e;zuwZ|#&uD$}%JZ-BEKPh=5Pc68u+{UmzN)WR&(~00cQx%^4)Bi#b$=G9AF1^jw(5Mg;2HB?*>Ke7f4iclQ#~KsMz5T5+2IF2WiAjO!TJ)P)5qz&r<TV%iL5VRe#GY>@7n*|UpZe|YMgg@(cJ8Wk~c)Keh1)Z<)ObN2f!M0#0*Tw@^AHzkY0PumK`mDdGW82e>%v%-M1E-v;5dgOu{XioadmIDr#9`v{*TY4^U5vXN&%@?kbaT8_=u8Rw{fvj!zD$=0|Ld=pMkZuH)i`bjCRUGVO{J)nfDBM;SlTsz10b$8fS*!hW!9G4`*7+!zcaWYPaq4bJcNR;~Z&`U3moM*P+AW`Df6UUNU-zr0%3SVIbO*$^t&AHsT3Y|9$YuO?~5KNmqYzP)&%!`Z-X?}+^SV1E{)AD(3?gcPdqXB@8<ezP}PlrB5+f)dm!NfOBsr}*`eH14Q<;m7SC>`wvpZNUFVkQZl-&5uy=7r_3?XiSxUrRuMx`R3)q(3C&X_zTec9rjZ-^BIJ6TB=V=iqN!i%s#>U4YLyueW8UmO5!|J^CwjH<7;ft6DPfZ-43i@jrI8#P!Wjl6+e!zFQy}sQx19jcD?Bh?fyTZZDd(VJY&i$7fB)EVYhtRFJUFUc<HCH`R-EJRgEA&RQLA){v{LCAJKUdR|3^)U(5#wj0e~s%fG6>LK`1iXwT;=v*8?3_eWcnyn!SD{(~ad;1|8o{)V1`_<ug%D~r4AMVAAtaGL%F;CyQC=hs<-^CdFas`UfoBdFgS8T7kJYhn8?(TU0=uz&c$D8G0ZgJTust~SIC&;=J<fcS#kmM}hlO_kp>Y6Sd~&Kn!Re~i!1xr|@JAd<_yb~w2B?>wolU#f;R4+<vqU${Vk_^qCAJ{rGn53I-3d2FetN*l>b!2XY9Fu$9#NoNti)0ucqZ(P5;Y&L_dnm->C06Bk7HvNazIA#^>VL#ZP(c3g_L$73&Xo2o=pC=017(Y_mC%jIOdVAU`rD{G#2Wf{x0Au695EK=hzu>=PTpu-A1zfKY=ETwXoA-Gl(WCjt3H4blYuf+Pzp@xu-v|h`!%j4$#^07DFLcmXO;!tSy|m7^M=hqaR5L$E8cK){nxKDc=|2X6O{i#s-hyA2epp3i?Fac$*#>BbPhKg5lofHTi>LN4J{Llp!wKv>u)e+1Mp$ax{(iK76ub3X@sIVNI*<8hS%0&B%+vV0!*s`^tbMn68vm6)Q)t$BCTiNazB1N-q>hi;`p=I4OMgy?gWd)4T@KYRBf|r!-QUDp-tTP1pzB@af&E#k{__)Y<{Ero!eiB8BZSVt`|X;l!jEY5@B)tu?5m~mrdwsTZ_ogK6|h`TLzDs;s8233BEO#|+KPHI)*q&xKRM^D_-+E(|Li7jj9Hlq-+qNJRs2L_KNIrrtR|R(o8)uc@3wmWm;rjw)}xxB#-BA`3;_RNF<L(k<EG~aBXs{##XqpWUtaN==5b@RzV=B9!fWdRU#Q(1$KX?t24H>F_iN!-b$tc51k&>iz~>Y7Axf$$KC1H{YJC65@<=CC6(2D^hbcqh1QxJ<GbjU&|Cpaw)mMw!Eo(b<By}9%`ynT_^&9<r9Wlg9s`-=!8vBB~r>FTcTwBef_n1BINCxp)k-N@rz(0`?#{=_|G5m~Nm@aMr>>qp7K{wsD9N<T4{;RGp3EaEili^h~&!gI~VPL(^*Y$&{^+lKz*@~;6t&frsnF;_Ovp|0NjsFK2uRk)52z5h^B)$~cYU*SD;%xraMzqN~t!qkPJ>VbaldAZ)Wk}(j7GDaO->#aH2i8X@PL!dT4aP}aTSn^I!G%92ov2zpYkH$z<i1&hb-@Aoqy2AjLL0MG-?91Oc7x#j@E-O2@KOE%)}N<3Oy?EsSdFCoiIWx@j^cZe|AO-&gGM9;$q1kSKEFp@pGfYcb1vcY&eQRkiM2(fz~9LV54nB?r8_{4FQ)Xng$`MLx*kQ$l9hw;(Jfx+j4JipJyqzQ*Roh=+`j<$;|-F3-7twO^V+&$&}-hR@$;K^Rs2JR<)s$};#On?Uvoax{-34QzbbVk$j0N>g!u<QD~<ry0skF9H>>5eM9>V!=W~wgmjM1R(Bg-|5Ys_N;{I6!_ZRE_EISXrKko;FpV%X$mvT5eYZHvFicf5Hd{XT{C7x+z{8_8N5%3RB?KS$CMVx%mb4q;-!Ckp&H3D;9i@$!GzwrTl?2xwN<QpCIYZbm5QRBN7A1L{iO+X>LsgF*|Qq(@jFh=zk()fI5+``lFX7GGUkG<3p-6e;J>Cg+Iw{1+BzmLy<JVqzwBp!N20iv{8-vs>Uc>Ug#N9A%|W%z|J7?Sq<2e|wECQ@SBth^>qhm(`{2lQWqU-R>?^8>cROD6aG1?Y_qy(;~~kzk8b|NljLKHHD~&P7^_YaU$22lKDAphj|ZtR?ES@WF=ZApbGY>A`VNW806>@o5ni-Oz;FsCZ$RPp#L3(fORBq6MDkM)SYVzOK(d66<L3JBj$0)_f&L!V30?R{s1GYu{J>3-2e-uO{Uz&Fw@_)<?$m|4H?`oAX&j(!e+8Gl`mG!1Y^5AoonxmnN>yr21EN{khL=8S$I*$(yKhE`5$h-<^CvX*Jix7~ofv=U0OIjM-(w1hyMPtxsg+0QNT+K6yTpUZwBk`IuRXOJCK8j^_u}_^0}fjz=5T%2$I=L4ECf92oz#*6(lfD~NCEZ_lQROAxJJ-CyO`9HYr!GOMxoIwsa1(bfHLUK<Yp_fME_Jzn4Q8C+j(`ldjz{zv2gCtMfbO2M#|xxTJy{k}()A3F9CD!PJ==9)mOgZ_wtgZ@dQKiSiE%W^^fDs?8<npa1H^JORGPhZARmGLzietbs!M+}ZL;rh5f4crg-_X+ib<Mywve^AHwI%uMOcCH^o=baNcfBAI`F+Hs0zD{5((N1-J+&{&E^#iK?sqKe~KjEX0au8pu<MSAPxkQKWTG2bqOKHGH1Ne0ZSl_7b|Lu1ZkM?h@SJn4P+*I?4)b}rj8a#869tQPYW*rb;d5e{^0RHLoT!jzR-!~S2{}z8t)-V5dz6jc*&N?c{8Ktfd%x#G>qV~kWRr4Fv_(^ijEIQaNKsBFfP2Q$pxBu_WANfXpV4VN6uAySV`Wln*_~0Tu!d4c?Q*T9Ad?5;f{WFWy@b7Qs$3Xk85Z_Co=^idwH*4l6TaIe~0`GnIpAsH+G(Pz~Nik9NznHvQAUeky=Qm9hkiTpsY3!?zKzt{jfN%eY_`3m!zr%6@bISo30XJwtJO#Pe7j2efS^I()*l3a@rISYE%boH1sL}oifInCv#`&!Zzm3Ho%R?Vk{7QviA1pzz!1*|ig_`TuyC=>U(C9}K=ZpAh>1Px2Q>DT4kF$PxI?fN&`OQ!x=u2nM)B5d?!d3jqUd?a5&Tq1}55^!eWVQE+q4fdw+VcYe|28BB=L2t&)xI<hZ6w=iUmu;X0Pyp9ljh5%dLs;a;x=T=>aAN&QL6gGw|UK)66W(+@nnNJtDxnd`QupqPZYk!TBDDu^N$++^yQ@b`fuCMUx57#s^$ZXEPoO~aaWG|mm$6Omr=xw#NIDd^fhceV=Ag*)IUv_ziFhxM+w(Z%R}w;s=@hZlk*o~e->@IhmFyx&<7m#|KHj5I}xk#s{AdeFQe<w0RB?V4<U2%_WL8zJ-Fa1#G{V20Ke~R)5I^ZKWNhR-cBeQus`+uH95hfF-MFsePP1^=eNtK$`t@UKyO@Vg;NA*<(FcLq4x&jNxNjZ{X|w1d<@?Ncw}nV2ZmL@!mvJ#z5i5AeCAw2JuQxb=fs@s!tg&~qQ#D=ipYDhLeth3xVtug*9mN+Ml(zh$Gz_@C9uZyO-=mn!gzi{E(^5={O?%)NId8U@W<`Pr{lAeDn3ZaO1w<NPa5}&Rr((2U+Jb>6D!ILLR+R=uoploz3wIJLaMazHK_0WKh1r4TvKQEJ~2Q72_%6eBq0F-5dnd=GqzAS2nm}4k_8e71Oy~VfZ~G19cn}^q7@We5Vax&q^^Swf>7(UvbcbPNWnotK~WKz;xbi#_q{hHH-OX5Z|3{`{r<k6BscfI?|Gkd&U2o}P}(R{O5FphL`4FR<kH#=4j*@0#_w}{+#LB)iQt6}KKo$)wkXB!)I#8Y(3BNUU_H0>E{`niNi$L{hVpANIDhPj@4c=qHWugZ(VP3{Yq&2r+5OfjbuJ6q_v6%z9yjL&DO&wgpzi{o|BgJw-{5N~KecDQG%t#?Qu|-1``@4KNUbcV$l96e_yy}TtklGp1a?8x@gba0<z<V)4<Np{2@V-FK7sH51NFso*rtbT$U8y(Zk)c+LJM$yoip$51nUFn4~_NLisA@xd<E}s1bb^#iS++PH<*z?e}>VciSMAkcdIW6dOri_)aM(BUolMY+=CHZ_Ap%EZCYZXvVrikSOxqQcxS|2i3Fp)MRJd@XHMcO<EGA7;~lAwZ)@jk?xcqD@(LDMVET3Ezp|sI#<E=xro3_?1?}A%VMe{@syL5p?+5vL*=uX>@%VW9&(;>2`U%M27TI#`t<He`YxOf4A3*v4%VQ$X+q7h!z11-&fAyV+Z=v5G+yD2YISaQIgsb%j^GlM6s;J|GdO+XSC^`VaPiG4wOf3H=^pPg?Z=3tpSgBTm{?f$$D|kQ6Pu9^?6ZK6G1k#)U{+yT}h&ooo^@)l29UsecCRN0b)o&)wA1Q^iXI%*X*ZBUFyiq{)+*-h+$R_qzC3c*V|2Y52*Zw{-Ur11`tbN5I-_`Q(kos}2yA0%~n)*qUhM$COLFKR7>zeu>xQ@)HL+6(c{|{PU#h*!nb5*P8>`?~+YQ8{JPl|!|e}%9$7RnDMK7X?|(<JFUY=yV_^JcigX{h-mns+-bUgAjF7}gQZ;_a<e=P%U1_pF<qx$Hu(c~m`9+uv^36N!WUGk94@{CH2%K0i0)`9q(VR#Ey9{IAWQ7+2P@J&Ow#&ZPo<R{ZT3$p16?{6zW^p;N#Gd5eO`JG<APXaVYHxTa_0_&Ic#-!aB-{$TwL_7~OiXI^8ZEzC%+3;vA!n*IMmeFv@|=;$MvZIwB3U6^M9zXY$X-+YMQrRM*F_)XZ6{zuN2Zx-27afDNnu2|SV_kW{*1@hYxC_bkgdx``45Mj0k6@rcpYW#F)@udB~*M5JFt2>9E=5W=};;2#Mv(-kKi!0l#Lz=8&CFU@HL6ZLMxz!G02;V&O$u9Bx?5K?fpF!t)mYWFkBY3``|Dc`kVj}hVN_oSV#=%WnjSb1qT)nHN?5lHh*|nk)!e`B3{tkS<fWqJN%2pA2WC`n?&-Mz(&vzsr9i+<<e(wX;tCg0X+4~ogslO&sMx48Q){%3UK=~i9o@8qo<J<PpxkQd{Q>H(a-0d2C65t;~W_rPE3o(RWKbU`BctnYU@*CkSw7!%kzeM88nE#M^zRZw)Z@v=rcOBhxzubKr>2JHRPQ(L!!Q3l&-RsEyT4Zln4Sk;Nw*{V0OR(65|DglfUo>Hh`4{T^Hw5!j^SIBSMELjc{5;TaxsLcJ=a_W=<^bi#hu_GM`ZD&f@ch`>!$}Uaf2OY8Gr#}#!m#bp5PoMM`Tbe><!M~!f8E~!{-b0108I~-7OJRkhfD}6BM84nydZ9MVFvEs=TFoda^+VWK<6JLFR`!OlB+UO3LF{7rL7w{m@WJK$<%xE1&3*B{jy$`w8c)_e<{rNqLaJlhn_O-9#!kpM>PU{t6AkicLnsI1C?GBmbyQ+o}8aJaP8COjb=)rn^l$gW)PSUT11bmfbw&nuKqv$zW<F{UpP(ds9zo5uE1a_4<)#v_z!U>AJJsZj4#4w&pIych~)^HN}?Scen$1*&WT8>xeJ#mnKkm83WtE)ukmtmZK7^{N~AeIOw{!sS(WuS+VexKnLpy??FagH5dPBN)2lT3DiO*L7~1|7#kZ+o5y5cOU3Y#N)nA%`PreH^dp^?#_<L#V^ZkDkf%@zkMnM$3zDf8==6?t4Bc=I@nuiq7-(@LDXXG~&ba5ffpGNSF!f0m{m=CJAQ}FHd-{XLO{Pz7koME>OuLfUu-qEMoruGdP=2yF#Bi9dREga(qLf0QpGC#b*>7yH_7Nywsz66sx6#jvqKbXIt6#szF@1Au2T~FFVP8gf7#BAD#$1wYyq+oy8PpV%J{$ITC7~#sO4Lc{UWQfIUpM)O<z8~PzhtDvPZ6v3#IjoKT4N4;K(!}}ovH5)JoiAx2g`GhJX1}}D<of4KZgElg<oW`W);D$haVGlHfa{MK;>%`{k&fmQ@zYdYe@botpx=Rq;&*}T0#{x&w<E<woZC6!|Cwb+E%?&fZF@=)@6(k>QS}8S=BwzVy=3lXLL}dfbV`10vim=xz5k;1mONF#DkJhg6D;8Vo47vi=nzxfgilMH&IJ4-X2||Zpx^2W`<L2FH!F?~jn&`B{ILQo|7HCh{QfQDHJj}QOKhO^3E}(k{Qd=DhY}~&m${SbL;TKsJ~H2Wjk$(3ng4>L$<~!eHS=v?z7^?jS@nN1x&A-!x9eJH!Fb_rU1i)optQ(ec5kBpEcpJ&Lq_ct$;9nx7mm<8+w1_pz1n>8^<(ATXf{*efji;9JBbpQn~9lx{lWe<lk598nXjDq|AKY*r!Id(gYQxGn+MwSSBwAcH0LjL9hq<U#t~81;r?utJK`TVrjK)E8eiR?U0OM!<(CyJsJzVuK6EgjJNEq0_4BLi9Du$pm~RdJmfk<Q4$6N~*JZb2I6&V_pZ&}gJs-?(W2pTbfj(=ITst4nQ6&t3`U!Kj*u}6a>bjD&zVMqsBDs8=ev$V4(fT`2X?eKLHg9G1F;QBRfgJH?ilh4#S8DgyYU0+Fm2G+<Ka&&qYJHl}tj(U>kL&T0T736I&_DPZ%;)N-Tg3-l^e;+eS^j>1ZH<G+&-mDph2!yYHTSNP>bGN~Kh0@)hM*SPR1)=ZiEum0p9{*5G37N%F6<Af*4KGCp5KS!->qh;QX%{(?i%Z_Pnh3?`5*FDC_mQWH=^f1URnD7UjH57Ya_Foh?Y3EaGMIjM=(CO-m&7?Gj;!+Q5|$;10Azd+uzXChqHYq)Q?g57fx7jmH_k}8QIAEg$942_0=`~AGp4Y@UKPM_)B#(tPbmlC4%*ZH+*W(tTVcEZ*>S<UlBJjQ-!ux$K%2LYr_fD{*1^>JKu)mUB)Nq@|&Me^W4I_^J~WRyp?6|C~$mC`3$Y^;1X2_>$`1RR@xUXYve59$HDbSE5Gal#D8XZHVU6at@4?no&SOBM-%zYM?N}-WAnDR@*sRd6;v49c@)jr6<yZ`KOcUarhjI}H5~P@8d<Oz)@RCl#u2tS!2IPkH&@uNZTW-#Q~y`}3tfMJ_Jy-bxChEL?~jh~GxXK{sjg0iNxkpBzj=_g{A7-FOCFCvdG6$yL;IyCft_bleCgxGJ=*ytOna*Z_wyU1Wtl#2x={W*bi7+mMzL=FL+c;5$eA^X|K7_brg>2Q3Ee*{f$KKqVrYvx|3&7T3hyq9$Xi_5M*-&x^!_VjiZ$nF;?nof`i(Zp0rUIZcTwqbcf)E%50w9D@fVa|5iZz`;WHPjw+ZzwKwmr@=!fxZC`}!@{GikFjtok0PNk2@Sp99B|Jg?x|6Wx7R5C>2HJio5^+R}mSlvG>HR~QsW~-LHC}&99@lxpXYJIrOND`yhBM8MW3W4A6tg4`nXo6)E(AT}=?tOSR^8ICx^yIhIzn||Swr<+vg@LaJ6kblyt3~<`v^YAH-?HHP=@|d=kMP(3tct7YWrczIsbfHeuptJ@U-Ep2tkEQKl~4CThRNQ4ga1+?N7hG>CzRg{ayVC?M{};NsO=@|Zx_#uax~kdmowj9)&Q@6d$>OqO3Yte&}ZrUhL$G%@5T2I@h8yl*L{5d-wMpfYtQE-q<<~l9#{E}6LkshZ;r6KGKf6Yo<KGJhvGYNJJ2U)t2i*fG5%HtXJMgw{_-TX8;&34BN8&0Pjx3<i0{fk=Lg@6$M?$Lyj<eWx9UyePo?2c0RK~6{BmRhK7!t#D>#29`g=~qA7j_y`d!|7qA)8<Z^6X+W~$K9s!G%;0QE6LD1W#0{bz9D<28VP&=Q2%Z8I@{0Ql8`vs-!owJf9spCFk*s`k&HSRY+h+s_QSZSb!@kJ=yjiTX-#{a_+K)70<K_!!Esb@P`QTKqHm0sSQSe3aN(RqM`Q{oZ_*S<7%dJii0@H#4FATNSVyb^Z?%kowISKf#7n9ds+!di@RvpN;j09O=7kjy=F86$gHTnqM-;Vn$u1=dj(Q&ffLWHSZ`<KQI&csOuEHA)wz3#XsZS%924tf7JXnm`^pa?6&o;B7pNTb1^(0PD>Zsp!}b7=f7C;R+N5-PJFf4k&ZmSG5rTnA6i8s_s@^2#q<v@F;OiW$1lb={hiKb4!V19(ZzrNv-<nG`qm$Rbj@@{w$HATVCNGHQT}&f9SWeYx(e){G5(v@-#P5PK@ry}{`*7tsWXpE7gU+G45m!q6kRhUTG8X?#ZqeLr??;g%vdo_-`7gR-@c2&H(Gx}2!9=i@Fm;(Z~1|A`eUbvx*#3?PO@fwZ`IXjhS#5|lsbt&kPg1H@YD2H#?N<|wb0VT9T9&Zan@!YZv6aRHYGvmjy)B5KanX0`suhkiQ!eSKWiO0|IJ>F(?_R{Lim45ch71tzYXTU$;n|em@oYvx-rGY1wMx4es?&(b)GiPf6k2{+Fa~UCPMkk;ko-p*HVE#^Z5BPV=Sy6<Iys#qyqmkIKK<GBV6#`y}=Hi&t*NK0)NNRP*`8kkvZ=37+k-Tch!{szID+3Rkws{{psE8$LX8zPCE|!561$1H|YLNLUyR<e}-pk<7<cJ`*rXIe0{gtUlp03b6A*LAR|~lph|1Zx)Fcrar}Gu_n%DjuJUNP_a`aXAL}*o8PO*ZA^ph+xW9-zKhmlQpwIrn>zs71qy7bX$9gU%dw&ExKb-4x8P;zdI0y5Kkoc*zg!P}<qpsnHWQC8Sjq}4VyfaK5&p-YT^0)u4K2XFN-lprH#i>GVzp%33#cEt^98j3$j{)=d$o|YtsTsnNU;NoO&L{xkw>R9y2f+A*)KxZBXaBv&LHL5Sy+DTHK+jLjF9O%4Kf?X>N^#?7I_K9*1vxKn;L_B%Up-cf9pV1gBHAxM>2t%by9!EyJ~@=XRYLKzMHVOZ(7(XY>7P(<zYw7OS11ARa9V$mG@bo7xxUNSWsVV*2tEP#M|v;mh_MLH$;8uHN1UMbb)#pE6#4#aZT(f#pM%y1jGrGu`FS%D@dtwO;|KhA;QE7`z2^L?#a{1J;~#RNEX~^nchT=MsNbsb?Fgx<B!Ql9vl;jkGgF}Zhn`<(xZq$hAB%(VyAD4>vpyy4raT#){KQRAMFaEqnJa6CSfYAn8r_}=&u0SvJudl~yI_Ra^f)0bC#CEej&a+3WpWCkBB&#l&CAVP1@cQ;uJ-*!)e|Da;QBfI{qTIGqS~x`U^URkAB5+_678+3!>+kd1WgBg>4?5@_oLNpq<`CB9xIs7h3_AIe*Q=O`-|9apdT1@?17%ReSH7A#WZ#V#t&dVLPBmgN{w(~ApLpm^XVU2P0t1WyGigTQomkn1kNXN>SeqwK`9<z-y6ER(7D7$J>R}+imR4CEUrt!5A*iv`m4eHYocHA!9c{Hh<0@#j<M^@K6HHz`2T3`@0&755Py%7`B#W(R<@+?;=57+e<Nan6yW~=zz<Tv^NTG^Wtc7SxA~yHl@@=%{8M#&ME9S^=0~9XUCZzJWBuvKdPILR3Oc{BEv?}uQ$BpYVYh9T;Vd7z3J$6J%VqEM#7&F@;e4(BxToRE>EWlTKS1~@H?FP?$G<{}<;_A}r``keS^ZDevA2Wyebo9y;Y0H)_q6lbO6hFm^Rj!dYz@hMNx~}Q?qTKhvHS$=|Ci(RwZ@(=JfCT;^u5Qr6K5$t3C~X(OUq{?^H+!aIJ`H6WS#@_M8sW%gW%wP8O~|cNnD3*QtNMHr7cw3Wu}fNMK=}j`C!9(GG9<(2H{gip3U)rpvl%hZKK^k>H}O*_-W?$mCrx4{$=9zM(+DqfM3;g)i_98ZZCoI%O}a=h8Y@sz&IHQ#c%%Bt{@!do}Hu?yHh)Vq|Se@FD6;)oZplAum8jdl^#i4jlAFb)Y5kpm|x~(P%gUTrk&rc)+>bP3;!7ZZgPE-&&Bn2Dx^LD=f_2<oWM;7f+^zBX%?sPw})fcyVU*Tsak#^dj5KDN#ORoACr4s1J@|E`W`y?dZ2sG%9kFtNdMWzBlU!qzcI#7jcUXvB<ke16-a+^4Lg5Db)RTKHX|Y2(W)BgFRa{~4ef8lA6LD80RO>;9^?Ch^|hTOcH8C!#^N8QMVwpkc0fVSvH5zC>3NwJFHyReL+isBbG3CD)?m<;Kk`ZAlN2k}@(bls&KC9j;q@=+>$eo~44wL?hgKW+KU7e6Mjw94Lh^Ur`WaGxWMwMP4|2kq;Q3M%J{q1U{wwyE;ZPHm68MkSqv|tTixyfsLHOlc<2%DjnE#B_XXlY>gjeG@!Nr+olja{t{=^pUstmWVJf9@4F}ejkzq8A0)&9pWMit`gpGgG88zKC1XhuX8^=7Anvt0r7t3S+N-VF0QZ!=@$b71{_;7`uOS(bYUPLi%Xf%_Zf0py(vKOy@3YyPNVbimuC*B1kQBfK7YbdI13UwGD$ksCiy$J0}pCW!4>Rq~q|gg@+We-hXBtAd=J3iy+SvN)<6;dH?LbQ4k59z&q-i2Y~qo~KI8h1svqI|gRM=hG>1BhXjNmSLQpO!LekH9c1MuetT4RpIW;2Q1j1Nw+>FgYab%!oT~g__~WRZ%eBeQT*IhR84Q`NifON@@Gk>BW}g0{oSGKZ!z7&HW4aiSuewEt86MY-h0@;VFM-PM{WHO!UvbU9>e%5NrHTytJA+(!_HfA^c~LXGI5#E*7T)Uv4ZBAbr3o~;PsbZGUk6+ESt)Az@7-`NObU1ZSpr|KcosS;#wX#>o*X_`*UX<h{S2~H&%WI^#4*vIdMW`SifzK-<EOu#g+XuX@gfngbVhJZvPU0XF$n=*546B@lS$yp*#02nBT=-YV{?H4>3aPjM__lOmpL^$Lo`4`kS&4fAsUKO?Ej}4_R1UVy0WAFfWF-#=`oRo^XGN_rv40g!*M=4=tmz$MtvR-^KE)4EEetnq0A~c#q>XQX)NF7{?j;F2H|8jH>@=|NlJFsi=+(P=1>ksb}3k!yCenqiZd<#Z|m>=G9Yx|3ftu_y=!;@_*`!SW&4JYW|i9_z}Rr-GaZXmBzJr>K2p(;jau@=E};Wz+W(yYmU1Zusek)Me&b%RugkpUN}ngY=b_p%m4dmqCO1#{=+Ss3iw#|vq|)0nB|h&(D?=G`v9LD#&$vYH7lv|k=`WwD~^(L*8RV(Vee5?z6JR;s9#me?+92yJHB2n;hkNxbYg$|E$EMnfWB_nux<D;5Pvvz@zo>F+#6<70lz8g`U(f(!2^i@=CH-pp0(^vQQto>Ol_y6`;7B13DDqUL?1|C51r2qz`wF`fr;Le`4-Q7nx4mnw7~i*x54^nRQq3vAqtxI2Z8*YSBh(XzB;1T<`M8mvq<upL%I-uE7lb7hvt%poTBP@|Ks{~50}t3MZxReE+))|by3(EOBml@b=1LsHWKc(VhNW0z+M6L0qmuDE6RH)!WO%9p$+giR){b=Hipc_y|lL+F}ppipw%s}e8ll=W-7V!ecngig3iZc;Q!q{Lvjq?T;@nnEvtQ~=luroZ++fNuPd11+&!!Gh~FoP4rAf>6J7J|`1<L3JCEC@aU(%Mzhlz=`Q-X|6Z+%7^u-xvDo()j`xE#l8h*`0fA$4f#tWyYv-ti&1y$t+<=@gak@Lj*Chcl}Ec>gK1@9=4ZRA+4<3#_Pv*7$W{>mivwvm$VXn0&+G<RZu`{)php*^2MCh~uualG3&>A;^d{_bLv;Npq=58&U-m|=Z7;F`TLuP~cOH>{Yr|KRg;V*NL@^sR3H6vZz=@ZBp4?}n)o<)5wAx6+<pD1N6#e~b1=%fCZixAfec<xem};wOa9zltt-Lz7-IgY^@s5Weu+--+%&Zd!h-&5+*&=EoSv;vxK^eLlSA$Lkn5QBeGqw$TzK?!X@{h7<hb#y|}Fg{`30tm(Lp{<iM^h3>EG$!ep_l@<3XqBqvb-nLe#`s;I7-ZA6mQP|(_HAdD#Lh)O_3CB@KU4=O~;6I?5|6AY_-4@l6BniyQlmY!DVGg#fFPc`jxU644q}fvW|8ajZYCOKhu%5Xost9+U#7`f4KWS?H4bA(7`IkP<M|u0oKTT9=^~o?N&aJTt)2(kZwDASCzP0rMZX+QLr4Qk6$}HEx$69^0be;8E3hOJsas&L$ar$D3qSJ&cebH9AQEGh-o`qjc#Eo@KznlZBh}0q1@%my^_4<PH&j1tFGvJTj_4149yH-q6zofH9og#9m-4COUw#FTM2k=Xh#GP9iQ=DNT-ga;mnS9UIw;J0%48{K$y748PpOq=WLiv;6oX0PZ*II!3J}0V0^hI)tX_fy~C6W78!9r;L%#)V#9vs*0pS&H5pI8i1pGD0_PVhej&j<L=EeHN{x6N1b;p>Z*Ip5n8s1M=4Mb)(Co;B0=MW64baNpp+kUN`H`yuN?lfS_8kI4NecslA=#5b(K^I-p8<o&)-T5d@xz30roO-A{rX9i+${qs#mXw5GjdG&T`{br#pp*FN5kqhMqzNX^3q}ape-DTKC^)pAy$<m+T{_F_rw^)pN{Uh_IN|GwIrre)gZw&44Sry(_6`>IR_cDvDh>xhDbiY*NUtt3?R$^{l84Bg6p}9LfO<0ep+{4CW{;2Tp%bg(n+@R(^k^kW;E&U_?S@s_2{lfa?bT`5&Q2+AIZ4D$DjDDil-`Sb~&&P`pe~v2~sHDQp{$$KB&_CK)8e@{5cHv}%b+*`6I!~>Cc5owaq2Z_#zmx{_S+3X}dZ*`EEOdeJHA-K!*Opi1^SmX}u_Qz7e`fV%_z=Cwjl|o!&)3ANdmg{er|tP_6DYqLG~}rWN!)1x=Yks6aZN7+{Q7vl_qVjH^66@R_wVadrt|Dgp#2Hu7u#<Lum;^90eysuwZyIQza5FRy2@OgoF4Hsq26s7(%<|w$#}%$>hRL(Q2cA-csGii;rIyqr&cYsVLh=IoCNbNpYKSm86xtwi*3W^L;E{h6Mx*qZ?W|~ONse$J-Yh?+i+pY#~<CWw%9l0Nh3<XWT6X`UtJdvg;~3Uak$@|zjyVj!Z&xW)7u%>SB@3`Oih+L%qsV5v5^RJq4<sYK1ooE>wKi-{1^3ktty3`0t#P8e}I(}SJvk&z6s%@XzlwC5)ZpV_y@vAe)Wp)%PCQyzcvH$51{-E{IyZ%H}ZbI5V~7eics;7Rt@;;Cc6|TfWEA@zo@B?49igZv)b#tq5>#>kAC6{<}(ogH;PZaS-LiU+>qle9#4~;_qh5pKB80Y|FViV6;(eYKLPcrF6jJIrIrma#3+1))#`J8us_M5Lg({gkLH)rR@rgYuVtF~QMi8s>j%RAwfCY~aQ}m?nyU<^e1`0gtOH(jCoO+^S#7VL_zgZ*G?jE*Js%+_U>+we|Hl6IU;>2C4nJTm2ma`Pwt8t^q$FT=?9}?dC0kyLJ2_;*Z(%x7t=;lAypu`@O=nlTxF4A#Ic(DOtAeG9Iz6Z_tv8M2&cmLM?AY)-`l>0$Jhi`&MS<PmPao9Rdp^zc5Nba8GC9Rchrg)xzg(@`pM&eGWLHohnytJ3Qb=X;n;8z`U0J~Y%0oGfy$0p?bt_N3nb;qk((fp*F}m5gmXHITKZZ%!gapwvgOefmzcdbPI5FOzlm+@nf|Nz?C9R98MtjSQ)%xW7I>zyP8Fx2uwDUXE-qNK6mAd|oKA*Mvl&SPxHr3Gir!r0Unh#&MSNk)%3F@%TJ)zjlw8KM&sV$~SA<m>qvvKniB~W}{ass;k|45(rcjup%Gj=K}Upez`)8a!M8OK?V`E!?l->R<f2NYIn@88v0JD(nIGUZ?K^Fe<ET0eiJ{yA4%Z?_9xzqac2D+%7T8L!WJX)hes>92huo&E7!P5cb|dlLN_${*>(@6T5oL<hW$?pjCT?QNBj*$-w44*PWW#M5(^TqxI*t2j!j`;=-wb$`uMHtGD-{td%^Gvof){zLRD9o@g@Yx}o={~vDB)T#b`WWIQ;zh^y8-wmnX1N?Z`kPrMd>`kHk0m?secEj`2WBQBnhoSSQ#d>Mtr-T#2jtvfQ{QR(g6eleAfNU=2pR;xRqb?hyNL@@HjH~}6`}b(?6!9BI5`PY%LfZD3#CuZ_kL!2DB(#q9U&BYzCR%#pY=g>>YwMWY+{y?G_Nc3(6r6v?SCINXj34%Y`ED^iI2Z2U<0ZAge=elKrtGyy^t0CgiNCcgkVU>X&$}u}7eD_e@w4v}AG#wO%6|n!$$p?eS(}tzWLpS5->l?H&>ssNukWY%yo-ANK=?W7RM3R^OE`bE^leA+d$%3rsrkKKJ@Mo{an-#P?_ybse7@DDs9PzpK1PuENBf}M*@fpFZENB90sPPBf%)zY7NLb#(Dlz8#l<0KQ8Q^-n7h$AJ)QcZS>tbin!ta8^7Aa{{{ehvwddC*#`%tyCh@luKPS_UVmqHMp?@7!`-(9>evkb==s(Um^8tUk5nlI*(jq^qW<($4Kgj%+!jz}l4D_d+f&l*)%5T%kMi}zTj13=}A5d04!0-zFXBtkNKbXLu1Nw%3MFrsm@^F0UxAgA8<dFS#HLo~fmtg&TXn$?61O3DK(j#N_u}+)E&nU8H;{=|gDe%7`i;J^XQ82ypxuCzdhMkx8@U>n@i&0vlo52Nn{WP8YuLq7l<(m01R@Zt7FAwGKs?j%OrpP}hRSG-ShkEYM3M5j>KcbaVTkfZ@cSY&&cU-~&Ki>lI_lKu+KZ+))mY-@f3uy-DpU-<n#|Gn|y*J?e-MY%^m*Xq6`~~4uX0`77SAYKS5UT#IjW4uEK8<&sf&RuZky$%Fmg~WU{j>ZwXY*kERHJtn_;=X#m52J)TP>B^VKxR|2ldsB%XQB0-7h26{gsN~>#>q>RDEPDJ^_7c&3u^l`UlsCR=<a;u8*km!)tC_Om=}!0Pg7=9!g)`O#6JH``Z&}%KnEdzZ%<w;&(5R&u3i>x*Lz^TL&MZa!U>R2bY-EDK0#aF}3{e2+U7^H{f!QCjo!#Q9q-dGjn?ly<2478<cMFd>ypD@OFm7w$S=%A9fU7oq1{FdQm;gHgP`Tuk!orEj_dI!jb$rsH^`^(!;5zj)`FY8loSF>K}sm498a}|3>0l(DfDC{snaY_N1}DT2V733(a=(U2Wv}HR~PMCAF?|$^!9^42zTaW`w^s4D)Li{9F3U(E0sAeG|2RXEnaLat*y8{P80eFWbghJ)bM#WoHI*`EdN|e!G;tbLD`>UwOPgMd4r6{A#Zo%rAn?Nn_7%6?W|TA^u)k|Ar#q4-KC$pL46IKcMpem?#(hQ}Px~|80)^v{_SMhLKu-pP0b2H@FagM~M-%w0aRS5Ps<i&EGLqdUgJQZhZ^s58rbToW}S6V=a5vmjmaJ`&-Pc@Vm8c5u(pFrtbphCkFg_(=~sjKbLexVJvC-#-9l0n@?d2d*Y1pzkH13|GwsiCj&cxe<Ly<>2nO*_}iHN$BA^c{*4<`v}3=_Q#@#Iam3@+<Mr%aHl?pbW>?IW+-Zi#7)5b(%)UyV$&`K%iyCTS=^FOVl<Ie(5WXDye(m~!-XDa&fxkCX-h^KoK5N#+;5%`|^?M6||63xQ-zjNZ69&H1=QgsExGCU#S?dtENfk&IKlK3q0;B69>J`Vz4N@D-R|@9=e`z<G=ic33#IPf_(h-aPM@vjq%Lg79lCw=geWqMq>_Q1{`f8Oa>sMF479Vn8e_3T1(9gH<&Dy*QYx$5Ws-ZQP!uxZG0pY)?Vi&_R6aHU3J=+e{k8ateNN1BOfj>L8c%wfN(XZH75^YicMZrT$-+EJ&zB%xhA5AhI;r-GVPpeBVeTp-K@gwPse}|U86$Rmo!F9kNUCaLzHz|z6vI^v$8{qZb`6QmUHT499Z-76OEA~t%;OA~TuyC#((4WTs@;HIMT~UF`ACde|W`gN;;6eMVKbn@KIQG=dti?P%Y%23@0=)lrhnpA<Q~6co?!mR}y2X`!dfqB8Tdtke#n5Y^;eu@keThyFrhDZWK=)^SNj7j;#B0RIhR^@_t@uVPC2Z6F1vsbYpuTXmCzJ)@uh*f;NdNp~P*;otcN3`p_S<`d{B9jRKl<ovH?y0ZWpZ=t;}M+-2QGvUDG<J9BmI-S@W*cq<u_?dg!5+Ah_7XgU5E3(L8VDuTJ-}nX^UM9n9pHtbg>q0%8Zzc>z^yAHSg|R%FbPRp<GIa{~zk}$n$F%j5euDFMVb0-NuO#nlsCV4GIVGww*kj;lDlK9P2a3pi0yb4f^-1Fi`#g`j4Hf8Jpt@fPWO{3+Q|<7d628i^f=k7t^5k+Xni}(D|i_FWUHb&ncn~+FvQgb&E^ivv@#%f3o-u{F}=jGNAPz&rd<sceMFK-r_?;WPSs4N#Y!X<3ZO1mO%#(0Dm_s@3dZb=W14Fa@i|qVWW|f8)sSz>Sr4M%OQgsJ;}tJxZ`d5@^*Y0HCn5GqSaqA%S<gFWTm!n(jw<W&-Y3!5!2qfibCxJpTF}+K|t<*J0lwSH;S(>A%txECUCA*ue}(GZ^H`Xua`YW>*wO&^-m&?dPJQB`l3^`^I3DC^RqS4fxqqR2<UvAEjUcNeJ_-g`6XH(<7y17pNPXj_~aDn7K9J7q4mQEX|hX~J2KGx<3z91^p?&Hf-0@7mz??&=+F5*VEsLg8klt;*dy#8z@PrgOQlh!;&__{n17{G(EO=h2T85R-v>5K|4LooPM5k9&iFrcBY0*P`OGyNnyWa8)VH<#VZW1MH{(o$vY`L3vp&BILe?j96Qebn?pIXgg&}u)2uiT+&z0)$NAtUii)2`4_YBD)v;K#GpYix4vj5DDPWm?pEFpXnf$9(C#?`bT@zdN0^v_^@6S~t256NFh&B*Vgo?q8Gd=M0$NaQE;c{v8RpC_0=`QM<vXCqC?wSn>n_4+}5|5wpRA3Dn#Ez^+o4g6j6c&1LzrY$;z)bCOM|G2bG!4_o~ESzib)ZP1#roN98US%%vo=Un9e|0fIT!{3a(EiUTeG4dlWW)ZWveWp^zJ%%d(HHLFQhzdEC2`mA&(!=?Qu{FUd~AL_2lQK#7uj2FMEqehWhi~DEpcVf7}6%DEkQ{H{1q#|;#O1cr_lY4%tH8s14l@n^`=SE8M7`#TwZU$zjQ;B-@J%n<S#3Gqn~=4xh#BE!2NOa?{`b>ri^|61~ys$txo;)FT8Mr3h9~XqYqf*`yY#l%Alh`tr^U~!ZH$t`fQps2h%o!#7|+eN@$B)8~%X0BgtT$>V~er&11zscBy70b6pJIXSA*-3Yt3CV+{tO`1xt$;|=6Zan;`jku!1d`i#E|J>Rq61QIdBNsN)OEr0n_SZl&x+F52g^^1JtjlWJ!%BV6cY+FO$tf)CDqTV%2;F_~4#lJx3^A<3_dnC@{e(07uhXtG0=J$o_^hdYfXuN;>h$X*@e&<QDv?}_1uV~q2a;(IS^nkTDo#mH((2HnxM>%o-1!l2!x%g9lxnj7;{C(oM`ffrvgztnmGobj|N(20+&^lx2e7DN8)As*0{<m^*U*d|>#<xoN^z3B=$3;;5ULl;vgyOf0Gs53L61(tQY~zz9oVxh35nSL8;;EYR`M^GZx?%5Z-yCZ9ukm^iKGB_D@@?o48k2k7BC7G-uk7q|?R4_fr0^e;7U4f4-<!rihwUl}VB{nZ{A3x{?qeJ1MmQ6CKgPmGy}ko>;P>g|hfaQTtF2u;LiQIy_;AQoT1qSY8Om?tj-M1Qfbt`$y?zBepL+HiUkl68Pm^kSI`xG`DO==)ML`yV;#LU`cLXoFNWayyj=jm|>p_OBSe7BOH#{S}xzx^ZOHl;0|6Tde{vODnsX%{Bc$u7%=mz$;lfBGwk+CMfLHLzW{>ieH+gd^K!-daoy1_TG9JPxm_qg*snVcV0J)|$cji0K;pJV>P(D|MkQJHe=9b48V^9^z|Di6A~hJz{3UP!<kVG6!AY8-Y9*`HSViX;EQZb{fI=8>p;Hx2&r1o;inw}8GM`uzNH`~?@<YtESeuo3IE*;F0=kolpqb7?*Uj}#W2HfIJnvId$m#3JxSXjiO*IIAF>KjSz&|64g#zkc07r=hrwlO#~ixfpQkGl{{@onEHQLHk8pysq_Skn3Q7+h#_j80gFFTO=`U`jH_BKAsWs{panaI{ahe+m5*>B+CFk693IG=8?~VcWQiN(auSc+Ri#3)`Y}o{tVRq85o7uCn=qu9`H}EhQ&nBY-oKLj#5Qc_~uc^(E5*FRR>uWur@5U_0!=`gbZ(TcW`vynO54%;#~pzXVH7FiSfJ0=4|<AAr0g-qLNY*(GmmU=iLzqez5Etbk?cA{FNc!-ibL6_$e<P1m}DP9<MgZn>{c*X?zYCVHIA3^<&GYhO}FN??>x5LHOCceRxHL=KMzTHw9IYtE~?`RWdduAMT^T{65RE`de!<TtBNOcbE8(RLd{+QhZgS3?D~EmH3W;?YS#cY$!XVssE=R8r1WK_DAA8(uvT^E_{rxzRYI3`@?MUWk!nJmUM)CFE(6<Uy>RzC39){EYCLcB#Ao?oR3`0&OC`3YtY{NA~?UNf0a_(rx&Qwvt0?{fB$S3EO*;M-dyI>nPbm4^4NFd;sg1+dU4APdDWDwkCdGHkkZ$B-q8NzyG^N%x)KBB_gTIa%-Hjh9<cdpkR`ZmX1myhc@}(sz_tScSj+DDp@&SGI+xOSr`Eij5tXgeUk~yunDWS?2-{pDCG1Ez{0_u-rO<uW3BT4P%Eb7ty+8AFI{uZ~`h<pm0G;0&eJfP`;wNgX#Fli1k?msXzwLkzj)~HL`0INLw=2q>?q*mWaZ_L<%H0@(!UtPZq5Phg?W2w#+WI5y0`|_mcycb7kCxPPmW12uSEJ_R$MWa8<&|$3{?O;WrV%Rqq4f>&LsPW=M9GjIx7ix_i=CD?Y@l!pwfvmY7;<*v(Oz>&%S3;-kl{~n^(9F26_u}o$ak%h!lz<SMLu-G2W~sCiq7u$Am>_+n=c@~UD1&t3E5i|M8KR+GXD<WJsfJZE9LuMJ>>ifc+Se1>u345`XK9Z{EpD<xiMUOcC~i?=LkHXQRg^iQhaVLeld+#O3N=<HW6RTn&AC~(nq<C($`qZ3C`W<PbWX5hL-ZO#?3Dy{GC0o{tt?_8)^"))
-    exec(bytes(_v ^ _dk[_i % len(_dk)] for _i, _v in enumerate(_d)).decode("utf-8"), globals())
-except Exception as _e:
-    _s.stderr.write(f"\n🛑 [LICENSE ERROR] Invalid enterprise license key: {_e}\n\n")
-    _s.exit(1)
+
+_DEFAULT_KANBAN_COLUMNS: tuple[tuple[str, int], ...] = (
+    ("To Do", 0),
+    ("In Progress", 1),
+    ("Review", 2),
+    ("Done", 3),
+)
+
+_KANBAN_SLUG_TO_COL_NAME: dict[str, str] = {
+    "backlog": "To Do",
+    "todo": "To Do",
+    "to_do": "To Do",
+    "in_progress": "In Progress",
+    "review": "Review",
+    "done": "Done",
+}
+
+
+def _ensure_default_kanban_columns(db: Any, tenant_id: str) -> list[dict[str, Any]]:
+    db.execute(
+        "SELECT * FROM workspace_kanban_columns WHERE tenant_id = ? ORDER BY position ASC, created_at ASC",
+        (tenant_id,),
+    )
+    cols = db.fetchall()
+    if cols:
+        return cols
+    now = _utc_now_iso()
+    for name, pos in _DEFAULT_KANBAN_COLUMNS:
+        col_id = f"col_{uuid.uuid4().hex[:12]}"
+        db.execute(
+            """INSERT INTO workspace_kanban_columns (id, tenant_id, name, position, created_at)
+               VALUES (?, ?, ?, ?, ?)""",
+            (col_id, tenant_id, name, pos, now),
+        )
+    db.execute(
+        "SELECT * FROM workspace_kanban_columns WHERE tenant_id = ? ORDER BY position ASC, created_at ASC",
+        (tenant_id,),
+    )
+    return db.fetchall()
+
+
+def _resolve_kanban_column_id(db: Any, tenant_id: str, column_hint: str) -> str:
+    clean_hint = (column_hint or "").strip()
+    db.execute("SELECT id, tenant_id, name FROM workspace_kanban_columns WHERE id = ?", (clean_hint,))
+    col = db.fetchone()
+    if col:
+        if col["tenant_id"] != tenant_id:
+            raise HTTPException(403, "Target Kanban column belongs to another tenant")
+        return str(col["id"])
+    mapped_name = _KANBAN_SLUG_TO_COL_NAME.get(clean_hint.lower())
+    if mapped_name:
+        cols = _ensure_default_kanban_columns(db, tenant_id)
+        for c in cols:
+            if str(c["name"]).strip().lower() == mapped_name.lower():
+                return str(c["id"])
+        col_id = f"col_{uuid.uuid4().hex[:12]}"
+        db.execute(
+            """INSERT INTO workspace_kanban_columns (id, tenant_id, name, position, created_at)
+               VALUES (?, ?, ?, ?, ?)""",
+            (col_id, tenant_id, mapped_name, len(cols), _utc_now_iso()),
+        )
+        return col_id
+    raise HTTPException(404, "Target Kanban column not found")
+
+
+def get_kanban_board(tenant_id: str) -> dict[str, Any]:
+    init_workspace_suite_tables()
+    with DBConnectionContext() as db:
+        cols = _ensure_default_kanban_columns(db, tenant_id)
+        db.execute(
+            "SELECT * FROM workspace_kanban_tasks WHERE tenant_id = ? ORDER BY created_at ASC",
+            (tenant_id,),
+        )
+        tasks = db.fetchall()
+    return {
+        "tenant_id": tenant_id,
+        "columns": [
+            {"id": c["id"], "name": c["name"], "position": int(c["position"]), "created_at": c["created_at"]}
+            for c in cols
+        ],
+        "tasks": [
+            {
+                "id": t["id"],
+                "key": t.get("task_key") or "",
+                "column_id": t["column_id"],
+                "title": t["title"],
+                "description": t["description"],
+                "priority": t["priority"],
+                "assignee_member_id": t["assignee_member_id"],
+                "assignee_name": t.get("assignee_name") or "",
+                "assignee_email": t.get("assignee_email") or "",
+                "points": int(t.get("points") or 3),
+                "due_date": t["due_date"],
+                "labels": json.loads(t["labels_json"]),
+                "created_at": t["created_at"],
+                "updated_at": t["updated_at"],
+            }
+            for t in tasks
+        ],
+    }
+
+
+def create_kanban_column(tenant_id: str, name: str, position: int | None = None) -> dict[str, Any]:
+    clean_name = name.strip()
+    if not clean_name:
+        raise HTTPException(400, "Column name cannot be empty")
+    init_workspace_suite_tables()
+    now = _utc_now_iso()
+    col_id = f"col_{uuid.uuid4().hex[:12]}"
+    with DBConnectionContext() as db:
+        if position is None:
+            db.execute("SELECT COALESCE(MAX(position), -1) AS max_pos FROM workspace_kanban_columns WHERE tenant_id = ?", (tenant_id,))
+            position = int(db.fetchone()["max_pos"]) + 1
+        db.execute(
+            """INSERT INTO workspace_kanban_columns (id, tenant_id, name, position, created_at)
+               VALUES (?, ?, ?, ?, ?)""",
+            (col_id, tenant_id, clean_name, position, now),
+        )
+    return {"id": col_id, "tenant_id": tenant_id, "name": clean_name, "position": position, "created_at": now}
+
+
+def update_kanban_column(
+    tenant_id: str,
+    column_id: str,
+    name: str | None = None,
+    position: int | None = None,
+) -> dict[str, Any]:
+    init_workspace_suite_tables()
+    with DBConnectionContext() as db:
+        db.execute("SELECT * FROM workspace_kanban_columns WHERE id = ?", (column_id,))
+        row = db.fetchone()
+        if not row:
+            raise HTTPException(404, "Kanban column not found")
+        if row["tenant_id"] != tenant_id:
+            raise HTTPException(403, "Kanban column belongs to another tenant")
+        new_name = name.strip() if name is not None else row["name"]
+        new_pos = position if position is not None else int(row["position"])
+        db.execute(
+            "UPDATE workspace_kanban_columns SET name = ?, position = ? WHERE id = ? AND tenant_id = ?",
+            (new_name, new_pos, column_id, tenant_id),
+        )
+    return {"id": column_id, "tenant_id": tenant_id, "name": new_name, "position": new_pos}
+
+
+def delete_kanban_column(tenant_id: str, column_id: str) -> dict[str, Any]:
+    init_workspace_suite_tables()
+    with DBConnectionContext() as db:
+        db.execute("SELECT tenant_id FROM workspace_kanban_columns WHERE id = ?", (column_id,))
+        row = db.fetchone()
+        if not row:
+            raise HTTPException(404, "Kanban column not found")
+        if row["tenant_id"] != tenant_id:
+            raise HTTPException(403, "Kanban column belongs to another tenant")
+        db.execute("DELETE FROM workspace_kanban_tasks WHERE column_id = ? AND tenant_id = ?", (column_id, tenant_id))
+        db.execute("DELETE FROM workspace_kanban_columns WHERE id = ? AND tenant_id = ?", (column_id, tenant_id))
+    return {"deleted": True, "id": column_id}
+
+
+def create_kanban_task(
+    tenant_id: str,
+    column_id: str,
+    title: str,
+    description: str = "",
+    priority: str = "medium",
+    assignee_member_id: str | None = None,
+    due_date: str | None = None,
+    labels: list[str] | None = None,
+) -> dict[str, Any]:
+    clean_title = title.strip()
+    if not clean_title:
+        raise HTTPException(400, "Task title cannot be empty")
+    clean_prio = priority.strip().lower()
+    if clean_prio not in _ALLOWED_PRIORITIES:
+        raise HTTPException(400, f"Invalid priority; expected one of {sorted(_ALLOWED_PRIORITIES)}")
+    init_workspace_suite_tables()
+    now = _utc_now_iso()
+    task_id = f"tsk_{uuid.uuid4().hex[:12]}"
+    clean_labels = list(labels or [])
+    with DBConnectionContext() as db:
+        resolved_column_id = _resolve_kanban_column_id(db, tenant_id, column_id)
+        _validate_active_member(db, tenant_id, assignee_member_id)
+        db.execute(
+            """INSERT INTO workspace_kanban_tasks
+               (id, tenant_id, column_id, title, description, priority, assignee_member_id, due_date, labels_json, created_at, updated_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (
+                task_id,
+                tenant_id,
+                resolved_column_id,
+                clean_title,
+                description,
+                clean_prio,
+                assignee_member_id,
+                due_date,
+                json.dumps(clean_labels),
+                now,
+                now,
+            ),
+        )
+    return {
+        "id": task_id,
+        "tenant_id": tenant_id,
+        "column_id": resolved_column_id,
+        "title": clean_title,
+        "description": description,
+        "priority": clean_prio,
+        "assignee_member_id": assignee_member_id,
+        "due_date": due_date,
+        "labels": clean_labels,
+        "created_at": now,
+        "updated_at": now,
+    }
+
+
+def update_kanban_task(
+    tenant_id: str,
+    task_id: str,
+    column_id: str | None = None,
+    title: str | None = None,
+    description: str | None = None,
+    priority: str | None = None,
+    assignee_member_id: str | None = None,
+    due_date: str | None = None,
+    labels: list[str] | None = None,
+) -> dict[str, Any]:
+    init_workspace_suite_tables()
+    now = _utc_now_iso()
+    with DBConnectionContext() as db:
+        db.execute("SELECT * FROM workspace_kanban_tasks WHERE id = ?", (task_id,))
+        row = db.fetchone()
+        if not row:
+            raise HTTPException(404, "Kanban task not found")
+        if row["tenant_id"] != tenant_id:
+            raise HTTPException(403, "Kanban task belongs to another tenant")
+        target_col = row["column_id"]
+        if column_id is not None:
+            target_col = _resolve_kanban_column_id(db, tenant_id, column_id)
+        target_assignee = assignee_member_id if assignee_member_id is not None else row["assignee_member_id"]
+        if assignee_member_id is not None and assignee_member_id != "":
+            _validate_active_member(db, tenant_id, target_assignee)
+        elif assignee_member_id == "":
+            target_assignee = None
+        new_prio = priority.strip().lower() if priority is not None else row["priority"]
+        if new_prio not in _ALLOWED_PRIORITIES:
+            raise HTTPException(400, f"Invalid priority; expected one of {sorted(_ALLOWED_PRIORITIES)}")
+        new_title = title.strip() if title is not None else row["title"]
+        new_desc = description if description is not None else row["description"]
+        new_due = due_date if due_date is not None else row["due_date"]
+        new_labels = labels if labels is not None else json.loads(row["labels_json"])
+        db.execute(
+            """UPDATE workspace_kanban_tasks
+               SET column_id = ?, title = ?, description = ?, priority = ?,
+                   assignee_member_id = ?, due_date = ?, labels_json = ?, updated_at = ?
+               WHERE id = ? AND tenant_id = ?""",
+            (
+                target_col,
+                new_title,
+                new_desc,
+                new_prio,
+                target_assignee,
+                new_due,
+                json.dumps(new_labels),
+                now,
+                task_id,
+                tenant_id,
+            ),
+        )
+    return {
+        "id": task_id,
+        "tenant_id": tenant_id,
+        "column_id": target_col,
+        "title": new_title,
+        "description": new_desc,
+        "priority": new_prio,
+        "assignee_member_id": target_assignee,
+        "due_date": new_due,
+        "labels": new_labels,
+        "updated_at": now,
+    }
+
+
+def delete_kanban_task(tenant_id: str, task_id: str) -> dict[str, Any]:
+    init_workspace_suite_tables()
+    with DBConnectionContext() as db:
+        db.execute("SELECT tenant_id FROM workspace_kanban_tasks WHERE id = ?", (task_id,))
+        row = db.fetchone()
+        if not row:
+            raise HTTPException(404, "Kanban task not found")
+        if row["tenant_id"] != tenant_id:
+            raise HTTPException(403, "Kanban task belongs to another tenant")
+        db.execute("DELETE FROM workspace_kanban_tasks WHERE id = ? AND tenant_id = ?", (task_id, tenant_id))
+    return {"deleted": True, "id": task_id}
+
+
+# --- 5. Collaboration: Excalidraw & Meeting Notes ---
+
+
+def save_excalidraw_scene(
+    tenant_id: str,
+    scene_key: str,
+    title: str,
+    elements: list[dict[str, Any]],
+    app_state: dict[str, Any],
+    files: dict[str, Any],
+    actor: str,
+) -> dict[str, Any]:
+    clean_key = scene_key.strip()
+    if not _SCENE_KEY_RE.match(clean_key):
+        raise HTTPException(400, "Invalid scene_key; use 1-64 alphanumeric, dash, or underscore characters")
+    init_workspace_suite_tables()
+    now = _utc_now_iso()
+    with DBConnectionContext() as db:
+        db.execute(
+            "SELECT scene_key FROM workspace_excalidraw_scenes WHERE tenant_id = ? AND scene_key = ?",
+            (tenant_id, clean_key),
+        )
+        exists = db.fetchone()
+        if exists:
+            db.execute(
+                """UPDATE workspace_excalidraw_scenes
+                   SET title = ?, elements_json = ?, app_state_json = ?, files_json = ?, updated_by = ?, updated_at = ?
+                   WHERE tenant_id = ? AND scene_key = ?""",
+                (
+                    title.strip() or clean_key,
+                    json.dumps(elements),
+                    json.dumps(app_state),
+                    json.dumps(files),
+                    actor,
+                    now,
+                    tenant_id,
+                    clean_key,
+                ),
+            )
+        else:
+            db.execute(
+                """INSERT INTO workspace_excalidraw_scenes
+                   (tenant_id, scene_key, title, elements_json, app_state_json, files_json, updated_by, updated_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                (
+                    tenant_id,
+                    clean_key,
+                    title.strip() or clean_key,
+                    json.dumps(elements),
+                    json.dumps(app_state),
+                    json.dumps(files),
+                    actor,
+                    now,
+                ),
+            )
+    return {
+        "tenant_id": tenant_id,
+        "scene_key": clean_key,
+        "title": title.strip() or clean_key,
+        "elements": elements,
+        "app_state": app_state,
+        "files": files,
+        "updated_at": now,
+    }
+
+
+def get_excalidraw_scene(tenant_id: str, scene_key: str) -> dict[str, Any]:
+    init_workspace_suite_tables()
+    with DBConnectionContext() as db:
+        db.execute(
+            "SELECT * FROM workspace_excalidraw_scenes WHERE tenant_id = ? AND scene_key = ?",
+            (tenant_id, scene_key.strip()),
+        )
+        row = db.fetchone()
+    if not row:
+        raise HTTPException(404, "Excalidraw scene not found")
+    return {
+        "tenant_id": row["tenant_id"],
+        "scene_key": row["scene_key"],
+        "title": row["title"],
+        "elements": json.loads(row["elements_json"]),
+        "app_state": json.loads(row["app_state_json"]),
+        "files": json.loads(row["files_json"]),
+        "updated_at": row["updated_at"],
+    }
+
+
+def list_excalidraw_scenes(tenant_id: str) -> list[dict[str, Any]]:
+    init_workspace_suite_tables()
+    with DBConnectionContext() as db:
+        db.execute(
+            "SELECT scene_key, title, updated_at FROM workspace_excalidraw_scenes WHERE tenant_id = ? ORDER BY updated_at DESC",
+            (tenant_id,),
+        )
+        rows = db.fetchall()
+    return [{"scene_key": r["scene_key"], "title": r["title"], "updated_at": r["updated_at"]} for r in rows]
+
+
+def create_meeting_note(
+    tenant_id: str,
+    title: str,
+    meeting_date: str,
+    attendees: list[str],
+    summary: str,
+    action_items: list[str],
+    actor: str,
+) -> dict[str, Any]:
+    if not title.strip():
+        raise HTTPException(400, "Meeting note title cannot be empty")
+    init_workspace_suite_tables()
+    note_id = f"note_{uuid.uuid4().hex[:12]}"
+    now = _utc_now_iso()
+    with DBConnectionContext() as db:
+        db.execute(
+            """INSERT INTO workspace_meeting_notes
+               (id, tenant_id, title, meeting_date, attendees_json, summary, action_items_json, created_by, created_at, updated_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (
+                note_id,
+                tenant_id,
+                title.strip(),
+                meeting_date.strip() or now[:10],
+                json.dumps(attendees),
+                summary,
+                json.dumps(action_items),
+                actor,
+                now,
+                now,
+            ),
+        )
+    return {
+        "id": note_id,
+        "tenant_id": tenant_id,
+        "title": title.strip(),
+        "meeting_date": meeting_date.strip() or now[:10],
+        "attendees": attendees,
+        "summary": summary,
+        "action_items": action_items,
+        "created_at": now,
+        "updated_at": now,
+    }
+
+
+def list_meeting_notes(tenant_id: str) -> list[dict[str, Any]]:
+    init_workspace_suite_tables()
+    with DBConnectionContext() as db:
+        db.execute(
+            "SELECT * FROM workspace_meeting_notes WHERE tenant_id = ? ORDER BY meeting_date DESC, created_at DESC",
+            (tenant_id,),
+        )
+        rows = db.fetchall()
+    return [
+        {
+            "id": r["id"],
+            "tenant_id": r["tenant_id"],
+            "title": r["title"],
+            "meeting_date": r["meeting_date"],
+            "attendees": json.loads(r["attendees_json"]),
+            "summary": r["summary"],
+            "action_items": json.loads(r["action_items_json"]),
+            "created_at": r["created_at"],
+            "updated_at": r["updated_at"],
+        }
+        for r in rows
+    ]
+
+
+def update_meeting_note(
+    tenant_id: str,
+    note_id: str,
+    title: str | None = None,
+    summary: str | None = None,
+    attendees: list[str] | None = None,
+    action_items: list[str] | None = None,
+) -> dict[str, Any]:
+    init_workspace_suite_tables()
+    now = _utc_now_iso()
+    with DBConnectionContext() as db:
+        db.execute("SELECT * FROM workspace_meeting_notes WHERE id = ?", (note_id,))
+        row = db.fetchone()
+        if not row:
+            raise HTTPException(404, "Meeting note not found")
+        if row["tenant_id"] != tenant_id:
+            raise HTTPException(403, "Meeting note belongs to another tenant")
+        new_title = title.strip() if title is not None else row["title"]
+        new_summary = summary if summary is not None else row["summary"]
+        new_attendees = attendees if attendees is not None else json.loads(row["attendees_json"])
+        new_actions = action_items if action_items is not None else json.loads(row["action_items_json"])
+        db.execute(
+            """UPDATE workspace_meeting_notes
+               SET title = ?, summary = ?, attendees_json = ?, action_items_json = ?, updated_at = ?
+               WHERE id = ? AND tenant_id = ?""",
+            (new_title, new_summary, json.dumps(new_attendees), json.dumps(new_actions), now, note_id, tenant_id),
+        )
+    return {
+        "id": note_id,
+        "tenant_id": tenant_id,
+        "title": new_title,
+        "meeting_date": row["meeting_date"],
+        "attendees": new_attendees,
+        "summary": new_summary,
+        "action_items": new_actions,
+        "updated_at": now,
+    }
+
+
+def delete_meeting_note(tenant_id: str, note_id: str) -> dict[str, Any]:
+    init_workspace_suite_tables()
+    with DBConnectionContext() as db:
+        db.execute("SELECT tenant_id FROM workspace_meeting_notes WHERE id = ?", (note_id,))
+        row = db.fetchone()
+        if not row:
+            raise HTTPException(404, "Meeting note not found")
+        if row["tenant_id"] != tenant_id:
+            raise HTTPException(403, "Meeting note belongs to another tenant")
+        db.execute("DELETE FROM workspace_meeting_notes WHERE id = ? AND tenant_id = ?", (note_id, tenant_id))
+    return {"deleted": True, "id": note_id}
+
+
+# --- 6. Batch Cold-Email Campaign Runner & Zapier Triggers ---
+
+
+def run_cold_email_campaign(
+    tenant_id: str,
+    campaign_name: str,
+    subject_template: str,
+    body_template: str,
+    recipients: list[dict[str, Any]],
+    dry_run: bool = True,
+    actor: str = "clerk_admin",
+) -> dict[str, Any]:
+    if not recipients or len(recipients) > 500:
+        raise HTTPException(400, "Provide between 1 and 500 recipients")
+    init_workspace_suite_tables()
+    campaign_id = f"camp_{uuid.uuid4().hex[:12]}"
+    now = _utc_now_iso()
+    results: list[dict[str, Any]] = []
+    for rec in recipients:
+        email = str(rec.get("email", "")).strip()
+        if "@" not in email:
+            results.append({"email": email, "status": "skipped_invalid_email"})
+            continue
+        ctx = _SafeFormatDict(
+            email=email,
+            name=str(rec.get("name") or "Salon Owner"),
+            salon_name=str(rec.get("salon_name") or "your salon"),
+            **(rec.get("custom_vars") or {}),
+        )
+        rendered_subject = subject_template.format_map(ctx)
+        rendered_body = body_template.format_map(ctx)
+        if dry_run:
+            status = "simulated_dry_run"
+            provider = "dry_run"
+        else:
+            dispatch_res = _dispatch_transactional_email(
+                to_email=email,
+                subject=rendered_subject,
+                body_text=rendered_body,
+            )
+            status = dispatch_res["status"]
+            provider = dispatch_res["provider"]
+        results.append(
+            {
+                "email": email,
+                "subject": rendered_subject,
+                "body_preview": rendered_body[:160],
+                "status": status,
+                "provider": provider,
+            }
+        )
+    dispatched_count = sum(1 for r in results if r["status"] in ("sent", "queued_for_smtp", "simulated_dry_run"))
+    sent_count = sum(1 for r in results if r["status"] == "sent")
+    delivery_mode = (
+        "dry_run"
+        if dry_run
+        else ("live_sent" if sent_count > 0 else "queued_no_provider")
+    )
+    with DBConnectionContext() as db:
+        db.execute(
+            """INSERT INTO workspace_cold_email_campaigns
+               (id, tenant_id, campaign_name, subject_template, dry_run, total_recipients, dispatched_count, results_json, created_by, created_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (
+                campaign_id,
+                tenant_id,
+                campaign_name.strip(),
+                subject_template,
+                1 if dry_run else 0,
+                len(recipients),
+                dispatched_count,
+                json.dumps(results),
+                actor,
+                now,
+            ),
+        )
+    return {
+        "id": campaign_id,
+        "tenant_id": tenant_id,
+        "campaign_name": campaign_name.strip(),
+        "dry_run": dry_run,
+        "delivery_mode": delivery_mode,
+        "total_recipients": len(recipients),
+        "dispatched_count": dispatched_count,
+        "sent_count": sent_count,
+        "results": results,
+        "created_at": now,
+    }
+
+
+def list_cold_email_campaigns(tenant_id: str) -> list[dict[str, Any]]:
+    init_workspace_suite_tables()
+    with DBConnectionContext() as db:
+        db.execute(
+            "SELECT * FROM workspace_cold_email_campaigns WHERE tenant_id = ? ORDER BY created_at DESC",
+            (tenant_id,),
+        )
+        rows = db.fetchall()
+    return [
+        {
+            "id": r["id"],
+            "campaign_name": r["campaign_name"],
+            "dry_run": bool(r["dry_run"]),
+            "total_recipients": int(r["total_recipients"]),
+            "dispatched_count": int(r["dispatched_count"]),
+            "created_at": r["created_at"],
+        }
+        for r in rows
+    ]
+
+
+def register_zapier_trigger(
+    tenant_id: str,
+    event_type: str,
+    webhook_url: str,
+    secret: str = "",
+    enabled: bool = True,
+) -> dict[str, Any]:
+    clean_event = event_type.strip().lower()
+    clean_url = webhook_url.strip()
+    if not clean_event:
+        raise HTTPException(400, "event_type cannot be empty")
+    if not (clean_url.startswith("https://") or clean_url.startswith("http://")):
+        raise HTTPException(400, "webhook_url must start with http:// or https://")
+    init_workspace_suite_tables()
+    trig_id = f"zap_{uuid.uuid4().hex[:12]}"
+    now = _utc_now_iso()
+    with DBConnectionContext() as db:
+        db.execute(
+            """INSERT INTO workspace_zapier_triggers
+               (id, tenant_id, event_type, webhook_url, secret, enabled, created_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?)""",
+            (trig_id, tenant_id, clean_event, clean_url, secret, 1 if enabled else 0, now),
+        )
+    return {
+        "id": trig_id,
+        "tenant_id": tenant_id,
+        "event_type": clean_event,
+        "webhook_url": clean_url,
+        "enabled": enabled,
+        "created_at": now,
+    }
+
+
+def list_zapier_triggers(tenant_id: str) -> list[dict[str, Any]]:
+    init_workspace_suite_tables()
+    with DBConnectionContext() as db:
+        db.execute("SELECT * FROM workspace_zapier_triggers WHERE tenant_id = ? ORDER BY created_at DESC", (tenant_id,))
+        rows = db.fetchall()
+    return [
+        {
+            "id": r["id"],
+            "event_type": r["event_type"],
+            "webhook_url": r["webhook_url"],
+            "enabled": bool(r["enabled"]),
+            "created_at": r["created_at"],
+        }
+        for r in rows
+    ]
+
+
+def delete_zapier_trigger(tenant_id: str, trigger_id: str) -> dict[str, Any]:
+    init_workspace_suite_tables()
+    with DBConnectionContext() as db:
+        db.execute("SELECT tenant_id FROM workspace_zapier_triggers WHERE id = ?", (trigger_id,))
+        row = db.fetchone()
+        if not row:
+            raise HTTPException(404, "Zapier trigger not found")
+        if row["tenant_id"] != tenant_id:
+            raise HTTPException(403, "Zapier trigger belongs to another tenant")
+        db.execute("DELETE FROM workspace_zapier_triggers WHERE id = ? AND tenant_id = ?", (trigger_id, tenant_id))
+    return {"deleted": True, "id": trigger_id}
+
+
+def dispatch_zapier_event(
+    tenant_id: str,
+    event_type: str,
+    payload: dict[str, Any],
+    live_dispatch: bool = False,
+) -> dict[str, Any]:
+    clean_event = event_type.strip().lower()
+    init_workspace_suite_tables()
+    with DBConnectionContext() as db:
+        db.execute(
+            "SELECT * FROM workspace_zapier_triggers WHERE tenant_id = ? AND event_type = ? AND enabled = 1",
+            (tenant_id, clean_event),
+        )
+        rows = db.fetchall()
+    deliveries: list[dict[str, Any]] = []
+    for r in rows:
+        if live_dispatch:
+            try:
+                resp = httpx.post(
+                    r["webhook_url"],
+                    json={"tenant_id": tenant_id, "event_type": clean_event, "payload": payload},
+                    timeout=5.0,
+                )
+                deliveries.append({"trigger_id": r["id"], "status": "delivered", "http_status": resp.status_code})
+            except Exception as exc:
+                deliveries.append({"trigger_id": r["id"], "status": "delivery_failed", "error": str(exc)})
+        else:
+            deliveries.append({"trigger_id": r["id"], "status": "simulated_offline", "webhook_url": r["webhook_url"]})
+    return {
+        "tenant_id": tenant_id,
+        "event_type": clean_event,
+        "matched_triggers": len(rows),
+        "deliveries": deliveries,
+        "dispatched_at": _utc_now_iso(),
+    }
+
+
+# --- 7. WhatsApp-First AI Executive Assistant ---
+
+
+def _safe_scalar_count(db: Any, table: str, tenant_id: str) -> int:
+    try:
+        db.execute(f"SELECT COUNT(*) AS cnt FROM {table} WHERE tenant_id = ?", (tenant_id,))
+        row = db.fetchone()
+        return int(row["cnt"]) if row else 0
+    except Exception:
+        return 0
+
+
+def query_executive_assistant(
+    tenant_id: str,
+    query: str,
+    channel: str = "whatsapp",
+    period_days: int = 30,
+) -> dict[str, Any]:
+    clean_query = query.strip()
+    if not clean_query:
+        raise HTTPException(400, "Query cannot be empty")
+    q_lower = clean_query.lower()
+
+    if "audit" in q_lower or "monthly" in q_lower or "report" in q_lower:
+        intent = "monthly_audit_report"
+    elif "profit" in q_lower or "cost" in q_lower or "margin" in q_lower or "revenue" in q_lower:
+        intent = "profit_and_cost"
+    elif "call" in q_lower or "log" in q_lower or "transcript" in q_lower:
+        intent = "call_logs"
+    else:
+        intent = "workspace_overview"
+
+    billing = get_billing_and_unit_economics(tenant_id)
+    totals = billing["totals"]
+    gross_revenue_cents = totals["salon_gmv_cents"] + totals["omnivoice_revenue_cents"]
+    total_cost_cents = totals["vapi_usage_cents"] + totals["provider_cost_cents"]
+    net_profit_cents = gross_revenue_cents - total_cost_cents
+
+    init_workspace_suite_tables()
+    with DBConnectionContext() as db:
+        appointments_count = _safe_scalar_count(db, "appointments", tenant_id)
+        call_logs_count = _safe_scalar_count(db, "call_logs", tenant_id)
+        scheduled_posts_count = _safe_scalar_count(db, "workspace_scheduled_posts", tenant_id)
+        kanban_tasks_count = _safe_scalar_count(db, "workspace_kanban_tasks", tenant_id)
+
+    metrics = {
+        "period_days": period_days,
+        "plan_tier": billing["plan_tier"],
+        "vapi_prepaid_cents": billing["vapi_prepaid_cents"],
+        "salon_gmv_cents": totals["salon_gmv_cents"],
+        "omnivoice_revenue_cents": totals["omnivoice_revenue_cents"],
+        "total_cost_cents": total_cost_cents,
+        "net_profit_cents": net_profit_cents,
+        "appointments_count": appointments_count,
+        "call_logs_count": call_logs_count,
+        "scheduled_posts_count": scheduled_posts_count,
+        "kanban_tasks_count": kanban_tasks_count,
+    }
+
+    if intent == "profit_and_cost":
+        headline = f"Profit & Cost Summary ({period_days}d)"
+        whatsapp_reply = (
+            f"*{headline}*\n"
+            f"• Salon GMV: ${totals['salon_gmv_cents'] / 100:.2f}\n"
+            f"• Total Costs (Vapi + Provider): ${total_cost_cents / 100:.2f}\n"
+            f"• Net Profit: ${net_profit_cents / 100:.2f}\n"
+            f"• Prepaid Vapi Balance: ${billing['vapi_prepaid_cents'] / 100:.2f}"
+        )
+    elif intent == "call_logs":
+        headline = f"Call Logs & Conversion Summary ({period_days}d)"
+        whatsapp_reply = (
+            f"*{headline}*\n"
+            f"• Recorded Call Logs: {call_logs_count}\n"
+            f"• Appointments Booked: {appointments_count}\n"
+            f"• Cost per Completed Call: {billing['cost_per_completed_call_cents']}¢"
+        )
+    elif intent == "monthly_audit_report":
+        headline = f"Monthly Executive Audit Report ({period_days}d)"
+        whatsapp_reply = (
+            f"*{headline}*\n"
+            f"• Plan: {billing['plan_tier'].title()} | Prepaid Vapi: ${billing['vapi_prepaid_cents'] / 100:.2f}\n"
+            f"• Salon GMV: ${totals['salon_gmv_cents'] / 100:.2f} | Costs: ${total_cost_cents / 100:.2f}\n"
+            f"• Appointments: {appointments_count} | Calls: {call_logs_count}\n"
+            f"• Scheduled Posts: {scheduled_posts_count} | Kanban Tasks: {kanban_tasks_count}"
+        )
+    else:
+        headline = f"Workspace Executive Overview ({period_days}d)"
+        whatsapp_reply = (
+            f"*{headline}*\n"
+            f"• Appointments: {appointments_count} | Calls: {call_logs_count}\n"
+            f"• Scheduled Posts: {scheduled_posts_count} | Kanban Tasks: {kanban_tasks_count}\n"
+            f"• Net Profit: ${net_profit_cents / 100:.2f}"
+        )
+
+    return {
+        "tenant_id": tenant_id,
+        "channel": channel,
+        "query": clean_query,
+        "intent": intent,
+        "headline": headline,
+        "whatsapp_reply": whatsapp_reply,
+        "metrics": metrics,
+        "highlights": [
+            f"Plan tier: {billing['plan_tier']}",
+            f"Net profit: ${net_profit_cents / 100:.2f}",
+            f"Active workspace items: {scheduled_posts_count} posts, {kanban_tasks_count} tasks",
+        ],
+        "generated_at": _utc_now_iso(),
+    }
+
+
+# --- 8. AI Agents CRUD & Task Assignment (#5) ---
+
+
+_ALLOWED_AGENT_STATUSES = {"Active", "Paused", "Inactive"}
+
+
+def _normalize_agent_status(raw: str | None) -> str:
+    clean = (raw or "Active").strip().title()
+    return clean if clean in _ALLOWED_AGENT_STATUSES else "Active"
+
+
+def _row_to_agent(row: dict[str, Any], tasks: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    metrics = {}
+    try:
+        metrics = json.loads(row.get("metrics_json") or "{}")
+    except Exception:
+        metrics = {}
+    channels = []
+    try:
+        channels = json.loads(row.get("channels_json") or '["Voice","Web"]')
+    except Exception:
+        channels = ["Voice", "Web"]
+    vapi_squad_config: dict[str, Any] = {}
+    try:
+        parsed_sq = json.loads(row.get("vapi_squad_config_json") or "{}")
+        if isinstance(parsed_sq, dict):
+            vapi_squad_config = parsed_sq
+    except Exception:
+        vapi_squad_config = {}
+    marketplace_meta: dict[str, Any] = {}
+    try:
+        parsed_mp = json.loads(row.get("marketplace_meta_json") or "{}")
+        if isinstance(parsed_mp, dict):
+            marketplace_meta = parsed_mp
+    except Exception:
+        marketplace_meta = {}
+    agent_tasks = tasks or []
+    return {
+        "id": row["id"],
+        "tenant_id": row["tenant_id"],
+        "name": row["name"],
+        "roleTitle": row["role_title"],
+        "role_title": row["role_title"],
+        "agentType": row.get("agent_type") or "custom",
+        "agent_type": row.get("agent_type") or "custom",
+        "status": row["status"],
+        "assignedNumber": row.get("assigned_number") or "",
+        "assigned_number": row.get("assigned_number") or "",
+        "channels": channels,
+        "voiceModel": row.get("voice_model") or "Neural Clarity v3 (Warm)",
+        "voice_model": row.get("voice_model") or "Neural Clarity v3 (Warm)",
+        "language": row.get("language") or "English (US)",
+        "greetingScript": row.get("greeting_script") or "",
+        "greeting_script": row.get("greeting_script") or "",
+        "instructions": row.get("instructions") or "",
+        "workingHours": row.get("working_hours") or "24/7",
+        "working_hours": row.get("working_hours") or "24/7",
+        "escalationThreshold": row.get("escalation_threshold") or "2 failed turns",
+        "escalation_threshold": row.get("escalation_threshold") or "2 failed turns",
+        "autoWhatsAppReminder": bool(row.get("auto_whatsapp_reminder", 1)),
+        "autoEmailReminder": bool(row.get("auto_email_reminder", 1)),
+        "callsHandled": int(metrics.get("calls_handled", 0)),
+        "aiResolutionRate": float(metrics.get("ai_resolution_rate", 95.0)),
+        "avgHandleTime": str(metrics.get("avg_handle_time", "1m 55s")),
+        "csat": float(metrics.get("csat", 4.9)),
+        "vapiSquadConfig": vapi_squad_config,
+        "vapi_squad_config": vapi_squad_config,
+        "marketplaceMeta": marketplace_meta,
+        "marketplace_meta": marketplace_meta,
+        "tasks": agent_tasks,
+        "activityHistory": [
+            {
+                "id": t["id"],
+                "timestamp": t["created_at"],
+                "action": f"Task: {t['title']}",
+                "detail": t["description"] or f"Priority: {t['priority']} ({t['status']})",
+            }
+            for t in agent_tasks[:10]
+        ],
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+    }
+
+
+def list_workspace_agents(tenant_id: str) -> list[dict[str, Any]]:
+    init_workspace_suite_tables()
+    with DBConnectionContext() as db:
+        db.execute(
+            "SELECT * FROM workspace_ai_agents WHERE tenant_id = ? ORDER BY created_at DESC",
+            (tenant_id,),
+        )
+        agents = db.fetchall()
+        db.execute(
+            "SELECT * FROM workspace_agent_tasks WHERE tenant_id = ? ORDER BY created_at DESC",
+            (tenant_id,),
+        )
+        task_rows = db.fetchall()
+    tasks_by_agent: dict[str, list[dict[str, Any]]] = {}
+    for t in task_rows:
+        tasks_by_agent.setdefault(t["agent_id"], []).append(dict(t))
+    return [_row_to_agent(a, tasks_by_agent.get(a["id"], [])) for a in agents]
+
+
+def create_workspace_agent(
+    tenant_id: str,
+    *,
+    name: str,
+    role_title: str = "Specialized AI Agent",
+    agent_type: str = "custom",
+    status: str = "Active",
+    assigned_number: str = "",
+    channels: list[str] | None = None,
+    voice_model: str = "Neural Clarity v3 (Warm)",
+    language: str = "English (US)",
+    greeting_script: str = "",
+    instructions: str = "",
+    working_hours: str = "24/7",
+    escalation_threshold: str = "2 failed turns",
+    auto_whatsapp_reminder: bool = True,
+    auto_email_reminder: bool = True,
+    vapi_squad_config: dict[str, Any] | None = None,
+    marketplace_meta: dict[str, Any] | None = None,
+    initial_metrics: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    clean_name = name.strip()
+    if not clean_name:
+        raise HTTPException(400, "Agent name is required")
+    init_workspace_suite_tables()
+    agent_id = f"agt_{uuid.uuid4().hex[:12]}"
+    now = _utc_now_iso()
+    clean_channels = list(channels or ["Voice", "Web"])
+    clean_status = _normalize_agent_status(status)
+    metrics = {
+        "calls_handled": 0,
+        "ai_resolution_rate": 95.0,
+        "avg_handle_time": "1m 50s",
+        "csat": 4.9,
+        **(initial_metrics or {}),
+    }
+    clean_vapi_cfg = vapi_squad_config if isinstance(vapi_squad_config, dict) else {}
+    clean_mp_meta = marketplace_meta if isinstance(marketplace_meta, dict) else {}
+    with DBConnectionContext() as db:
+        db.execute(
+            """INSERT INTO workspace_ai_agents
+               (id, tenant_id, name, role_title, agent_type, status, assigned_number,
+                channels_json, voice_model, language, greeting_script, instructions,
+                working_hours, escalation_threshold, auto_whatsapp_reminder,
+                auto_email_reminder, metrics_json, vapi_squad_config_json,
+                marketplace_meta_json, created_at, updated_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (
+                agent_id,
+                tenant_id,
+                clean_name,
+                role_title.strip() or "Specialized AI Agent",
+                agent_type.strip().lower() or "custom",
+                clean_status,
+                assigned_number.strip(),
+                json.dumps(clean_channels),
+                voice_model.strip() or "Neural Clarity v3 (Warm)",
+                language.strip() or "English (US)",
+                greeting_script.strip(),
+                instructions.strip(),
+                working_hours.strip() or "24/7",
+                escalation_threshold.strip() or "2 failed turns",
+                1 if auto_whatsapp_reminder else 0,
+                1 if auto_email_reminder else 0,
+                json.dumps(metrics),
+                json.dumps(clean_vapi_cfg),
+                json.dumps(clean_mp_meta),
+                now,
+                now,
+            ),
+        )
+        db.execute("SELECT * FROM workspace_ai_agents WHERE id = ?", (agent_id,))
+        row = db.fetchone()
+    return _row_to_agent(row, [])
+
+
+def update_workspace_agent(tenant_id: str, agent_id: str, updates: dict[str, Any]) -> dict[str, Any]:
+    init_workspace_suite_tables()
+    now = _utc_now_iso()
+    with DBConnectionContext() as db:
+        db.execute("SELECT * FROM workspace_ai_agents WHERE id = ?", (agent_id,))
+        row = db.fetchone()
+        if not row:
+            raise HTTPException(404, "AI agent not found")
+        if row["tenant_id"] != tenant_id:
+            raise HTTPException(403, "AI agent belongs to another tenant")
+        cur = dict(row)
+        vapi_cfg_json = (
+            json.dumps(updates["vapi_squad_config"])
+            if isinstance(updates.get("vapi_squad_config"), dict)
+            else (cur.get("vapi_squad_config_json") or "{}")
+        )
+        mp_meta_json = (
+            json.dumps(updates["marketplace_meta"])
+            if isinstance(updates.get("marketplace_meta"), dict)
+            else (cur.get("marketplace_meta_json") or "{}")
+        )
+        db.execute(
+            """UPDATE workspace_ai_agents
+               SET name = ?, role_title = ?, agent_type = ?, status = ?, assigned_number = ?,
+                   channels_json = ?, voice_model = ?, language = ?, greeting_script = ?,
+                   instructions = ?, working_hours = ?, escalation_threshold = ?,
+                   auto_whatsapp_reminder = ?, auto_email_reminder = ?,
+                   vapi_squad_config_json = ?, marketplace_meta_json = ?, updated_at = ?
+               WHERE id = ? AND tenant_id = ?""",
+            (
+                (updates.get("name") or cur["name"]).strip(),
+                (updates.get("role_title") or cur["role_title"]).strip(),
+                (updates.get("agent_type") or cur["agent_type"]).strip().lower(),
+                _normalize_agent_status(updates.get("status") or cur["status"]),
+                updates["assigned_number"].strip() if updates.get("assigned_number") is not None else cur["assigned_number"],
+                json.dumps(updates["channels"]) if updates.get("channels") is not None else cur["channels_json"],
+                (updates.get("voice_model") or cur["voice_model"]).strip(),
+                (updates.get("language") or cur["language"]).strip(),
+                updates["greeting_script"].strip() if updates.get("greeting_script") is not None else cur["greeting_script"],
+                updates["instructions"].strip() if updates.get("instructions") is not None else cur["instructions"],
+                (updates.get("working_hours") or cur["working_hours"]).strip(),
+                (updates.get("escalation_threshold") or cur["escalation_threshold"]).strip(),
+                (1 if updates["auto_whatsapp_reminder"] else 0) if updates.get("auto_whatsapp_reminder") is not None else cur["auto_whatsapp_reminder"],
+                (1 if updates["auto_email_reminder"] else 0) if updates.get("auto_email_reminder") is not None else cur["auto_email_reminder"],
+                vapi_cfg_json,
+                mp_meta_json,
+                now,
+                agent_id,
+                tenant_id,
+            ),
+        )
+        db.execute("SELECT * FROM workspace_ai_agents WHERE id = ?", (agent_id,))
+        updated = db.fetchone()
+        db.execute(
+            "SELECT * FROM workspace_agent_tasks WHERE agent_id = ? AND tenant_id = ? ORDER BY created_at DESC",
+            (agent_id, tenant_id),
+        )
+        tasks = db.fetchall()
+    return _row_to_agent(updated, [dict(t) for t in tasks])
+
+
+def list_agent_marketplace_catalog(
+    tenant_id: str,
+    *,
+    field: str | None = None,
+    search: str | None = None,
+) -> dict[str, Any]:
+    """Return the 11 preconfigured Vapi Squad agents for selling, annotated with tenant deploy status."""
+    from core.agent_marketplace import AGENT_MARKETPLACE_CATALOG, get_marketplace_catalog
+
+    installed_agents = list_workspace_agents(tenant_id)
+    installed_by_slug: dict[str, str] = {}
+    installed_by_name: dict[str, str] = {}
+    for ag in installed_agents:
+        mp = ag.get("marketplace_meta") or {}
+        slug = str(mp.get("slug") or "").strip().lower()
+        if slug:
+            installed_by_slug[slug] = ag["id"]
+        installed_by_name[str(ag.get("name") or "").strip().lower()] = ag["id"]
+
+    filtered = get_marketplace_catalog(field=field, search=search)
+    enriched: list[dict[str, Any]] = []
+    for item in filtered:
+        slug_key = item["slug"].lower()
+        deployed_id = installed_by_slug.get(slug_key) or installed_by_name.get(item["name"].lower())
+        enriched.append(
+            {
+                **item,
+                "is_deployed": bool(deployed_id),
+                "deployed_agent_id": deployed_id or None,
+            }
+        )
+
+    fields = [
+        {"id": item["field"], "label": item["field_label"]}
+        for item in AGENT_MARKETPLACE_CATALOG
+    ]
+    total_monthly_value = sum(int(item["price_monthly_usd"]) for item in AGENT_MARKETPLACE_CATALOG)
+    installed_count = sum(
+        1
+        for item in AGENT_MARKETPLACE_CATALOG
+        if item["slug"].lower() in installed_by_slug or item["name"].lower() in installed_by_name
+    )
+    return {
+        "catalog": enriched,
+        "total_templates": len(AGENT_MARKETPLACE_CATALOG),
+        "filtered_count": len(enriched),
+        "installed_count": installed_count,
+        "total_catalog_monthly_usd": total_monthly_value,
+        "fields": fields,
+    }
+
+
+def deploy_marketplace_agent(
+    tenant_id: str,
+    *,
+    slug: str,
+    assigned_number: str = "",
+    custom_name: str | None = None,
+    custom_price_monthly_usd: int | None = None,
+    listed_for_sale: bool = True,
+) -> dict[str, Any]:
+    """Deploy a single preconfigured Vapi Squad agent from the marketplace into workspace_ai_agents."""
+    from core.agent_marketplace import get_marketplace_agent_by_slug
+
+    spec = get_marketplace_agent_by_slug(slug)
+    if not spec:
+        raise HTTPException(404, f"Marketplace agent '{slug}' not found")
+
+    price = (
+        int(custom_price_monthly_usd)
+        if custom_price_monthly_usd is not None and int(custom_price_monthly_usd) >= 0
+        else int(spec["price_monthly_usd"])
+    )
+    marketplace_meta = {
+        "slug": spec["slug"],
+        "field": spec["field"],
+        "field_label": spec["field_label"],
+        "tagline": spec["tagline"],
+        "price_monthly_usd": price,
+        "setup_fee_usd": int(spec["setup_fee_usd"]),
+        "tier": spec["tier"],
+        "badge": spec["badge"],
+        "is_listed_for_sale": bool(listed_for_sale),
+        "capabilities": spec["capabilities"],
+    }
+    target_metrics = spec.get("target_metrics") or {}
+    agent = create_workspace_agent(
+        tenant_id,
+        name=(custom_name or spec["name"]).strip(),
+        role_title=spec["role_title"],
+        agent_type=spec["agent_type"],
+        status="Active",
+        assigned_number=assigned_number.strip(),
+        channels=spec["channels"],
+        voice_model=spec["voice_model"],
+        language=spec["language"],
+        greeting_script=spec["greeting_script"],
+        instructions=spec["instructions"],
+        working_hours=spec["working_hours"],
+        escalation_threshold=spec["escalation_threshold"],
+        auto_whatsapp_reminder=True,
+        auto_email_reminder=True,
+        vapi_squad_config=spec["vapi_squad_config"],
+        marketplace_meta=marketplace_meta,
+        initial_metrics={
+            "calls_handled": 0,
+            "ai_resolution_rate": float(target_metrics.get("ai_resolution_rate", 95.0)),
+            "avg_handle_time": str(target_metrics.get("avg_handle_time", "1m 55s")),
+            "csat": float(target_metrics.get("csat", 4.9)),
+        },
+    )
+    return agent
+
+
+def deploy_marketplace_bundle(
+    tenant_id: str,
+    *,
+    slugs: list[str] | None = None,
+    squad_name: str = "OmniVoice Enterprise 11-Agent Squad",
+    assigned_number: str = "",
+    website_url: str = "",
+) -> dict[str, Any]:
+    """Deploy all 11 (or selected) preconfigured marketplace agents and register their Vapi Squad record."""
+    from core.agent_marketplace import AGENT_MARKETPLACE_CATALOG, build_vapi_squad_manifest
+
+    selected_specs = (
+        [s for s in AGENT_MARKETPLACE_CATALOG if s["slug"] in set(slugs)]
+        if slugs
+        else list(AGENT_MARKETPLACE_CATALOG)
+    )
+    if not selected_specs:
+        raise HTTPException(400, "No valid marketplace agent slugs provided")
+
+    existing = list_workspace_agents(tenant_id)
+    existing_by_slug: dict[str, dict[str, Any]] = {}
+    for ag in existing:
+        mp = ag.get("marketplace_meta") or {}
+        if mp.get("slug"):
+            existing_by_slug[str(mp["slug"]).lower()] = ag
+
+    deployed: list[dict[str, Any]] = []
+    skipped_existing: list[str] = []
+    for spec in selected_specs:
+        if spec["slug"].lower() in existing_by_slug:
+            skipped_existing.append(spec["slug"])
+            deployed.append(existing_by_slug[spec["slug"].lower()])
+            continue
+        agent = deploy_marketplace_agent(
+            tenant_id,
+            slug=spec["slug"],
+            assigned_number=assigned_number,
+        )
+        deployed.append(agent)
+
+    clean_squad_name = squad_name.strip() or "OmniVoice Enterprise 11-Agent Squad"
+    manifest = build_vapi_squad_manifest(
+        squad_name=clean_squad_name,
+        slugs=[s["slug"] for s in selected_specs],
+    )
+    squad_id = f"squad_{uuid.uuid4().hex[:14]}"
+    vapi_squad_id = f"sq_cfg_{uuid.uuid4().hex[:12]}"
+    vapi_member_ids = [f"asst_cfg_{s['slug'][:18]}" for s in selected_specs]
+    now = _utc_now_iso()
+    agents_json = json.dumps(
+        [
+            {
+                "name": s["name"],
+                "agent_type": s["agent_type"],
+                "field": s["field"],
+                "voice": s["vapi_squad_config"]["voice_id"],
+                "instructions": s["instructions"],
+                "squad_role": s["vapi_squad_config"]["squad_role"],
+            }
+            for s in selected_specs
+        ]
+    )
+    init_db()
+    with DBConnectionContext() as db:
+        db.execute(
+            """INSERT INTO workspace_voice_squads (
+                id, tenant_id, squad_name, agent_count, agents_json,
+                telnyx_number, website_url, vapi_squad_id, vapi_member_ids_json,
+                status, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (
+                squad_id,
+                tenant_id,
+                clean_squad_name,
+                len(selected_specs),
+                agents_json,
+                assigned_number.strip(),
+                website_url.strip(),
+                vapi_squad_id,
+                json.dumps(vapi_member_ids),
+                "preconfigured_ready",
+                now,
+            ),
+        )
+
+    return {
+        "agents": deployed,
+        "newly_created_count": len(selected_specs) - len(skipped_existing),
+        "skipped_existing_slugs": skipped_existing,
+        "squad": {
+            "id": squad_id,
+            "tenant_id": tenant_id,
+            "squad_name": clean_squad_name,
+            "agent_count": len(selected_specs),
+            "vapi_squad_id": vapi_squad_id,
+            "vapi_member_ids": vapi_member_ids,
+            "status": "preconfigured_ready",
+            "created_at": now,
+        },
+        "vapi_squad_manifest": manifest,
+    }
+
+
+def delete_workspace_agent(tenant_id: str, agent_id: str) -> dict[str, Any]:
+    init_workspace_suite_tables()
+    with DBConnectionContext() as db:
+        db.execute("SELECT tenant_id FROM workspace_ai_agents WHERE id = ?", (agent_id,))
+        row = db.fetchone()
+        if not row:
+            raise HTTPException(404, "AI agent not found")
+        if row["tenant_id"] != tenant_id:
+            raise HTTPException(403, "AI agent belongs to another tenant")
+        db.execute("DELETE FROM workspace_agent_tasks WHERE agent_id = ? AND tenant_id = ?", (agent_id, tenant_id))
+        db.execute("DELETE FROM workspace_ai_agents WHERE id = ? AND tenant_id = ?", (agent_id, tenant_id))
+    return {"deleted": True, "id": agent_id}
+
+
+def assign_workspace_agent_task(
+    tenant_id: str,
+    agent_id: str,
+    *,
+    title: str,
+    description: str = "",
+    priority: str = "medium",
+    due_date: str = "",
+) -> dict[str, Any]:
+    clean_title = title.strip()
+    if not clean_title:
+        raise HTTPException(400, "Task title is required")
+    clean_prio = priority.strip().lower()
+    if clean_prio not in _ALLOWED_PRIORITIES:
+        raise HTTPException(400, f"Invalid priority; expected one of {sorted(_ALLOWED_PRIORITIES)}")
+    init_workspace_suite_tables()
+    task_id = f"agtsk_{uuid.uuid4().hex[:12]}"
+    now = _utc_now_iso()
+    with DBConnectionContext() as db:
+        db.execute("SELECT id, tenant_id, name FROM workspace_ai_agents WHERE id = ?", (agent_id,))
+        agent = db.fetchone()
+        if not agent:
+            raise HTTPException(404, "AI agent not found")
+        if agent["tenant_id"] != tenant_id:
+            raise HTTPException(403, "AI agent belongs to another tenant")
+        result_summary = f"Assigned to {agent['name']} ({clean_prio} priority)"
+        db.execute(
+            """INSERT INTO workspace_agent_tasks
+               (id, tenant_id, agent_id, title, description, priority, status, due_date, result_summary, created_at, updated_at)
+               VALUES (?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?)""",
+            (
+                task_id,
+                tenant_id,
+                agent_id,
+                clean_title,
+                description.strip(),
+                clean_prio,
+                due_date.strip(),
+                result_summary,
+                now,
+                now,
+            ),
+        )
+        db.execute("SELECT * FROM workspace_agent_tasks WHERE id = ?", (task_id,))
+        task_row = db.fetchone()
+    return dict(task_row)
+
+
+# --- 9. Feedback & Sentiment Summary (#10) ---
+
+
+def get_feedback_summary(tenant_id: str) -> dict[str, Any]:
+    """Classify tenant customers & interactions into Active/Inactive, Hot/Warm/Cold, and sentiment metrics."""
+    init_workspace_suite_tables()
+    calls: list[dict[str, Any]] = []
+    crm_customers: list[dict[str, Any]] = []
+    threads: list[dict[str, Any]] = []
+
+    with DBConnectionContext() as db:
+        try:
+            db.execute(
+                "SELECT * FROM call_logs WHERE tenant_id = ? ORDER BY created_at DESC LIMIT 100",
+                (tenant_id,),
+            )
+            calls = db.fetchall()
+        except Exception:
+            calls = []
+        try:
+            db.execute(
+                "SELECT * FROM workspace_crm_customers WHERE tenant_id = ? ORDER BY updated_at DESC LIMIT 200",
+                (tenant_id,),
+            )
+            crm_customers = db.fetchall()
+        except Exception:
+            crm_customers = []
+        try:
+            db.execute(
+                "SELECT * FROM workspace_inbox_threads WHERE tenant_id = ? ORDER BY updated_at DESC LIMIT 100",
+                (tenant_id,),
+            )
+            threads = db.fetchall()
+        except Exception:
+            threads = []
+
+    sentiment_counts = {"positive": 0, "neutral": 0, "negative": 0}
+    needs_attention_alerts: list[dict[str, Any]] = []
+    feedback_history: list[dict[str, Any]] = []
+    call_samples: list[dict[str, Any]] = []
+    quality_scores: list[int] = []
+
+    for c in calls:
+        raw_sent = str(c.get("sentiment") or "neutral").strip().lower()
+        outcome = str(c.get("call_outcome") or "info").strip()
+        if raw_sent in {"positive", "happy", "satisfied", "delighted"}:
+            norm_sent = "Positive"
+            sentiment_counts["positive"] += 1
+            q_score = 92
+            rating = 5
+            temp = "Hot" if "book" in outcome.lower() else "Warm"
+        elif raw_sent in {"negative", "frustrated", "angry", "upset", "dissatisfied"}:
+            norm_sent = "Negative"
+            sentiment_counts["negative"] += 1
+            q_score = 54
+            rating = 2
+            temp = "Cold"
+        else:
+            norm_sent = "Neutral"
+            sentiment_counts["neutral"] += 1
+            q_score = 78
+            rating = 4
+            temp = "Hot" if "book" in outcome.lower() else "Warm"
+
+        quality_scores.append(q_score)
+        needs_attn = norm_sent == "Negative" or "escalat" in outcome.lower()
+        item = {
+            "id": f"fb_{c.get('call_id')}",
+            "customer_name": c.get("caller_name") or "Caller",
+            "customer_id": c.get("caller_phone") or "",
+            "call_id": c.get("call_id") or "",
+            "agent_name": "OmniVoice Concierge",
+            "channel": "Voice",
+            "sentiment": norm_sent,
+            "rating": rating,
+            "quality_score": q_score,
+            "temperature": temp,
+            "activity_status": "Active",
+            "date": str(c.get("created_at") or "")[:10] or "Recent",
+            "comment": c.get("summary") or f"Call outcome: {outcome}",
+            "ai_call_summary": c.get("summary") or "",
+            "needs_attention": needs_attn,
+        }
+        feedback_history.append(item)
+        if needs_attn:
+            needs_attention_alerts.append(
+                {
+                    "id": item["id"],
+                    "customer_name": item["customer_name"],
+                    "channel": "Voice",
+                    "reason": f"{norm_sent} sentiment / outcome: {outcome}",
+                    "call_id": item["call_id"],
+                    "created_at": c.get("created_at") or "",
+                }
+            )
+        call_samples.append(
+            {
+                "call_id": c.get("call_id") or "",
+                "caller_name": c.get("caller_name") or "Caller",
+                "sentiment": norm_sent,
+                "call_outcome": outcome,
+                "summary": c.get("summary") or "",
+                "recording_url": c.get("recording_url") or "",
+                "duration_seconds": int(c.get("duration_seconds") or 0),
+                "quality_score": q_score,
+            }
+        )
+
+    for th in threads:
+        status_str = str(th.get("status") or "")
+        if status_str == "Needs Human":
+            needs_attention_alerts.append(
+                {
+                    "id": f"th_{th.get('id')}",
+                    "customer_name": th.get("customer_name") or "Social Lead",
+                    "channel": th.get("channel") or "Social",
+                    "reason": "Flagged Needs Human takeover in Social Inbox",
+                    "thread_id": th.get("id") or "",
+                    "created_at": th.get("updated_at") or "",
+                }
+            )
+        feedback_history.append(
+            {
+                "id": f"fb_{th.get('id')}",
+                "customer_name": th.get("customer_name") or "Social Contact",
+                "customer_id": th.get("customer_id") or "",
+                "call_id": "",
+                "agent_name": th.get("agent_name") or "OmniVoice AI",
+                "channel": th.get("channel") or "Social",
+                "sentiment": "Negative" if status_str == "Needs Human" else ("Positive" if status_str == "Booked" else "Neutral"),
+                "rating": 2 if status_str == "Needs Human" else (5 if status_str == "Booked" else 4),
+                "quality_score": 60 if status_str == "Needs Human" else (94 if status_str == "Booked" else 82),
+                "temperature": "Hot" if status_str == "Booked" else "Warm",
+                "activity_status": "Active",
+                "date": str(th.get("updated_at") or "")[:10] or "Recent",
+                "comment": f"Inbox status: {status_str}",
+                "ai_call_summary": "",
+                "needs_attention": status_str == "Needs Human",
+            }
+        )
+        if status_str == "Booked":
+            sentiment_counts["positive"] += 1
+            quality_scores.append(94)
+        elif status_str == "Needs Human":
+            sentiment_counts["negative"] += 1
+            quality_scores.append(60)
+        else:
+            sentiment_counts["neutral"] += 1
+            quality_scores.append(82)
+
+    active_count = 0
+    inactive_count = 0
+    hot_count = 0
+    warm_count = 0
+    cold_count = 0
+    customer_classifications: list[dict[str, Any]] = []
+
+    for cust in crm_customers:
+        c_status = str(cust.get("status") or "Lead")
+        interactions = int(cust.get("total_interactions") or 1)
+        tags = []
+        try:
+            tags = [str(t).lower() for t in json.loads(cust.get("tags_json") or "[]")]
+        except Exception:
+            tags = []
+        is_inactive = c_status.lower() == "inactive" or "cold" in tags
+        if is_inactive:
+            inactive_count += 1
+            activity = "Inactive"
+            temp = "Cold"
+            cold_count += 1
+        elif c_status.lower() in {"vip", "booked"} or "potential" in tags or "hot" in tags or interactions >= 3:
+            active_count += 1
+            activity = "Active"
+            temp = "Hot"
+            hot_count += 1
+        else:
+            active_count += 1
+            activity = "Active"
+            temp = "Warm"
+            warm_count += 1
+        customer_classifications.append(
+            {
+                "customer_id": cust["id"],
+                "name": cust["name"],
+                "activity_status": activity,
+                "temperature": temp,
+                "status": c_status,
+                "total_interactions": interactions,
+            }
+        )
+
+    # Also factor in calls/threads if CRM has fewer entries
+    if not customer_classifications:
+        for item in feedback_history:
+            if item["temperature"] == "Hot":
+                hot_count += 1
+                active_count += 1
+            elif item["temperature"] == "Cold":
+                cold_count += 1
+                inactive_count += 1
+            else:
+                warm_count += 1
+                active_count += 1
+
+    total_sent = sum(sentiment_counts.values())
+    positive_pct = round((sentiment_counts["positive"] / total_sent) * 100, 1) if total_sent > 0 else 0.0
+    conv_quality = round(sum(quality_scores) / len(quality_scores)) if quality_scores else 0
+
+    return {
+        "status": "success",
+        "tenant_id": tenant_id,
+        "activity_breakdown": {"active": active_count, "inactive": inactive_count},
+        "temperature_breakdown": {"hot": hot_count, "warm": warm_count, "cold": cold_count},
+        "conversation_quality_score": conv_quality,
+        "positive_sentiment_pct": positive_pct,
+        "sentiment_counts": sentiment_counts,
+        "needs_attention_count": len(needs_attention_alerts),
+        "needs_attention_alerts": needs_attention_alerts[:25],
+        "feedback_history": feedback_history[:50],
+        "call_samples": call_samples[:15],
+        "customer_classifications": customer_classifications[:50],
+    }
+
+
+# --- 10. Power BI Executive Analytics (#13) ---
+
+
+def get_executive_analytics(tenant_id: str, period_days: int = 30) -> dict[str, Any]:
+    """Aggregate profitability, per-call unit cost, booking attribution, top social channels & growth insights."""
+    from backend.call_report_store import list_workspace_call_reports, summarize_workspace_call_costs
+    from backend.enterprise_suite import get_erp_profit_and_cost_summary
+
+    erp = get_erp_profit_and_cost_summary(tenant_id)
+    calls = list_workspace_call_reports(tenant_id, limit=200)
+    call_cost_summary = summarize_workspace_call_costs(tenant_id, calls=calls)
+
+    gross_revenue_cents = int(erp["gross_revenue_cents"])
+    total_cost_cents = int(erp["total_cost_cents"]) + int(call_cost_summary["totals"]["total_cost_cents"])
+    net_profit_cents = gross_revenue_cents - total_cost_cents
+    profit_margin_pct = round((net_profit_cents / gross_revenue_cents) * 100, 2) if gross_revenue_cents > 0 else 0.0
+    total_calls = len(calls)
+    per_call_unit_cost_usd = float(call_cost_summary["totals"]["avg_cost_per_call_usd"])
+    per_call_unit_cost_cents = round(per_call_unit_cost_usd * 100, 2)
+
+    channel_counts: dict[str, int] = {}
+    social_threads_by_channel: dict[str, int] = {}
+    with DBConnectionContext() as db:
+        try:
+            db.execute(
+                "SELECT channel FROM appointments WHERE tenant_id = ? AND status != 'cancelled'",
+                (tenant_id,),
+            )
+            appts = db.fetchall()
+            for a in appts:
+                ch = str(a.get("channel") or "voice").strip().title()
+                channel_counts[ch] = channel_counts.get(ch, 0) + 1
+        except Exception:
+            pass
+        try:
+            db.execute(
+                "SELECT channel FROM workspace_inbox_threads WHERE tenant_id = ?",
+                (tenant_id,),
+            )
+            threads = db.fetchall()
+            for t in threads:
+                ch = str(t.get("channel") or "Web").strip()
+                social_threads_by_channel[ch] = social_threads_by_channel.get(ch, 0) + 1
+        except Exception:
+            pass
+
+    posts = list_scheduled_posts(tenant_id)
+    posts_by_platform: dict[str, int] = {}
+    for p in posts:
+        plat = str(p.get("platform") or "").strip().title()
+        if plat == "X":
+            plat = "X"
+        posts_by_platform[plat] = posts_by_platform.get(plat, 0) + 1
+
+    total_bookings = sum(channel_counts.values())
+    booking_source_attribution = [
+        {
+            "channel": ch,
+            "bookings": cnt,
+            "share_pct": round((cnt / total_bookings) * 100, 1) if total_bookings else 0.0,
+        }
+        for ch, cnt in sorted(channel_counts.items(), key=lambda kv: kv[1], reverse=True)
+    ]
+
+    all_social = sorted(
+        set(social_threads_by_channel.keys()) | set(posts_by_platform.keys()),
+        key=lambda c: (social_threads_by_channel.get(c, 0) + posts_by_platform.get(c, 0)),
+        reverse=True,
+    )
+    top_social_channels = [
+        {
+            "channel": ch,
+            "threads": social_threads_by_channel.get(ch, 0),
+            "scheduled_posts": posts_by_platform.get(ch, 0),
+            "engagement_score": social_threads_by_channel.get(ch, 0) * 10 + posts_by_platform.get(ch, 0) * 5,
+        }
+        for ch in all_social
+    ]
+
+    growth_opportunities: list[str] = []
+    if total_bookings == 0:
+        growth_opportunities.append("Enable instant booking links across Voice & WhatsApp to drive initial conversions.")
+    if not top_social_channels:
+        growth_opportunities.append("Connect Instagram, Facebook, and LinkedIn in Social Hub to capture inbound DM leads.")
+    if erp["inventory_summary"]["low_stock_count"] > 0:
+        growth_opportunities.append("Restock low-inventory items in Enterprise ERP to prevent appointment bottlenecks.")
+    if not growth_opportunities:
+        growth_opportunities.append("Expand top-performing social channel campaigns and activate automated morning WhatsApp promos.")
+
+    billing = get_billing_and_unit_economics(tenant_id)
+    return {
+        "status": "success",
+        "tenant_id": tenant_id,
+        "period_days": period_days,
+        "financials": {
+            "gross_revenue_cents": gross_revenue_cents,
+            "total_cost_cents": total_cost_cents,
+            "net_profit_cents": net_profit_cents,
+            "profit_margin_pct": profit_margin_pct,
+            "profitability_vs_cost_ratio": round(gross_revenue_cents / max(1, total_cost_cents), 2),
+        },
+        "unit_economics": {
+            "total_calls": total_calls,
+            "total_bookings": total_bookings,
+            "per_call_unit_cost_cents": per_call_unit_cost_cents,
+            "per_call_unit_cost_usd": per_call_unit_cost_usd,
+            "cost_per_booking_cents": billing.get("cost_per_booking_cents"),
+        },
+        "booking_source_attribution": booking_source_attribution,
+        "top_social_channels": top_social_channels,
+        "growth_opportunities": growth_opportunities,
+        "cost_trends": call_cost_summary.get("trends", []),
+    }
+
+
+# --- 11. Automations: Good-Morning WhatsApp & CRM Webhook Tests (#18) ---
+
+
+def get_morning_greeting_automation(tenant_id: str) -> dict[str, Any]:
+    init_workspace_suite_tables()
+    with DBConnectionContext() as db:
+        db.execute(
+            "SELECT * FROM workspace_morning_greeting_rules WHERE tenant_id = ?",
+            (tenant_id,),
+        )
+        rule = db.fetchone()
+        db.execute(
+            "SELECT * FROM workspace_automation_runs WHERE tenant_id = ? AND automation_type = 'morning_greeting' ORDER BY created_at DESC LIMIT 20",
+            (tenant_id,),
+        )
+        runs = db.fetchall()
+    if not rule:
+        rule_obj = {
+            "tenant_id": tenant_id,
+            "enabled": False,
+            "send_time": "08:30",
+            "timezone": "America/New_York",
+            "template_message": "Good morning from OmniVoice! Reply BOOK anytime to reserve today's priority openings.",
+            "audience": "all_customers",
+            "last_run_at": "",
+            "updated_at": _utc_now_iso(),
+        }
+    else:
+        rule_obj = {
+            "tenant_id": rule["tenant_id"],
+            "enabled": bool(rule["enabled"]),
+            "send_time": rule["send_time"],
+            "timezone": rule["timezone"],
+            "template_message": rule["template_message"],
+            "audience": rule["audience"],
+            "last_run_at": rule["last_run_at"],
+            "updated_at": rule["updated_at"],
+        }
+    parsed_runs = []
+    for r in runs:
+        item = dict(r)
+        try:
+            item["details"] = json.loads(item.pop("details_json", "{}") or "{}")
+        except Exception:
+            item["details"] = {}
+        parsed_runs.append(item)
+    return {"status": "success", "tenant_id": tenant_id, "rule": rule_obj, "runs": parsed_runs}
+
+
+def upsert_and_run_morning_greeting(
+    tenant_id: str,
+    *,
+    enabled: bool = True,
+    send_time: str = "08:30",
+    timezone_name: str = "America/New_York",
+    template_message: str = "",
+    audience: str = "all_customers",
+    run_now: bool = False,
+    dry_run: bool = True,
+) -> dict[str, Any]:
+    init_workspace_suite_tables()
+    now = _utc_now_iso()
+    msg = (
+        template_message.strip()
+        or "Good morning! We have same-day appointments open — reply here to book in seconds."
+    )
+    with DBConnectionContext() as db:
+        db.execute(
+            "SELECT * FROM workspace_morning_greeting_rules WHERE tenant_id = ?",
+            (tenant_id,),
+        )
+        existing = db.fetchone()
+        last_run_at = existing["last_run_at"] if existing else ""
+        if existing:
+            db.execute(
+                """UPDATE workspace_morning_greeting_rules
+                   SET enabled = ?, send_time = ?, timezone = ?, template_message = ?,
+                       audience = ?, updated_at = ?
+                   WHERE tenant_id = ?""",
+                (1 if enabled else 0, send_time.strip() or "08:30", timezone_name.strip() or "America/New_York", msg, audience.strip() or "all_customers", now, tenant_id),
+            )
+        else:
+            db.execute(
+                """INSERT INTO workspace_morning_greeting_rules
+                   (tenant_id, enabled, send_time, timezone, template_message, audience, last_run_at, updated_at)
+                   VALUES (?, ?, ?, ?, ?, ?, '', ?)""",
+                (tenant_id, 1 if enabled else 0, send_time.strip() or "08:30", timezone_name.strip() or "America/New_York", msg, audience.strip() or "all_customers", now),
+            )
+
+    run_record = None
+    if run_now:
+        phones: list[str] = []
+        with DBConnectionContext() as db:
+            try:
+                db.execute(
+                    "SELECT phone FROM workspace_crm_customers WHERE tenant_id = ? AND phone != ''",
+                    (tenant_id,),
+                )
+                rows = db.fetchall()
+                phones.extend(str(r["phone"]).strip() for r in rows if r.get("phone"))
+            except Exception:
+                pass
+            try:
+                db.execute(
+                    "SELECT phone FROM customers WHERE tenant_id = ? AND phone != ''",
+                    (tenant_id,),
+                )
+                rows = db.fetchall()
+                phones.extend(str(r["phone"]).strip() for r in rows if r.get("phone"))
+            except Exception:
+                pass
+        unique_phones = sorted(set(phones))
+        live_allowed = (
+            not dry_run
+            and os.getenv("OFFLINE_AI_ONLY") != "1"
+            and not os.getenv("PYTEST_CURRENT_TEST")
+        )
+        run_status = "dispatched_live" if live_allowed else "simulated_dry_run"
+        if live_allowed and unique_phones:
+            from core.notifications import notification_dispatcher
+
+            for phone in unique_phones:
+                notification_dispatcher.send_whatsapp(phone, msg)
+
+        run_id = f"run_{uuid.uuid4().hex[:12]}"
+        details = {"audience": audience, "recipients": unique_phones, "message_preview": msg[:140], "dry_run": not live_allowed}
+        with DBConnectionContext() as db:
+            db.execute(
+                """INSERT INTO workspace_automation_runs
+                   (id, tenant_id, automation_type, status, recipients_count, details_json, created_at)
+                   VALUES (?, ?, 'morning_greeting', ?, ?, ?, ?)""",
+                (run_id, tenant_id, run_status, len(unique_phones), json.dumps(details), now),
+            )
+            db.execute(
+                "UPDATE workspace_morning_greeting_rules SET last_run_at = ? WHERE tenant_id = ?",
+                (now, tenant_id),
+            )
+        run_record = {"id": run_id, "status": run_status, "recipients_count": len(unique_phones), "details": details, "created_at": now}
+
+    res = get_morning_greeting_automation(tenant_id)
+    if run_record:
+        res["latest_run"] = run_record
+    return res
+
+
+def test_crm_webhook_dispatch(
+    tenant_id: str,
+    *,
+    provider: str = "zapier",
+    webhook_url: str = "",
+    location_id: str = "",
+    event_type: str = "crm.lead_updated",
+    payload: dict[str, Any] | None = None,
+    live_dispatch: bool = False,
+) -> dict[str, Any]:
+    init_workspace_suite_tables()
+    clean_provider = provider.strip().lower() or "zapier"
+    now = _utc_now_iso()
+    test_payload = {
+        "tenant_id": tenant_id,
+        "provider": clean_provider,
+        "event_type": event_type,
+        "location_id": location_id,
+        "sample": payload or {"customer_name": "Elena Rostova", "tag": "Potential", "status": "Lead"},
+        "sent_at": now,
+    }
+
+    can_send_live = (
+        live_dispatch
+        and bool(webhook_url.strip().startswith(("http://", "https://")))
+        and os.getenv("OFFLINE_AI_ONLY") != "1"
+        and not os.getenv("PYTEST_CURRENT_TEST")
+    )
+    delivery_status = "simulated_offline"
+    http_status = None
+    if can_send_live:
+        try:
+            resp = httpx.post(webhook_url.strip(), json=test_payload, timeout=5.0)
+            http_status = resp.status_code
+            delivery_status = "delivered" if resp.status_code < 400 else "delivery_failed"
+        except Exception:
+            delivery_status = "delivery_failed"
+
+    run_id = f"whk_{uuid.uuid4().hex[:12]}"
+    with DBConnectionContext() as db:
+        db.execute(
+            """INSERT INTO workspace_automation_runs
+               (id, tenant_id, automation_type, status, recipients_count, details_json, created_at)
+               VALUES (?, ?, ?, ?, 1, ?, ?)""",
+            (run_id, tenant_id, f"crm_webhook_{clean_provider}", delivery_status, json.dumps({"webhook_url": webhook_url, "event_type": event_type, "http_status": http_status}), now),
+        )
+    return {
+        "status": "success",
+        "id": run_id,
+        "tenant_id": tenant_id,
+        "provider": clean_provider,
+        "event_type": event_type,
+        "mode": delivery_status,
+        "http_status": http_status,
+        "webhook_url": webhook_url,
+        "payload": test_payload,
+        "setup_guide": [
+            f"Create a Webhook Catch trigger in {clean_provider.title()} and paste your endpoint URL.",
+            "Map customer_name, phone, tag, and booking_status fields to your CRM pipeline.",
+            "Verify live delivery using the Test CRM Webhook action.",
+        ],
+        "tested_at": now,
+    }
+
+
+# --- 12. Support Tickets & 24/7 AI Support Chat (#23) ---
+
+
+def _route_support_agent(category: str, subject: str, assigned_agent: str = "") -> str:
+    if assigned_agent.strip():
+        return assigned_agent.strip()
+    combined = f"{category} {subject}".lower()
+    if any(k in combined for k in ("billing", "invoice", "stripe", "plan", "topup", "payment")):
+        return "Billing & Revenue Desk"
+    if any(k in combined for k in ("phone", "number", "voice", "call", "whatsapp", "sms")):
+        return "Voice & Telephony Specialist"
+    return "Forward Deployment Support"
+
+
+def list_support_tickets(tenant_id: str) -> list[dict[str, Any]]:
+    init_workspace_suite_tables()
+    with DBConnectionContext() as db:
+        db.execute(
+            "SELECT * FROM workspace_support_tickets WHERE tenant_id = ? ORDER BY created_at DESC",
+            (tenant_id,),
+        )
+        rows = db.fetchall()
+    return [dict(r) for r in rows]
+
+
+def create_support_ticket(
+    tenant_id: str,
+    *,
+    subject: str,
+    description: str,
+    priority: str = "Normal",
+    category: str = "general",
+    requester_email: str = "",
+    assigned_agent: str = "",
+    source: str = "portal",
+) -> dict[str, Any]:
+    clean_subj = subject.strip()
+    clean_desc = description.strip()
+    if not clean_subj or not clean_desc:
+        raise HTTPException(400, "subject and description are required")
+    init_workspace_suite_tables()
+    ticket_id = f"SUP-{uuid.uuid4().hex[:8].upper()}"
+    now = _utc_now_iso()
+    routed_agent = _route_support_agent(category, clean_subj, assigned_agent)
+    with DBConnectionContext() as db:
+        db.execute(
+            """INSERT INTO workspace_support_tickets
+               (id, tenant_id, subject, description, priority, category, requester_email,
+                assigned_agent, status, source, created_at, updated_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Open', ?, ?, ?)""",
+            (
+                ticket_id,
+                tenant_id,
+                clean_subj,
+                clean_desc,
+                priority.strip() or "Normal",
+                category.strip().lower() or "general",
+                requester_email.strip(),
+                routed_agent,
+                source,
+                now,
+                now,
+            ),
+        )
+        db.execute("SELECT * FROM workspace_support_tickets WHERE id = ?", (ticket_id,))
+        row = db.fetchone()
+    out = dict(row)
+    agent_slug = re.sub(r"[^a-z0-9]+", "-", routed_agent.lower()).strip("-") or "support"
+    support_inbox = os.getenv("SUPPORT_INBOX_EMAIL", f"{agent_slug}@omnivoice.chat").strip()
+    out["assigned_agent_email"] = support_inbox
+    dispatch = _dispatch_transactional_email(
+        to_email=support_inbox,
+        subject=f"[{ticket_id}] [{out['priority']}] {clean_subj}",
+        body_text=f"Tenant: {tenant_id}\nRequester: {requester_email or 'Workspace Owner'}\nCategory: {out['category']}\n\n{clean_desc}",
+    )
+    out["email_notified"] = dispatch["sent"]
+    out["email_delivery_status"] = dispatch["status"]
+    out["email_provider"] = dispatch["provider"]
+    return out
+
+
+def run_support_ai_chat(
+    tenant_id: str,
+    *,
+    message: str,
+    conversation_id: str = "",
+    request_human_handoff: bool = False,
+) -> dict[str, Any]:
+    clean_msg = message.strip()
+    if not clean_msg:
+        raise HTTPException(400, "message is required")
+    init_workspace_suite_tables()
+    conv_id = conversation_id.strip() or f"supchat_{uuid.uuid4().hex[:10]}"
+    now = _utc_now_iso()
+    lowered = clean_msg.lower()
+    handoff = request_human_handoff or any(
+        kw in lowered for kw in ("human", "agent", "representative", "person", "escalate", "support engineer")
+    )
+
+    diag_plan = "standard"
+    diag_balance = 0
+    diag_numbers = 0
+    try:
+        from backend.platform_ops import get_billing_and_unit_economics
+
+        bill = get_billing_and_unit_economics(tenant_id)
+        diag_plan = str(bill.get("plan_tier") or "standard")
+        diag_balance = int(bill.get("vapi_prepaid_cents") or 0)
+        with DBConnectionContext() as db:
+            cnt = db.execute("SELECT COUNT(*) AS c FROM workspace_telnyx_numbers WHERE tenant_id = ?", (tenant_id,)).fetchone()
+            diag_numbers = int((cnt or {}).get("c") or 0)
+    except Exception:
+        pass
+
+    ticket = None
+    if handoff:
+        ticket = create_support_ticket(
+            tenant_id,
+            subject=f"Human Handoff Request: {clean_msg[:64]}",
+            description=clean_msg,
+            priority="Urgent",
+            category="escalation",
+            source="ai_chat_handoff",
+        )
+        reply = (
+            f"I've escalated this to {ticket['assigned_agent']} (Ticket {ticket['id']}, Email: {ticket['assigned_agent_email']}). "
+            "A human specialist will follow up shortly while keeping your full workspace context."
+        )
+        assigned_human = ticket["assigned_agent"]
+    elif "number" in lowered or "phone" in lowered:
+        reply = (
+            f"Workspace '{tenant_id}' currently has {diag_numbers} active phone number(s) on the {diag_plan.title()} plan "
+            f"(credit balance: ${diag_balance / 100.0:.2f}). You can connect an existing number or purchase a regional number in Phone Numbers."
+        )
+        assigned_human = None
+    elif "billing" in lowered or "plan" in lowered or "stripe" in lowered or "credit" in lowered:
+        reply = (
+            f"You are on the {diag_plan.title()} plan with ${diag_balance / 100.0:.2f} in voice credits. "
+            "You can switch between Standard, Premium, and Advanced plans or top up usage credits anytime under Subscription & Billing."
+        )
+        assigned_human = None
+    else:
+        reply = (
+            f"I'm your 24/7 OmniVoice Support AI (Workspace: {tenant_id} · Plan: {diag_plan.title()} · Numbers: {diag_numbers}). "
+            "I can help troubleshoot voice squads, phone numbers, CRM workflows, or connect you with a human engineer anytime."
+        )
+        assigned_human = None
+
+    with DBConnectionContext() as db:
+        db.execute(
+            """INSERT INTO workspace_support_messages
+               (id, tenant_id, conversation_id, sender, message, handoff_requested, ticket_id, created_at)
+               VALUES (?, ?, ?, 'user', ?, ?, ?, ?)""",
+            (f"sm_{uuid.uuid4().hex[:10]}", tenant_id, conv_id, clean_msg, 1 if handoff else 0, ticket["id"] if ticket else "", now),
+        )
+        db.execute(
+            """INSERT INTO workspace_support_messages
+               (id, tenant_id, conversation_id, sender, message, handoff_requested, ticket_id, created_at)
+               VALUES (?, ?, ?, 'ai', ?, ?, ?, ?)""",
+            (f"sm_{uuid.uuid4().hex[:10]}", tenant_id, conv_id, reply, 1 if handoff else 0, ticket["id"] if ticket else "", now),
+        )
+
+    return {
+        "status": "success",
+        "tenant_id": tenant_id,
+        "conversation_id": conv_id,
+        "reply": reply,
+        "handoff_triggered": handoff,
+        "assigned_human_agent": assigned_human,
+        "ticket": ticket,
+        "suggested_actions": ["Request Human Handoff", "Open Support Ticket", "Check System Status"],
+        "created_at": now,
+    }
+
+
+# --- 10. Founder Console: Profit/Loss, Members Report, AI Agent Report & Agent Brain Governance ---
+
+_ALLOWED_AGENT_BRAIN_MODES = {"centralized", "byo_ai"}
+_DEFAULT_ALLOWED_PROVIDERS = ["claude", "codex", "antigravity", "gemini"]
+
+
+def get_founder_agent_brain_policy(tenant_id: str) -> dict[str, Any]:
+    """Return Founder-controlled Agent Brain unlock & mode settings for a workspace."""
+    init_workspace_suite_tables()
+    with DBConnectionContext() as db:
+        db.execute(
+            "SELECT * FROM workspace_founder_settings WHERE tenant_id = ? LIMIT 1",
+            (tenant_id,),
+        )
+        row = db.fetchone()
+    if not row:
+        return {
+            "tenant_id": tenant_id,
+            "agent_brain_unlocked": False,
+            "agent_brain_mode": "centralized",
+            "allowed_providers": list(_DEFAULT_ALLOWED_PROVIDERS),
+            "updated_by": "",
+            "updated_at": "",
+        }
+    try:
+        providers = json.loads(row.get("allowed_providers_json") or "[]")
+        if not isinstance(providers, list) or not providers:
+            providers = list(_DEFAULT_ALLOWED_PROVIDERS)
+    except Exception:
+        providers = list(_DEFAULT_ALLOWED_PROVIDERS)
+    mode = str(row.get("agent_brain_mode") or "centralized").strip().lower()
+    if mode not in _ALLOWED_AGENT_BRAIN_MODES:
+        mode = "centralized"
+    unlocked = bool(row.get("agent_brain_unlocked", 0))
+    if not unlocked:
+        mode = "centralized"
+    return {
+        "tenant_id": tenant_id,
+        "agent_brain_unlocked": unlocked,
+        "agent_brain_mode": mode,
+        "allowed_providers": [str(p) for p in providers],
+        "updated_by": str(row.get("updated_by") or ""),
+        "updated_at": str(row.get("updated_at") or ""),
+    }
+
+
+def update_founder_agent_brain_policy(
+    tenant_id: str,
+    *,
+    agent_brain_unlocked: bool,
+    agent_brain_mode: str = "centralized",
+    allowed_providers: list[str] | None = None,
+    actor: str = "owner",
+) -> dict[str, Any]:
+    """Persist Founder's choice to unlock BYO Claude/Codex/Antigravity or enforce Centralized AI."""
+    init_workspace_suite_tables()
+    clean_mode = (agent_brain_mode or "centralized").strip().lower()
+    if clean_mode not in _ALLOWED_AGENT_BRAIN_MODES:
+        raise HTTPException(400, "agent_brain_mode must be 'centralized' or 'byo_ai'")
+    effective_unlocked = bool(agent_brain_unlocked)
+    effective_mode = clean_mode if effective_unlocked else "centralized"
+    valid_providers = {"claude", "codex", "antigravity", "gemini"}
+    if allowed_providers is not None:
+        clean_providers = [p.strip().lower() for p in allowed_providers if p.strip().lower() in valid_providers]
+        if not clean_providers:
+            clean_providers = list(_DEFAULT_ALLOWED_PROVIDERS)
+    else:
+        clean_providers = list(_DEFAULT_ALLOWED_PROVIDERS)
+
+    now = _utc_now_iso()
+    providers_json = json.dumps(clean_providers)
+    with DBConnectionContext() as db:
+        db.execute(
+            "SELECT tenant_id FROM workspace_founder_settings WHERE tenant_id = ? LIMIT 1",
+            (tenant_id,),
+        )
+        exists = db.fetchone() is not None
+        if exists:
+            db.execute(
+                """UPDATE workspace_founder_settings
+                   SET agent_brain_unlocked = ?, agent_brain_mode = ?,
+                       allowed_providers_json = ?, updated_by = ?, updated_at = ?
+                   WHERE tenant_id = ?""",
+                (1 if effective_unlocked else 0, effective_mode, providers_json, actor, now, tenant_id),
+            )
+        else:
+            db.execute(
+                """INSERT INTO workspace_founder_settings (
+                       tenant_id, agent_brain_unlocked, agent_brain_mode,
+                       allowed_providers_json, updated_by, updated_at
+                   ) VALUES (?, ?, ?, ?, ?, ?)""",
+                (tenant_id, 1 if effective_unlocked else 0, effective_mode, providers_json, actor, now),
+            )
+    return get_founder_agent_brain_policy(tenant_id)
+
+
+def get_founder_business_overview(tenant_id: str) -> dict[str, Any]:
+    """Aggregate Founder-only P&L, detailed members working report, AI receptionist report, and Agent Brain policy."""
+    init_workspace_suite_tables()
+    init_platform_ops_tables()
+    policy = get_founder_agent_brain_policy(tenant_id)
+
+    # 1. Profit & Loss from platform_cost_ledger + appointments + call_logs
+    salon_gmv_cents = 0
+    subscription_rev_cents = 0
+    vapi_usage_cents = 0
+    provider_cost_cents = 0
+    ledger_entries: list[dict[str, Any]] = []
+    appointments_count = 0
+    completed_bookings = 0
+    call_rows: list[dict[str, Any]] = []
+    member_rows: list[dict[str, Any]] = []
+    task_rows: list[dict[str, Any]] = []
+    col_map: dict[str, str] = {}
+    assignment_rows: list[dict[str, Any]] = []
+    agent_rows: list[dict[str, Any]] = []
+    agent_task_rows: list[dict[str, Any]] = []
+    connected_byo_count = 0
+
+    with DBConnectionContext() as db:
+        # Ledger P&L
+        try:
+            db.execute(
+                "SELECT * FROM platform_cost_ledger WHERE tenant_id = ? ORDER BY created_at DESC LIMIT 50",
+                (tenant_id,),
+            )
+            for row in db.fetchall() or []:
+                item = dict(row)
+                amt = int(item.get("amount_cents") or 0)
+                cat = str(item.get("category") or "")
+                if cat == "salon_gmv":
+                    salon_gmv_cents += amt
+                elif cat == "omnivoice_subscription":
+                    subscription_rev_cents += amt
+                elif cat == "vapi_prepaid_usage":
+                    vapi_usage_cents += amt
+                elif cat == "provider_cost":
+                    provider_cost_cents += amt
+                ledger_entries.append(
+                    {
+                        "id": str(item.get("id") or ""),
+                        "category": cat,
+                        "cost_basis": str(item.get("cost_basis") or "measured"),
+                        "amount_usd": round(amt / 100.0, 2),
+                        "bookings_count": int(item.get("bookings_count") or 0),
+                        "calls_count": int(item.get("calls_count") or 0),
+                        "note": str(item.get("note") or ""),
+                        "created_at": str(item.get("created_at") or ""),
+                    }
+                )
+        except Exception:
+            pass
+
+        # Appointments
+        try:
+            db.execute(
+                "SELECT status, service FROM appointments WHERE tenant_id = ?",
+                (tenant_id,),
+            )
+            appts = db.fetchall() or []
+            appointments_count = len(appts)
+            completed_bookings = sum(
+                1
+                for a in appts
+                if str(dict(a).get("status") or "").lower() in {"confirmed", "completed", "booked"}
+            )
+        except Exception:
+            pass
+
+        # Call logs
+        try:
+            db.execute(
+                "SELECT * FROM call_logs WHERE tenant_id = ? ORDER BY created_at DESC LIMIT 500",
+                (tenant_id,),
+            )
+            call_rows = [dict(r) for r in (db.fetchall() or [])]
+        except Exception:
+            pass
+
+        # Kanban columns & tasks
+        try:
+            cols = _ensure_default_kanban_columns(db, tenant_id)
+            for c in cols:
+                col_map[str(c["id"])] = str(c["name"])
+            db.execute(
+                "SELECT * FROM workspace_kanban_tasks WHERE tenant_id = ? ORDER BY updated_at DESC",
+                (tenant_id,),
+            )
+            task_rows = [dict(r) for r in (db.fetchall() or [])]
+        except Exception:
+            pass
+
+        # Team members (exclude non-counted default Platform FOUNDER)
+        try:
+            db.execute(
+                "SELECT * FROM workspace_team_members WHERE tenant_id = ? ORDER BY created_at DESC",
+                (tenant_id,),
+            )
+            member_rows = filter_countable_members([dict(r) for r in (db.fetchall() or [])])
+        except Exception:
+            pass
+
+        # Team work assignments
+        try:
+            db.execute(
+                "SELECT * FROM workspace_team_assignments WHERE tenant_id = ? ORDER BY created_at DESC",
+                (tenant_id,),
+            )
+            assignment_rows = [dict(r) for r in (db.fetchall() or [])]
+        except Exception:
+            pass
+
+        # Workspace AI agents & agent tasks
+        try:
+            db.execute(
+                "SELECT * FROM workspace_ai_agents WHERE tenant_id = ? ORDER BY created_at DESC",
+                (tenant_id,),
+            )
+            agent_rows = [dict(r) for r in (db.fetchall() or [])]
+        except Exception:
+            pass
+
+        try:
+            db.execute(
+                "SELECT * FROM workspace_agent_tasks WHERE tenant_id = ? ORDER BY updated_at DESC",
+                (tenant_id,),
+            )
+            agent_task_rows = [dict(r) for r in (db.fetchall() or [])]
+        except Exception:
+            pass
+
+        # Connected BYO AI accounts count
+        try:
+            db.execute(
+                "SELECT COUNT(*) AS c FROM tenant_ai_connections WHERE tenant_id = ? AND status = 'connected'",
+                (tenant_id,),
+            )
+            cnt_row = db.fetchone()
+            if cnt_row:
+                connected_byo_count = int(dict(cnt_row).get("c") or 0)
+        except Exception:
+            pass
+
+    # Compute P&L
+    total_call_seconds = sum(float(c.get("duration_seconds") or 0.0) for c in call_rows)
+    estimated_call_cost_cents = int(round((total_call_seconds / 60.0) * 12.0))  # $0.12/min est. if ledger empty
+    effective_voice_cost_cents = vapi_usage_cents if vapi_usage_cents > 0 else estimated_call_cost_cents
+    total_revenue_cents = salon_gmv_cents + subscription_rev_cents
+    total_cost_cents = effective_voice_cost_cents + provider_cost_cents
+    net_profit_cents = total_revenue_cents - total_cost_cents
+    margin_pct = round((net_profit_cents / total_revenue_cents) * 100.0, 1) if total_revenue_cents > 0 else 0.0
+
+    profit_loss = {
+        "total_revenue_usd": round(total_revenue_cents / 100.0, 2),
+        "booking_gmv_usd": round(salon_gmv_cents / 100.0, 2),
+        "subscription_revenue_usd": round(subscription_rev_cents / 100.0, 2),
+        "total_cost_usd": round(total_cost_cents / 100.0, 2),
+        "voice_ai_cost_usd": round(effective_voice_cost_cents / 100.0, 2),
+        "provider_cost_usd": round(provider_cost_cents / 100.0, 2),
+        "net_profit_usd": round(net_profit_cents / 100.0, 2),
+        "profit_margin_pct": margin_pct,
+        "is_profit": net_profit_cents >= 0,
+        "total_bookings": appointments_count,
+        "completed_bookings": completed_bookings,
+        "total_calls": len(call_rows),
+        "total_call_minutes": round(total_call_seconds / 60.0, 1),
+        "ledger_entries": ledger_entries[:20],
+    }
+
+    # Detailed Members Working Report
+    def _col_bucket(col_id: str) -> str:
+        name = (col_map.get(col_id, col_id) or "").lower()
+        if "done" in name or "complete" in name:
+            return "done"
+        if "review" in name:
+            return "review"
+        if "progress" in name:
+            return "in_progress"
+        return "todo"
+
+    members_report: list[dict[str, Any]] = []
+    for m in member_rows:
+        mid = str(m.get("id") or "")
+        mname = str(m.get("name") or "")
+        memail = str(m.get("email") or "").lower()
+        assigned_tasks = [
+            t
+            for t in task_rows
+            if (t.get("assignee_member_id") and str(t.get("assignee_member_id")) == mid)
+            or (t.get("assignee_email") and str(t.get("assignee_email")).lower() == memail and memail)
+            or (t.get("assignee_name") and str(t.get("assignee_name")).strip().lower() == mname.strip().lower() and mname)
+        ]
+        todo_cnt = sum(1 for t in assigned_tasks if _col_bucket(str(t.get("column_id") or "")) == "todo")
+        prog_cnt = sum(1 for t in assigned_tasks if _col_bucket(str(t.get("column_id") or "")) == "in_progress")
+        rev_cnt = sum(1 for t in assigned_tasks if _col_bucket(str(t.get("column_id") or "")) == "review")
+        done_cnt = sum(1 for t in assigned_tasks if _col_bucket(str(t.get("column_id") or "")) == "done")
+        pts_total = sum(int(t.get("points") or 3) for t in assigned_tasks)
+        pts_done = sum(
+            int(t.get("points") or 3)
+            for t in assigned_tasks
+            if _col_bucket(str(t.get("column_id") or "")) == "done"
+        )
+        total_t = len(assigned_tasks)
+        comp_rate = round((done_cnt / total_t) * 100.0, 1) if total_t > 0 else 0.0
+        extra_assigns = [
+            a
+            for a in assignment_rows
+            if str(a.get("assignee_member_id") or "") == mid
+            or (memail and str(a.get("assignee_email") or "").lower() == memail)
+        ]
+        members_report.append(
+            {
+                "id": mid,
+                "name": mname,
+                "email": memail,
+                "role": str(m.get("role") or "Member"),
+                "department": str(m.get("department") or "Operations"),
+                "status": str(m.get("status") or "Active"),
+                "last_active": str(m.get("last_active") or "Invited"),
+                "tasks_assigned": total_t,
+                "tasks_todo": todo_cnt,
+                "tasks_in_progress": prog_cnt,
+                "tasks_review": rev_cnt,
+                "tasks_done": done_cnt,
+                "points_total": pts_total,
+                "points_completed": pts_done,
+                "completion_rate_pct": comp_rate,
+                "work_assignments_count": len(extra_assigns),
+            }
+        )
+
+    # Detailed AI Receptionist Agent Working Report
+    total_calls_cnt = len(call_rows)
+    answered_total = sum(1 for c in call_rows if str(c.get("status") or "").lower() in {"completed", "answered", "ended"})
+    escalated_total = sum(1 for c in call_rows if "escalat" in str(c.get("outcome") or "").lower() or "transfer" in str(c.get("outcome") or "").lower())
+    missed_total = max(0, total_calls_cnt - answered_total)
+
+    ai_agents_report: list[dict[str, Any]] = []
+    for ag in agent_rows:
+        ag_id = str(ag.get("id") or "")
+        ag_name = str(ag.get("name") or "AI Receptionist")
+        try:
+            channels = json.loads(ag.get("channels_json") or '["Voice"]')
+        except Exception:
+            channels = ["Voice"]
+        try:
+            metrics = json.loads(ag.get("metrics_json") or "{}")
+            if not isinstance(metrics, dict):
+                metrics = {}
+        except Exception:
+            metrics = {}
+        ag_tasks = [t for t in agent_task_rows if str(t.get("agent_id") or "") == ag_id]
+        ag_tasks_done = sum(1 for t in ag_tasks if str(t.get("status") or "").lower() in {"done", "completed"})
+        ag_calls = int(metrics.get("callsHandled") or metrics.get("calls_handled") or ag.get("calls_handled") or 0)
+        if ag_calls == 0 and len(agent_rows) == 1 and total_calls_cnt > 0:
+            ag_calls = total_calls_cnt
+        ag_answered = answered_total if len(agent_rows) == 1 else ag_calls
+        ag_missed = missed_total if len(agent_rows) == 1 else 0
+        ag_escalated = escalated_total if len(agent_rows) == 1 else 0
+        ag_avg_dur = round(total_call_seconds / max(1, total_calls_cnt), 1) if total_calls_cnt > 0 else 0.0
+        ag_cost = round(((ag_calls * ag_avg_dur) / 60.0) * 0.12, 2)
+        res_rate = float(
+            metrics.get("aiResolutionRate")
+            or metrics.get("ai_resolution_rate")
+            or ag.get("ai_resolution_rate")
+            or (round((ag_answered / max(1, ag_calls)) * 100.0, 1) if ag_calls else 0.0)
+        )
+        csat_val = float(metrics.get("csat") or ag.get("csat") or 4.9)
+        ai_agents_report.append(
+            {
+                "id": ag_id,
+                "name": ag_name,
+                "role_title": str(ag.get("role_title") or "AI Receptionist"),
+                "status": str(ag.get("status") or "Active"),
+                "channels": channels if isinstance(channels, list) else ["Voice"],
+                "voice_model": str(ag.get("voice_model") or "Studio Voice HD"),
+                "calls_handled": ag_calls,
+                "answered_calls": ag_answered,
+                "missed_calls": ag_missed,
+                "escalated_calls": ag_escalated,
+                "appointments_booked": completed_bookings if len(agent_rows) == 1 else 0,
+                "resolution_rate_pct": res_rate,
+                "avg_duration_sec": ag_avg_dur,
+                "estimated_cost_usd": ag_cost,
+                "tasks_total": len(ag_tasks),
+                "tasks_completed": ag_tasks_done,
+                "csat": csat_val,
+            }
+        )
+
+    return {
+        "tenant_id": tenant_id,
+        "generated_at": _utc_now_iso(),
+        "profit_loss": profit_loss,
+        "members_report": members_report,
+        "ai_agents_report": ai_agents_report,
+        "agent_brain_policy": {
+            **policy,
+            "connected_byo_accounts": connected_byo_count,
+        },
+        "summary_counts": {
+            "total_members": len(members_report),
+            "total_tasks": len(task_rows),
+            "completed_tasks": sum(1 for t in task_rows if _col_bucket(str(t.get("column_id") or "")) == "done"),
+            "active_ai_agents": sum(1 for a in ai_agents_report if str(a.get("status") or "").lower() == "active"),
+            "total_ai_agents": len(ai_agents_report),
+        },
+    }
+
+
+# --- 11. Transactional Email Helper, Business Settings Persistence, Support Chat History & Workspace Bootstrap ---
+
+
+def _dispatch_transactional_email(
+    *,
+    to_email: str,
+    subject: str,
+    body_text: str,
+) -> dict[str, Any]:
+    """Send a transactional email via Resend or SMTP when configured.
+
+    Never sends live external network traffic under pytest; returns an honest
+    status (`sent`, `queued_for_smtp`, or `failed`) instead of fabricating success.
+    """
+    if not to_email or "@" not in to_email:
+        return {"sent": False, "status": "skipped_invalid_email", "provider": "none"}
+    if os.getenv("PYTEST_CURRENT_TEST"):
+        return {"sent": False, "status": "queued_for_smtp", "provider": "test_guard"}
+
+    resend_key = (os.getenv("RESEND_API_KEY") or "").strip()
+    if resend_key:
+        from_email = (os.getenv("SMTP_FROM") or "OmniVoice <onboarding@resend.dev>").strip("\"'")
+        try:
+            resp = httpx.post(
+                "https://api.resend.com/emails",
+                headers={
+                    "Authorization": f"Bearer {resend_key}",
+                    "Content-Type": "application/json",
+                },
+                json={
+                    "from": from_email,
+                    "to": [to_email],
+                    "subject": subject,
+                    "text": body_text,
+                },
+                timeout=8.0,
+            )
+            if 200 <= resp.status_code < 300:
+                return {"sent": True, "status": "sent", "provider": "resend"}
+            return {"sent": False, "status": f"failed_http_{resp.status_code}", "provider": "resend"}
+        except Exception:
+            return {"sent": False, "status": "failed_network", "provider": "resend"}
+
+    smtp_host = (os.getenv("SMTP_HOST") or "").strip()
+    smtp_user = (os.getenv("SMTP_USER") or "").strip()
+    smtp_pass = (os.getenv("SMTP_PASSWORD") or "").strip()
+    smtp_port = int(os.getenv("SMTP_PORT", "587") or "587")
+    if smtp_host and smtp_user and smtp_pass:
+        import smtplib
+        from email.message import EmailMessage
+
+        try:
+            msg = EmailMessage()
+            msg["Subject"] = subject
+            msg["From"] = (os.getenv("SMTP_FROM") or smtp_user).strip("\"'")
+            msg["To"] = to_email
+            msg.set_content(body_text)
+            with smtplib.SMTP(smtp_host, smtp_port, timeout=8) as srv:
+                srv.starttls()
+                srv.login(smtp_user, smtp_pass)
+                srv.send_message(msg)
+            return {"sent": True, "status": "sent", "provider": "smtp"}
+        except Exception:
+            return {"sent": False, "status": "failed_smtp", "provider": "smtp"}
+
+    return {"sent": False, "status": "queued_for_smtp", "provider": "none"}
+
+
+def get_business_settings(tenant_id: str) -> dict[str, Any]:
+    """Load persisted tenant-scoped business profile & executive integration settings."""
+    init_workspace_suite_tables()
+    clean_tid = (tenant_id or "default").strip() or "default"
+    with DBConnectionContext() as db:
+        db.execute(
+            "SELECT * FROM workspace_business_settings WHERE tenant_id = ?",
+            (clean_tid,),
+        )
+        row = db.fetchone()
+
+    if not row:
+        return {
+            "tenant_id": clean_tid,
+            "business_name": "",
+            "industry": "",
+            "timezone": "America/New_York",
+            "owner_name": "",
+            "owner_email": os.getenv("SALON_OWNER_EMAIL", ""),
+            "owner_phone": os.getenv("SALON_OWNER_PHONE", ""),
+            "owner_whatsapp": "",
+            "website_url": "",
+            "slack_channel": os.getenv("SALON_SLACK_CHANNEL", ""),
+            "market": os.getenv("SALON_DEFAULT_MARKET", "USA"),
+            "ghl_location_id": "",
+            "ghl_webhook_url": "",
+            "zapier_webhook_url": "",
+            "notifications": {},
+            "configured": False,
+            "updated_at": "",
+        }
+
+    d = dict(row)
+    try:
+        notifs = json.loads(d.get("notifications_json") or "{}")
+    except Exception:
+        notifs = {}
+    return {
+        "tenant_id": clean_tid,
+        "business_name": str(d.get("business_name") or ""),
+        "industry": str(d.get("industry") or ""),
+        "timezone": str(d.get("timezone") or "America/New_York"),
+        "owner_name": str(d.get("owner_name") or ""),
+        "owner_email": str(d.get("owner_email") or ""),
+        "owner_phone": str(d.get("owner_phone") or ""),
+        "owner_whatsapp": str(d.get("owner_whatsapp") or ""),
+        "website_url": str(d.get("website_url") or ""),
+        "company_bio": str((notifs if isinstance(notifs, dict) else {}).get("company_bio") or ""),
+        "slack_channel": str(d.get("slack_channel") or ""),
+        "market": str(d.get("market") or "USA"),
+        "ghl_location_id": str(d.get("ghl_location_id") or ""),
+        "ghl_webhook_url": str(d.get("ghl_webhook_url") or ""),
+        "zapier_webhook_url": str(d.get("zapier_webhook_url") or ""),
+        "notifications": notifs if isinstance(notifs, dict) else {},
+        "configured": True,
+        "updated_at": str(d.get("updated_at") or ""),
+    }
+
+
+def save_business_settings(tenant_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+    """Persist tenant-scoped business profile & integration settings (partial merge)."""
+    init_workspace_suite_tables()
+    clean_tid = (tenant_id or "default").strip() or "default"
+    current = get_business_settings(clean_tid)
+    now = _utc_now_iso()
+
+    def _pick(key: str, *aliases: str) -> str:
+        for k in (key, *aliases):
+            if k in payload and payload[k] is not None:
+                return str(payload[k]).strip()
+        return str(current.get(key) or "")
+
+    notifs = dict(current.get("notifications") or {})
+    if isinstance(payload.get("notifications"), dict):
+        notifs = {**notifs, **payload["notifications"]}
+    if "company_bio" in payload and payload["company_bio"] is not None:
+        notifs["company_bio"] = str(payload["company_bio"]).strip()
+
+    merged = {
+        "tenant_id": clean_tid,
+        "business_name": _pick("business_name", "name"),
+        "industry": _pick("industry"),
+        "timezone": _pick("timezone") or "America/New_York",
+        "owner_name": _pick("owner_name"),
+        "owner_email": _pick("owner_email", "email"),
+        "owner_phone": _pick("owner_phone", "contact_phone", "phone"),
+        "owner_whatsapp": _pick("owner_whatsapp", "whatsapp"),
+        "website_url": _pick("website_url", "website"),
+        "company_bio": str(notifs.get("company_bio") or ""),
+        "slack_channel": _pick("slack_channel"),
+        "market": _pick("market") or "USA",
+        "ghl_location_id": _pick("ghl_location_id"),
+        "ghl_webhook_url": _pick("ghl_webhook_url"),
+        "zapier_webhook_url": _pick("zapier_webhook_url"),
+        "notifications": notifs,
+        "configured": True,
+        "updated_at": now,
+    }
+
+    with DBConnectionContext() as db:
+        db.execute(
+            """INSERT INTO workspace_business_settings
+               (tenant_id, business_name, industry, timezone, owner_name, owner_email, owner_phone,
+                owner_whatsapp, website_url, slack_channel, market, ghl_location_id,
+                ghl_webhook_url, zapier_webhook_url, notifications_json, updated_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+               ON CONFLICT (tenant_id) DO UPDATE SET
+                 business_name = EXCLUDED.business_name,
+                 industry = EXCLUDED.industry,
+                 timezone = EXCLUDED.timezone,
+                 owner_name = EXCLUDED.owner_name,
+                 owner_email = EXCLUDED.owner_email,
+                 owner_phone = EXCLUDED.owner_phone,
+                 owner_whatsapp = EXCLUDED.owner_whatsapp,
+                 website_url = EXCLUDED.website_url,
+                 slack_channel = EXCLUDED.slack_channel,
+                 market = EXCLUDED.market,
+                 ghl_location_id = EXCLUDED.ghl_location_id,
+                 ghl_webhook_url = EXCLUDED.ghl_webhook_url,
+                 zapier_webhook_url = EXCLUDED.zapier_webhook_url,
+                 notifications_json = EXCLUDED.notifications_json,
+                 updated_at = EXCLUDED.updated_at""",
+            (
+                clean_tid,
+                merged["business_name"],
+                merged["industry"],
+                merged["timezone"],
+                merged["owner_name"],
+                merged["owner_email"],
+                merged["owner_phone"],
+                merged["owner_whatsapp"],
+                merged["website_url"],
+                merged["slack_channel"],
+                merged["market"],
+                merged["ghl_location_id"],
+                merged["ghl_webhook_url"],
+                merged["zapier_webhook_url"],
+                json.dumps(merged["notifications"]),
+                now,
+            ),
+        )
+    return merged
+
+
+def list_support_chat_messages(tenant_id: str, limit: int = 60) -> list[dict[str, Any]]:
+    """Return persisted 24/7 AI support chat messages for a tenant."""
+    init_workspace_suite_tables()
+    with DBConnectionContext() as db:
+        db.execute(
+            """SELECT id, tenant_id, conversation_id, sender, message, handoff_requested, ticket_id, created_at
+               FROM workspace_support_messages
+               WHERE tenant_id = ?
+               ORDER BY created_at ASC
+               LIMIT ?""",
+            (tenant_id, max(1, min(limit, 200))),
+        )
+        rows = db.fetchall()
+    return [
+        {
+            "id": r["id"],
+            "conversation_id": r["conversation_id"],
+            "sender": r["sender"],
+            "message": r["message"],
+            "handoff_requested": bool(r["handoff_requested"]),
+            "ticket_id": r["ticket_id"] or "",
+            "created_at": r["created_at"],
+        }
+        for r in rows
+    ]
+
+
+def clear_support_chat_messages(tenant_id: str) -> dict[str, Any]:
+    init_workspace_suite_tables()
+    with DBConnectionContext() as db:
+        db.execute("DELETE FROM workspace_support_messages WHERE tenant_id = ?", (tenant_id,))
+    return {"cleared": True, "tenant_id": tenant_id}
+
+
+def get_workspace_bootstrap(tenant_id: str) -> dict[str, Any]:
+    """Single-roundtrip real DB bootstrap snapshot for an authenticated workspace.
+
+    Hydrates agents, phone numbers, recent call logs, conversations, CRM customers,
+    feedback summaries, invoices, cold-email campaigns, business settings, and plan summary
+    so every workspace view renders real tenant data immediately.
+    """
+    init_workspace_suite_tables()
+    clean_tid = (tenant_id or "default").strip() or "default"
+
+    agents: list[dict[str, Any]] = []
+    try:
+        agents = list_workspace_agents(clean_tid)
+    except Exception:
+        agents = []
+
+    phone_numbers: list[dict[str, Any]] = []
+    try:
+        with DBConnectionContext() as db:
+            db.execute(
+                """SELECT * FROM workspace_telnyx_numbers
+                   WHERE tenant_id = ?
+                   ORDER BY created_at DESC LIMIT 50""",
+                (clean_tid,),
+            )
+            phone_numbers = [dict(r) for r in db.fetchall()]
+    except Exception:
+        phone_numbers = []
+
+    call_logs: list[dict[str, Any]] = []
+    try:
+        from backend.call_report_store import list_workspace_call_reports
+
+        call_logs = list_workspace_call_reports(clean_tid, limit=50)
+    except Exception:
+        call_logs = []
+
+    conversations: list[dict[str, Any]] = []
+    try:
+        with DBConnectionContext() as db:
+            db.execute(
+                """SELECT * FROM workspace_inbox_threads
+                   WHERE tenant_id = ?
+                   ORDER BY updated_at DESC LIMIT 50""",
+                (clean_tid,),
+            )
+            conversations = [dict(r) for r in db.fetchall()]
+    except Exception:
+        conversations = []
+
+    customers: list[dict[str, Any]] = []
+    try:
+        with DBConnectionContext() as db:
+            db.execute(
+                """SELECT * FROM workspace_crm_customers
+                   WHERE tenant_id = ?
+                   ORDER BY updated_at DESC LIMIT 50""",
+                (clean_tid,),
+            )
+            customers = [dict(r) for r in db.fetchall()]
+    except Exception:
+        customers = []
+
+    platform_founder: dict[str, Any] | None = None
+    try:
+        platform_founder = ensure_default_founder_membership(clean_tid)
+    except Exception:
+        platform_founder = None
+
+    team_members: list[dict[str, Any]] = []
+    try:
+        with DBConnectionContext() as db:
+            db.execute(
+                """SELECT * FROM workspace_team_members
+                   WHERE tenant_id = ?
+                   ORDER BY created_at DESC LIMIT 100""",
+                (clean_tid,),
+            )
+            raw_team = [dict(r) for r in db.fetchall()]
+            team_members = filter_countable_members(raw_team)
+    except Exception:
+        team_members = []
+
+    invoices: list[dict[str, Any]] = []
+    try:
+        from backend.billing_ach_invoices import list_tenant_invoices
+
+        invoices = list_tenant_invoices(clean_tid, limit=30)
+    except Exception:
+        invoices = []
+
+    feedback: list[dict[str, Any]] = []
+    try:
+        fb_summary = get_feedback_summary(clean_tid)
+        feedback = list(fb_summary.get("records") or [])[:50]
+    except Exception:
+        feedback = []
+
+    email_campaigns: list[dict[str, Any]] = []
+    try:
+        email_campaigns = list_cold_email_campaigns(clean_tid)[:25]
+    except Exception:
+        email_campaigns = []
+
+    business_settings = get_business_settings(clean_tid)
+
+    plan_summary: dict[str, Any] = {}
+    try:
+        plan_summary = get_billing_and_unit_economics(clean_tid)
+    except Exception:
+        plan_summary = {}
+
+    return {
+        "status": "success",
+        "tenant_id": clean_tid,
+        "generated_at": _utc_now_iso(),
+        "agents": agents,
+        "phone_numbers": phone_numbers,
+        "call_logs": call_logs,
+        "conversations": conversations,
+        "customers": customers,
+        "feedback": feedback,
+        "team_members": team_members,
+        "team_member_count": len(team_members),
+        "platform_founder": platform_founder,
+        "invoices": invoices,
+        "email_campaigns": email_campaigns,
+        "business_settings": business_settings,
+        "plan_summary": plan_summary,
+    }

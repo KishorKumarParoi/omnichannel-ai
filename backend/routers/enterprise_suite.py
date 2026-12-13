@@ -1,36 +1,616 @@
-# -*- coding: utf-8 -*-
-# ==============================================================================
-# 🛡️ PROTECTED BY LEARN-WITH-KKP ENTERPRISE AI GUARD
-# Copyright (c) 2026 Kishor Kumar Paroi (Learn-with-KKP). All Rights Reserved.
-# Proprietary & Confidential.
-# Unauthorized reproduction, decompilation, redistribution, reverse engineering,
-# or commercial exploitation is strictly prohibited under international copyright laws.
-# ==============================================================================
-import os as _o, sys as _s, zlib as _z, base64 as _b, hashlib as _h
+"""Authenticated FastAPI routes for the Enterprise Suite (/api/enterprise)."""
 
-_k = _o.getenv("KKP_ENTERPRISE_LICENSE_KEY", "").strip()
-if not _k:
-    _s.stderr.write(
-        "\n"
-        "================================================================================\n"
-        "🛑 [LICENSE VERIFICATION FAILED] UNAUTHORIZED EXECUTION BLOCKED\n"
-        "--------------------------------------------------------------------------------\n"
-        "This proprietary codebase is protected under Learn-With-KKP Enterprise Shield.\n"
-        "A cryptographically valid KKP_ENTERPRISE_LICENSE_KEY is required to\n"
-        "execute, evaluate, or deploy this software.\n\n"
-        "Unauthorized copying, reverse engineering, redistribution, or deployment\n"
-        "is strictly prohibited under international copyright laws.\n\n"
-        "To request an authorized commercial or research license key, contact:\n"
-        "📧 contact@kishor.tech | https://kishor.tech\n"
-        "================================================================================\n\n"
+from __future__ import annotations
+
+import os
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from pydantic import BaseModel, Field
+
+from backend.enterprise_suite import (
+    check_appointments_sheets,
+    create_customer_payment_link,
+    generate_automated_audit_report,
+    get_ai_context_feed,
+    get_brand_voice_config,
+    get_call_minute_summary,
+    get_enterprise_insights,
+    get_erp_profit_and_cost_summary,
+    get_payment_receiving_summary,
+    get_vapi_squad_status,
+    list_audit_reports,
+    list_customer_payment_links,
+    list_inventory_items,
+    list_staff_commissions,
+    mark_payment_link_paid,
+    record_call_minute_usage,
+    record_ledger_entry,
+    record_staff_commission,
+    restock_inventory_item,
+    sync_sheets_check,
+    upsert_brand_voice_config,
+    upsert_inventory_item,
+)
+from backend.routers.auth import is_internal_session_authorization, resolve_authenticated_workspace_tenant
+from backend.routers.customer_care import CareTenant
+
+router = APIRouter(prefix="/api/enterprise", tags=["Enterprise Suite"])
+
+
+def resolve_enterprise_tenant(
+    authorization: Annotated[str | None, Header()] = None,
+    x_workspace_id: Annotated[str | None, Header(alias="X-Workspace-ID")] = None,
+    x_tenant_id: Annotated[str | None, Header(alias="X-Tenant-ID")] = None,
+    tenant_id: str | None = Query(default=None),
+) -> str:
+    """Resolve tenant via logged-in session token or Clerk JWT, else X-Workspace-ID / tenant_id."""
+    return resolve_authenticated_workspace_tenant(
+        authorization=authorization,
+        x_workspace_id=x_workspace_id,
+        x_tenant_id=x_tenant_id,
+        query_tenant_id=tenant_id,
+        default_tenant="default",
+        strict_bearer_without_issuer=True,
     )
-    _s.exit(1)
 
-try:
-    _salt = b"KKP_OMNICHANNEL_AI_SHIELD_2026_ENTERPRISE_KEY"
-    _dk = _h.sha256(_k.encode("utf-8") + _salt).digest()
-    _d = _z.decompress(_b.b85decode(b"c-pOcd03Ozx;-&KLIyIBnFItx1qymj>nT(b2uT<!AQ>QmkVM8H5d;*A1A;Z67Eucd)*_+>Dv*k3(HjuZ+8!oRtRN_OR1g%DL9U>-)w?q=+0);>&+|Kff6w0E-tT_j^{%z{mMkWqEi1U)5h(9{xndaZG&<-M{!OR5=<E0^?{J<<+9sC5;*zw`n<U6d7h>rXPULj6jtPaR$?5D{hGio@g}0Wb;<d{IG0nFS^4$Y2!g|ioy#!R=7WJ4zf|8iPv7uDZdLu~wMY&=m?YXmSk3q|Dq$pEX`;O?|CXNeTW2EvgT(?~QUxi^L?05`$k6GXJ=H$%evLU{EFC{|g46UQxk-`0sXTlc~CY-j{E$Vw_D=L+%2C<)=qiq&h`CbWq5X}fU)a!?W47qp}V_F{uA&$!H#`vNp)Fzg*@AS$-M<Hb2H+~R{K6|e-CLJTY2+D-IHx8aRs4+}8PA3g~XCBY@Az}NLGf&~~K2;za63<Rj1+DO~5L?5Gq)T9Y>rp=xcHG{x#-(R`7wMp^ZVa1n-6UG-yh<g#5snc2^EI3)IQ<c~%%$gf5baPx-584XmKMWXuA85elex_R)^E$p#@>Ctk=_tqHh>phTMs8GeBXz4r!He2ILUIQjMy^EphHtT2?u5BN#SQou{Fs7QxVm@8=iI|-OG?ZMF_gGXlO7RkteBrPYt_nx`W2?eNQXg$PirI<6}-4vh~a+^bIPo$K<6i96WE~5`x#7O=|a_oiBEU_OF&?6Pw57jE1DT5d(IY?*Bn|(oks!veqFXeJ<QHCM^@&1;bWP%lYCqOiJtu%S!*-G6rvUeniJeIHC;+zGIt-iA*!-`E?+F{EvUN4G9@q%6hLTD6tb|%WK~`cy=%%*PEGC1>cH9a`zN+aH4&2<VjBFzz+O^_(t7O;MltOxp1pYS{?<_GB$nJNfou4r0~ovD?{(e`3|kO;Y`@ja$)hJp=Sz4R;0QUC+V2k|853zZ~8h{<0<>VA6@PbM-uiY)%Kf9_NQ2b{Z)GY8o!MDWxgNDxNo_%#^~3xP*J1R)Axp+jixEFPLz6n57*Rx&k;XY(hJ)_H6-tl9r%9bElhA19wxP>tNG302;s#OVi@HI4+~xX?vYhI!bz@jH;Y^>)ZXnj=KO+8FAR2^z^^9smB<K(<JIr@$=6L|!tD&}`OUB--rg)R40bw&{PjO3?na~XBGso2nT@nK|3vTc&>NA#EM=x2)@a<CRl~|F*+t1pdesrMwG|%2T0^Pv>2`GB@5%IYUtZzi+QTmRehI&kTk#kdb{%7FzQL<=<)wIndqD>L?}Xo$a<Ab3`*{rhOtNakK=6vOBg6(-i+`^`vPuir!Kf99u9KXCl8va`tz|<v=39J3sNMSaKFzy@^wx_WFzR4Lh#C&!OU~MQ>Jpo-#6|d<8LRpCQnB=V*D0UxJ`K)~*f+f!`(<SQ05PnQW6gG^yoVKjj$>sVGr-WF6GCg?|C-pq>TrBIMD%`(jS)InT!Lk<_J%(K=O^f2DlCP!-P=gd*;-r07q!Bzk&2IMq#d#AIYl@1^Bdim0`;Xi->~b%c$9)#;a#{=7_%pzWgIr>6j*I`XX2C4YYXN-<f@<l(OOoSN$0~IOAp7E4d4(;ObSa8{C?*hIf4DtF+W4X^fJ#;);DME2pOsQgE+}G_(tS*$&|J}4(t)4>CfFlYQXwrjC)qK?~JiM;&mcx%<TS*u><zZ2E4L0nyg&#|F2vEwfRY!c461R@BjX>D0i#6+y~oFj0suJtd-tZp#6$&B0gREORV`MvgeN=qB7y!J36{hpshdt?NkQ0<8~-XlOIPhea|)p?v4Cm1S0P6SWJ-lR)_w~C9sr7#R%_9J78}W)rU3`Gm>h{mjw3WVua31YxrI6R9^aNA0+O!y?=vA&m*hV8A+;tn)4g64k&GX>_Ye#o>&Kif%^VYTrjl@*|_WJb#qCh*o}mMs)KrL>8yjfVWyA<BjFWjUP&aSK=R!fEx3c=2211W;&UQ55QBa0Ca;IKy@=Mwr$Ee-+8Nj4d*l}GCr^r{!H?|OmsktN8>M;9=I7rSLr$KjR$U$0XqWNDcTb4?gKHz$cFU?H-5UbUwdeP03H!3)-Qn=1hh=q-{jpu}&7_sSM+CphXY-R+W6(1mh3*Rg=er<3duH-;QOoZ^$fF4_%SqA}EXc35s(@}-lEc1}J~-pki$o>Ru8C;masK5uIA+I35dn*h>Lo`5sN9?eFJtUzIJyVahaKXpEicPqth=-EA$luSESUKdH|c2bg8dnM;i<*<fCEK-LcxR^dor}(CmB6E>fsPWGMoQa!gU7@Y%|3^|H!j8bpHjH^;&%8U5Cd6+E7Xj3e!-$)|>Dp^r2<E-xl@t%Td`|Uwsb?Y&KKGx>=s{?TBP>n;*b2gts&G)wSwTIv=YPCwn>?R`8m)Eb~{Y+@a=!iDWgrt>hD3f23Tax*12w!1+5OSO6cv`MXJrp{*~XiF;Q+?WeJn9@d*}F&899V;NotvREYVOEKh&Q00${lL0=KLnLkRFo6xVBI<#hBq(TtBh9Dc5R;2L9!4>mqEyd`>}I%|vCQ|fG~HE~|Hjj+y&5om(|?iw?xNF6gDPC^JdCl(i+xqgG{{bYuUTPS@6+z+AUKfcZ$%qhDmg{$7>@a?{FrbH`q5x$L{3nye)`6MIlF!tF5u!xKNNn-2JzUp;Hezaut_yw#=7D0vEfeL`EYa6B}mc`K~#<GYp_G)B|p8yPidpZb0c9j{Kp#@0oj@EQq~V~A=MVM_-A}nSD#@w!;##Jxoorn$p0#kKifSU<)!cVXys>dyv3%|Vcjcd@MlR#J*IU^M#_<>0sa<=BLV(a(9#{(dgq*6=ZhP13@SymU3Lk+^T|NDnV?|ZM<9L|r0HvdaM!f`&rNcMI5emr=Ow)?XGl8!RG&M{Cn0^8_4yOniP|K!wy2i=n!3#UP!k*n8ISvXa{1j6g{aRerynQ2%8%yRBg=!DSN_9anQzFX^nWaGfOb9Jh3otD_cLjqowJM&cB8&e>5jEz9lyjO!G1FjDo5NM*c5nLRy*b*y-JO@Owr~KBcLcf&=vCAYVI>m>%@-P`4gnpt1d`?-H7t(`f0)ZE8m?-1Nmt!aI{c|-QEo`Z_N;61r2eDYUrIuRt#m#+4mGyfn*cMj#BS`C!F*b`5n!3Gg0wwq~iRQy8X@MpQ3ocLEMOsVlD|DB^Ao3qM7r57__fa+uuj1(pz}IUohwW+dmb0D>LCz!F6kH!=l5F6|7s!uL1s|G>utrM^W=1$p63M_r*;GiG8Ke1A_f4{7pc(E01kM5yqU*lf<@ZJ65At@fd}F5Emz$?XL^=-|^{dUHq6fhU$g*fb1BV=^uIPtwSC0=|SBQmVz&D(zxsj55TVqUMY~d@uedU?sv@+IL`ma{{F9P6s}my&mIi#Fy9|lIYvw9By0|L!&Dj+ZoqMi&Vv5*uMg`#Y`vpNh2Z8Ew%?u%v7R4vJdUAg`G4?Tz^`o$FaHI;1ugi0_cc9!Lt6*s#Eh-QPiP5U@Esu^@RJ$*w^0ol26hm@{3hvwmI%O4zwtrgUN{C$EU5oa7U}R0<$nCAAIZM|BfyVZ8|;Ytlj=GEzFW=m4|YzT51Bee2&^`08{T2ix9RK<iGQ7Ay(!-0LTFPg1NzU~2ncP^DFDo0CMV~~&%Gvc+Tc3~xVipjMHpSST@Al6p>R-!m%YZyt{cUR98IUc=uKlN_8#*y6<^k#57=L}q<B=<-x7U~^SU?CO)^h#T&Y90>&r})7i~ocWmTONL92O+Br){GqC6PTAGbmO8gcfl2K;0PDLZmuf11IESayw3->Y5NLkY!i3>a;AnaIVkmU6_A=$<>%zt(5#>SGkbybg~OS+A;;J_skVKfw2B)g>179MB&MlPaHPt~ubRp+dokt>+}IK*N8mUX}k{)QF9?SdRIx(54M2dPyM%CIb3rH0X$yKbO5X;I-gl{(`@K8DH|2BIuw-FXT5DcU$x*st2Pexk*o3A^bM@dY(ofzLk?$$ALbz?f-jd9jsUNIVCqz`2;Iy7C5f~_)NPYM|kf&w#}IEn=^V6(={<$UzC{jj+Phv)7N^Vfqv8AduUDQR~Odk@RQl7(TA%lJa5REkb=w*ruS*Iqz2Ke+C<NkT^Te$XW=#poflp3ELzaNzq+(Ic^ElTE@JExe@sz)R_}QW^vBjyeh}=4tK<qq!_SA2*IJCFw*Y?+r-As{hM4O46YF=ae!8~&+9)na$w-o#nW&__sf@H4e${~K8nrUf^}ix9H+U5c=noHEK>GO*7-7mOrrPq(u$<9mRX0WpY=t|MFi4g3nVjUV%!CNF^+V{J*on-sx}e2RjsE$=r&)pG7u>=#gD2MVtDvn@4my3O`A%4aEDZ+wEiLN=$0Yc29KRUaGoe`e<(Ara=3$MdVH`&@ZGZ9G^R1_^c76>%(&W!Ooa8z_MW??s`gj5V&XJXj`MB%ye?ruhhVswM4{<f`U&__#!$$r86M1XtHKJ}V$vrclh$sBEOjy0>*pvc!OkOeOAi0i<SvdcE{cy=Juot^2csZ*+`1Thh!Nns$|4+oY&aMy4|BFc?(*~yYek>=t?>RX;|KLtUUVO=zaY7?5Lb_O|&vo;kj^mdS+lC|QUrR1O2K?9~DR`A}RcOzgzVoUz>3V3JJhOgHeCvI0gyRB=iopN-ta+oPp5LQL8Bv2HhVCsy1=9-jpU07O^dsH;y7<wKCacG2yxw{9A5Zr~k$zja{#LUTo?Gy_(CZt>?uU9gXvmPWdC$!EGdh3ZZ?evnf9xjni}FL(;fLHTCw!U)Hf#NjP;nbRmL2ceDd~<Ax}P|)&6GajCO-qa`V{aB$#?y<&@R4~-}rY&Py>pZ0Dg@-MbyB1Mt14)1L*e@Pd6R@hPBptp|C)oX#JU4eWKAvQ#ya-qz8sRHN!v8Z&AHQQ?61YgI$a(VEbJ8knDUSPjq@2ca*>H$Hju-<uA4QxtZr|sp1!=B+bO1cnaS$u@iA^_0#WR>|ZQn*lylB|3dRU_@%vnJ>XwK#Qh0p-UK0(*f_THs=9#oRPwr<^lf;Z{vCQIBY&0jP@kUwe?ptTK++2`eMklqG2{kJ=kr~xY<Wq)0afP@oL+ee=B(4_m8*rP@Q2Hmg8C~Nqp`Yp@ltC@CGnSCRAFX5hh#sp!uNM%&vZEdu&j7Ah<Xm-ivoF$_gDt>mr4jljX8<RT$%=CjHVfXL%LiWKfXpknbP`KpeO&)^Lr%7-@PFIPZ^uT=*Sw$3kAe)Z|*vO!IYB-;CqAJXBo+=2io=P`4@s!lof&!yz!W+KbzWjMAj|LVwA$WGT=cxgIjRRP(G7i4*K=K#l{Jjc|W1uQXqU6_%};6>lc5f%U@l673FiF=2HvvuamJO)XuOX>Q1cAf0>y-6?te|@hFb@7VxJ;TD@mSIF<eLo)9#2WCgd_rR8D59KLAg_wC(61pQ+h20LXVyc7!ZlXys0`JJIozpkp5Hb;^5{*Pw<BRYR(8t|(%I)5d1BSY}hEtvj%Tg$hj4l2&RM&q+n06zoucZUmi|5{sr&dhpnKAQvcB1=bTtRk^T@LJ4Q(q9!M!L=r9&HU^d{Eg`t(TRT-KMg*H)WceSckpbCR=slo_?5u3wn+Exj%Romp5PeS>%Uu}l?i7D45-~eza;p+Bp-J4#k3Z?!?07%<in<YgW=em=%<zZh+g~#(gv@W^YZH>Zkhi#<=b(}NKl`=8`KS9^Xe1A7+NmQCf<6eK<C<N`6)a`2=tvnp+A+EQ|gBzJa^O8zv-dmGf&N>?KVll&WoPV+EWpb{M*rJ^C8f`KfUpAhrz5q`vUMsvm;vm;DI8IuI1IZ{A)PcB0Dnw4PDR(Pedu;Re}yjHbkA}heegI;Qk1^@oX3CV)B)-F#0)tf4wP3@sEECr_SPkXztdt?;xI89BYD`Wu2%y4GEn)zi$RN(7)U`T*cS!&kT9a_jV*nps63@K4)nSv~9|20e)6!&u4DDCjau|)sKLFCxiY2^m9u%!gqh6mx=vLd(T?m>UsUcT54@_A)rUTjI*~ez!a;W{}XIZ_;>HIg16?IL=ML4sP-rZt0-fxJ{Ifp)9+jgJY}s>xqtWWpuoKuV&7nuZv0Zj@q~)+!#)G}MRKIoM73`rF)wCl&({**=d)-E(9b>E_(iQUtlQYTh2VeSm?0A~WE*q^zo*2P@^$35+WxHP|GOE2lj$6$>Aso$UDNrm5@%98wOsT-js*J0dS?G++YNHULHs;H{=~X1QcIiDmNCD~|J)>O-@N`?ZXjr7D3~(Yy#9E4jj$MfZ#Y`xuL6D0sq_B`|Bv`_*P5k!H$|`m4}8T!69%Jr#g;?UJIOkKS93m5y8bAB^xE1(a4woQDL7WL&Y{X`w0xPypCCbLYVTf+KFfdy2+w)A_AG4~-icNw55B;$4oVz(YiZ-WUv~igSQug+T;T!ud%-{|wqX<CrwMKNEug-tysz7$Sjt=uDd03bs2KYEVGJc_>!T{I{$bf!lzac`2!-nKI~G03Y8~H5Qzq4ZFT`dMQ+QU?KXm#;<$;0%e5)f|y(dE}6}6{z@rfb>e(s0xKbh%=4Sl(UrKvv!@~~6!z#@Rpn^>#7r&jjJEg%Q>c(@w8bmkW0hn~k^K>vJV>~j#M^M|q={}xaP@|QOL_wX~szUf_he`3Elg=dXC@1Nzk+WmO`PMCSWt>;^@HonQKcMxW)ICaeozBXrwp^#~3;xo=SQ#)y2M%KOwqMw_=-xWAPP7y*Vm|o4QA++6-k&i`|zB6a`+Qc#KVACt-@e^_xv}+&+J$F8u@$J!Qy1u_qPoZz<@N?$7VSRA-N`Q|iy`Z>C+n{==&flK-z5-bxy%&xUc7gstePPf0!wB#{i$lrhOVhCP`osE@;C$#)f0x(6hhE6Zd)HhZL5o`$(G*w9dVX^xN_er5<I3o_<t^lQn|U^rTIo$L%IA1~D1tV+0->*;73wi_=2hzESm#A5X?qme@6cTSYsPOW?KepH#VnC&W&-$c+H8I@uV4WGBjs+*e}<EEV4P;-JKul$M9-hU!ffNLF|Lu`w3_7?7P|EnBCn-?!fY`~;jLv|mTLHUPP)*K^kQj<n%Me0nw)F%C><;KNgTnkU3G!ip1O>=w}_22p0E~PAs(JkkTVkMs^<CoRzkl$MIIo3twm)VWr+}_Og?`ajAv{MaSk3u9JCU0a&A)n1*1-g!JvJWi#_%F1HO%A?fV_2J(VgrnE}rKlryu+sBda}Xq(mWGxM+}Vj|nt=)6zSr$UXs{?q+N7hjiuM;r;>nJ2_j>c~<_S-{VSpvk9_f&LQQ<tB;TET$=6%MpRsk9c7yBhD<fN!OIa`eD!?_<^0oFqWN3m3I%<+&{C(1L(^oqTlrV^=0`o)^%FsRvTC~uRRUa_i0^zyyvuO>+@y#r-65=LE8W4eX5Nw7CW_;eTDPWY<^{7Qi7c=D=AryA>5NkK8G1k#Ln^8@5$08TpZgCTEz$Z<K-Oj!s7aXzBPCN&iA0A_zg_dg129AzB+ten7?io_2T;<=!adD%oy$cgzkQ8W;_l%?kcH*YW>66{B^^q*4>F`q$zXRFwp{hHDk755@Q`<RRKW%Fmt{Y<Gf$${GDYMU&q(JaR_WO+Xnbc9neR}5BU8dMM*!*v&~EqyB5?}I^d64g+9iiANYeh{yDQgG16#)z^{RW{xy@o@Hmd!znh<OII*ms#%iJ}m}byg*bN<jTt|4hS_t^JmfshT3TOFUo-Y3_cklDqR%~)(LV;{gEPG=>$>PPZ*03)~dp0t7&G)U1u>)~IXD~z43fiIM%1(;ls(B2{4Ct4eTh{CAFOggX?R~63mL$}@M(h2JNm{d3f8v?{=y%~}Y4NFfwccN2x=_y3eu2&4S1hXx);7L9^q$r58wl?gY9c#+PJg)r{mU+A?J3zo|1w@Z>L6~UMDf<H0`<QeVzOZWI{r0>pPKRc8vl~uSx)M^oJu*qscZym(TGoBt<viIh5U6RB`@+E!1n?@zURhM1vy8(u&5tA=AA#E--y}3vZYn<ZqMtFHN^YVGLt-c*?@2Xe?Cy;MK+)M;QSZ~A{Rrwf4&gkl2y-f%trhM-u&}}4LNd)p<RQDrTe1>X7#&XUmdcR@4n_DEXDUtFSAf?efWK-;4aFM?E<R~y}2a>{^*#Wp+IxL3vGE7ggB}w83Fz4&-~HinHK-Pj;wocEK$N1vz?I@0qrZ8pg)B{NJGvnjlVU+uZzS{Jm*zv?;Bh=Z*QIl$zF4RZFF~P*V5cAB|}7JuO5H$HYYhe>d^H6IOrdo-^RD24=J8D83(pftYtRPI%&J31X5lLx1v3F<5u7cep1l)T0JQfeReK|$+EGmklwVhWEI^*_>sr$MVCHrAC}RS^Y9noGnd9Y@a;NR=nHFpjsO3OKV{p|8C$Pt^r0ltbA^f8r+oz<(tJ1sYCcHtsKeZUsOR_Gy9@=_j9$fiAP4yVtv?c9?#8_W>zY_>IN!f1_dmKK*z<TU$5{B^O8|a+Qwe1#W1fx}ir$(evF#`oQUBUa4LGEdpy`jC=J=s@|9p|HiTXdz595#-36-6Tq-~ZlgcRR$-*!1daB<%LH17|7=r^M*sE^Ef`e6n?Ej9;Ro2K)7WsF(=aGuaJvPtXTEX?nsLJn*e|ImjLR15h*U`~1{+Pt6ORczAvY8UIU?EIj4;8kuCZ!NWo->b==A|YuZzT%~KE#kP#G3TRhL?PS@@<XLYI)ASsf%J7m@hDc%YLg^ci>#Ek&-HK3_$ir1jtt~4;P;z(b`~}Kd$at;S#lBHGqDq?l$?8w6Lb(2feZPu6RQe#XF%hR=D#uUX{Ney9L+8WdSioF1xI{L2~(iIyR=ShCMq4T&Er>vsZ^fk{RH6&(Dy{;E4e{-{MpeE)^$@&ebk3_N1(X>2mK1ApIa`xg75od7e6ynHQztbyx++6(7ZqJtg&djmq1rW>HQ0o!mi%CTf_)B@U8gs0B!tQ9_~VYo$z!bNaxQ0eP5J@X70-m#RdNmNBj}m_eh`Lfo(P$MAjB+W;54<m2=F1gne!=((!|zH1&r)%(a#QeM5VvAo#Twi^zn*INYRd&$B4LN?r>1gL3)i;1v)MUq=Dzm)F+vRpU#TWzd$2czT}QaLFRT9~{|$|4E9LB(Zby;83Fxf=4x}<KA}oQCVdtjCCEpjU8#B=J!UR%v;a<V6k0Vf1~nat^P9>beL=wDscbKpKP?L{S6X$739C>{Y$F??tL*svp#~Zf9UmnHUz$gW3Li4r80OwAN3=Jor=`_zkDMld()F4h6L2_eE$nV7+of>$8?SFqUYNE**`U88V$Kf>J|+>k{jgC+>ge%U{s#7_oL@^_ixUE#!aeAUdD$7AJp$Dz+dn;ra=5{YTuK2jhIA&%=eFgc7-LYxe0EB1^uBKapztnHfKxS*v$K!X`TP}0FK9wTMI9_^bTxB^d+iZGo)8-qJvjar@St~k~SRIzK@FXsw1|k9D<I?F87D>u4CiPt)S-vn&n97wb$!lW~c4F)GjR#H<G@N%6~=_H`^pgtpUEa+v@A%a@-d1|0Wsv=vGxXj@M!u9j(iMzTW>yBp-&gJPf1f$V%UZA+-2GQTsRTCP5C*>3hJh^0w4|?+^IhHo*!^rBBgZeG-eI_lI{duC0FhT04L23gm^L$1+?1&|j_w6ZY$C{1@m?rj9=^sBiuK$ee%NyMd6l=h&Qn*Ni_4_+b}30`M=DphG^}pMy>jJHYyKw&uS!7k|M2j19)^Jpuo{w;k|{(oxu~KJNJf;a+sY3uQmy#IJ+*PA&9z>jdo|@;}<4q`FQr(2t1={plBLJ*!MQAI|oFvu(^3M%B_Iv-~Gqhrfn@z8}!OzdEOXe-)G!SvqDM*g;)v$uU)n3pM#a@BP^(Y@S3tW+=T2x7Xtr6H=}jf6K|Mj?i{ZK~^T8eTVyx^E24cYGE<{n+7`zWrFH8k=1Au;puEt9oj6XFL*!pzxz9fBh~%p{I`^dfH{9#2!o9*;bkxC`F;CB|IoX87nxV25}O+hrFiM?KiZR3Z_Sw<HYovXFmwK}SjXR9Lz9O+)K4I+M$?Z1?KJvFfoAW?G{RzEE@77u=k;%`e_S8X6NySYo-ahhrkpKx`ud*LS0l!P392I4+G3K{5lQqenz<ia=&u>><h&2-Ug?8wJ?ST9RqwF)K>rhfKJjl#3o&oK6-p*Oa$=og<&`)fm5F7q4K)5)h%L1us`m@JcabUtX7s|v^OT<743twuO~e%BVrVt5d5Mw3qt{5L@LV+cuu0dXg1kSn^cfC2fQ{4K&(iLPBOt1DFBISxyh)ob!0!(y7r((p+#;s%Xi&9Z;bH;mQFRE~V9JU82c&PpD)gq_pH3u1$!ewd9jSqPRP)|X&iLOp5h1q7O1v(Awjlw2u*wJpm+h7xjZ{yH`Hi#)&&3vxDf;(6?qdD>vK{oiE$RXO=d=7{8CUcEamJqq`a&tM@23U7#cT_;LIQkE)%G`6`e67xeMk|tk`n>H(dqA#8DcbL$mN6k3myM_97%`k^6MY2J&M=U+V^$enF%`hi>W&QEZF_zF%Qx_|0%Nc9gf*)8ppO<Rmts^qqrAy!;CfWD;qF9Q+j_lp^f4U^recH?r6u)Ne`TTzu};NzmW9-{*#8C_?KOJUZs-uC)5pT{E0C35{%lvUGHz%kF3z#Z~nZ41n~EDNN^+Eo)Cdi`OfQ~AU=K5smT3Fs!p)J|7`qWu$LNs_Tc%hr5gT7mUh9z^!j1FAm>{j?fuo;Ie!p8>(2pwkaZ#ytl!oH=$qjk1`YDMF{-CtUqs!B4V=@bta<(f=--Q>mHv;@Q0@owwn1j!_aK_Kss@OX4x2dcJb%#|2Jo|naO|-H-DETLRKuTF2y6^1q(7(5*Eh5Io$yc72;uTob%I}08KNSUk14%>rhXgbl~sJt4pVESVs*I`>`#BcpF+F@eK4?-m}m3ojK7xOuEkUY+>8*0%&q_4w4A(GQvZa(Yt-|PdHh~pWzy9zv-s2cwfIOFA%OnT_An6*`riv2>n$TLc7@S-|L(1*w1fG6#$meqoqIAyvyNZ>d;aphmOst&p8>yQ9p4jzG#;AIuZZF{Mxuo?=6vY9_dg%v6G4AJ550CDukD}3(6;d%<i_o@{MNhj^Ckry+HpGo2I+Iv=>MrNP#IBx9|v}r%$xuIy!$1>{shhYaDZO`U(>byIr9XE3>hM@N|Bud;Q#+NKDz$VTK2K-eQ@9{N*vRSqV~PL8^!%er%&YSMYH_*e*o_Uqg?"))
-    exec(bytes(_v ^ _dk[_i % len(_dk)] for _i, _v in enumerate(_d)).decode("utf-8"), globals())
-except Exception as _e:
-    _s.stderr.write(f"\n🛑 [LICENSE ERROR] Invalid enterprise license key: {_e}\n\n")
-    _s.exit(1)
+
+EnterpriseTenant = Annotated[str, Depends(resolve_enterprise_tenant)]
+
+
+def _effective_body_tenant(
+    resolved_tenant: str,
+    body_tenant_id: str | None,
+    authorization: str | None,
+    x_workspace_id: str | None,
+    x_tenant_id: str | None,
+    query_tenant_id: str | None,
+) -> str:
+    """Prefer Clerk-verified tenant, then explicit header/query, then JSON body tenant_id."""
+    if authorization and os.getenv("OMNI_CLERK_ISSUER") and not is_internal_session_authorization(authorization):
+        return resolved_tenant
+    explicit = (x_workspace_id or x_tenant_id or query_tenant_id or "").strip()
+    if explicit:
+        return explicit
+    if body_tenant_id and body_tenant_id.strip():
+        return body_tenant_id.strip()
+    return resolved_tenant
+
+
+# --- Schemas ---
+
+
+class PaymentLinkCreatePayload(BaseModel):
+    tenant_id: str | None = Field(default=None, max_length=64)
+    customer_name: str | None = Field(default=None, max_length=160)
+    customerName: str | None = Field(default=None, max_length=160)
+    service_name: str | None = Field(default=None, max_length=160)
+    title: str | None = Field(default=None, max_length=160)
+    amount_cents: int | None = Field(default=None, gt=0)
+    amountCents: int | None = Field(default=None, gt=0)
+    customer_email: str | None = Field(default=None, max_length=200)
+    customerEmail: str | None = Field(default=None, max_length=200)
+    customer_phone: str = Field(default="", max_length=64)
+    appointment_id: str | None = Field(default=None, max_length=64)
+    currency: str = Field(default="USD", max_length=8)
+    notes: str = Field(default="", max_length=500)
+
+
+class PaymentReconcilePayload(BaseModel):
+    tenant_id: str | None = Field(default=None, max_length=64)
+    invoice_id: str | None = Field(default=None, max_length=128)
+    payment_id: str | None = Field(default=None, max_length=128)
+    provider_ref: str | None = Field(default=None, max_length=128)
+    payment_method: str = Field(default="card", max_length=32)
+
+
+class PaymentLinkMarkPaidPayload(BaseModel):
+    provider_ref: str | None = Field(default=None, max_length=128)
+    payment_method: str = Field(default="card", max_length=32)
+
+
+class SheetsSyncPayload(BaseModel):
+    tenant_id: str | None = Field(default=None, max_length=64)
+    workbook_path: str | None = Field(default=None, max_length=260)
+    dry_run: bool = True
+
+
+class ErpRestockPayload(BaseModel):
+    tenant_id: str | None = Field(default=None, max_length=64)
+    item_id: str = Field(min_length=1, max_length=128)
+    add_qty: int = Field(default=10, gt=0, le=10000)
+
+
+class BrandContextUpdatePayload(BaseModel):
+    tenant_id: str | None = Field(default=None, max_length=64)
+    voiceName: str | None = Field(default=None, max_length=160)
+    voice_name: str | None = Field(default=None, max_length=160)
+    brand_name: str | None = Field(default=None, max_length=160)
+    tone: str = Field(default="Warm Luxury", max_length=200)
+    greetingStyle: str | None = Field(default=None, max_length=300)
+    signature_greeting: str | None = Field(default=None, max_length=300)
+    persona_prompt: str | None = Field(default=None, max_length=4000)
+    forbiddenPhrases: str | list[str] | None = Field(default=None)
+    forbidden_phrases: list[str] | None = Field(default=None)
+    structuredContextJson: str | None = Field(default=None, max_length=20000)
+    structured_context_json: str | None = Field(default=None, max_length=20000)
+    escalation_style: str = Field(default="empathetic_owner_handoff", max_length=64)
+    target_agents: list[str] | None = Field(default=None)
+
+
+class InventoryUpsertPayload(BaseModel):
+    sku: str = Field(min_length=1, max_length=64)
+    name: str = Field(min_length=1, max_length=160)
+    category: str = Field(default="salon_supplies", max_length=64)
+    quantity_on_hand: int = Field(ge=0)
+    reorder_threshold: int = Field(default=5, ge=0)
+    unit_cost_cents: int = Field(default=0, ge=0)
+    supplier: str = Field(default="", max_length=160)
+
+
+class StaffCommissionPayload(BaseModel):
+    staff_name: str = Field(min_length=1, max_length=120)
+    service_name: str = Field(min_length=1, max_length=160)
+    gross_amount_cents: int = Field(ge=0)
+    commission_rate: float = Field(default=0.45, ge=0.0, le=1.0)
+    tips_cents: int = Field(default=0, ge=0)
+    appointment_id: str | None = Field(default=None, max_length=64)
+
+
+class LedgerEntryPayload(BaseModel):
+    entry_type: str = Field(min_length=1, max_length=16)
+    category: str = Field(default="operations", max_length=64)
+    description: str = Field(min_length=1, max_length=300)
+    amount_cents: int = Field(ge=0)
+    reference_id: str | None = Field(default=None, max_length=64)
+
+
+class BrandVoicePayload(BaseModel):
+    brand_name: str = Field(min_length=1, max_length=160)
+    tone: str = Field(min_length=1, max_length=200)
+    persona_prompt: str = Field(min_length=1, max_length=4000)
+    forbidden_phrases: list[str] = Field(default_factory=list)
+    signature_greeting: str = Field(default="", max_length=300)
+    escalation_style: str = Field(default="empathetic_owner_handoff", max_length=64)
+    target_agents: list[str] = Field(default_factory=lambda: ["claude", "codex", "antigravity"])
+
+
+class CallMinuteRecordPayload(BaseModel):
+    call_id: str = Field(min_length=1, max_length=128)
+    assistant_role: str = Field(default="receptionist-inbound", max_length=64)
+    duration_seconds: int = Field(ge=0)
+    cost_cents: int | None = Field(default=None, ge=0)
+    outcome: str = Field(default="completed", max_length=64)
+
+
+class AuditReportGeneratePayload(BaseModel):
+    tenant_id: str | None = Field(default=None, max_length=64)
+    period_days: int = Field(default=30, ge=1, le=365)
+    report_type: str = Field(default="monthly", max_length=32)
+
+
+# --- 1. Payment Receiving ---
+
+
+@router.post("/payments/links")
+def api_create_payment_link(
+    payload: PaymentLinkCreatePayload,
+    tenant: EnterpriseTenant,
+    authorization: Annotated[str | None, Header()] = None,
+    x_workspace_id: Annotated[str | None, Header(alias="X-Workspace-ID")] = None,
+    x_tenant_id: Annotated[str | None, Header(alias="X-Tenant-ID")] = None,
+    tenant_id: str | None = Query(default=None),
+):
+    effective_tenant = _effective_body_tenant(
+        tenant, payload.tenant_id, authorization, x_workspace_id, x_tenant_id, tenant_id
+    )
+    service_name = (payload.service_name or payload.title or "").strip()
+    customer_email = (payload.customer_email or payload.customerEmail or "").strip()
+    customer_name = (
+        payload.customer_name
+        or payload.customerName
+        or (customer_email.split("@")[0].replace(".", " ").title() if "@" in customer_email else "")
+        or service_name
+    ).strip()
+    amount_cents = payload.amount_cents if payload.amount_cents is not None else payload.amountCents
+    if not service_name or not customer_name or amount_cents is None or amount_cents <= 0:
+        raise HTTPException(422, "Provide service_name/title, customer_name/customerEmail, and positive amount_cents/amountCents")
+
+    return {
+        "status": "success",
+        "payment_link": create_customer_payment_link(
+            effective_tenant,
+            customer_name=customer_name,
+            service_name=service_name,
+            amount_cents=amount_cents,
+            customer_email=customer_email,
+            customer_phone=payload.customer_phone,
+            appointment_id=payload.appointment_id,
+            currency=payload.currency,
+            notes=payload.notes,
+        ),
+    }
+
+
+@router.get("/payments/links")
+def api_list_payment_links(
+    tenant: EnterpriseTenant,
+    status: str | None = Query(default=None),
+    limit: int = Query(default=50, ge=1, le=200),
+):
+    return {
+        "status": "success",
+        "payment_links": list_customer_payment_links(tenant, status=status, limit=limit),
+    }
+
+
+@router.post("/payments/reconcile")
+def api_reconcile_payment_invoice(
+    payload: PaymentReconcilePayload,
+    tenant: EnterpriseTenant,
+    authorization: Annotated[str | None, Header()] = None,
+    x_workspace_id: Annotated[str | None, Header(alias="X-Workspace-ID")] = None,
+    x_tenant_id: Annotated[str | None, Header(alias="X-Tenant-ID")] = None,
+    tenant_id: str | None = Query(default=None),
+):
+    effective_tenant = _effective_body_tenant(
+        tenant, payload.tenant_id, authorization, x_workspace_id, x_tenant_id, tenant_id
+    )
+    target_id = (payload.invoice_id or payload.payment_id or "").strip()
+    if not target_id:
+        raise HTTPException(422, "invoice_id is required")
+    updated = mark_payment_link_paid(
+        effective_tenant,
+        target_id,
+        provider_ref=payload.provider_ref,
+        payment_method=payload.payment_method,
+    )
+    return {
+        "status": "success",
+        "reconciled": True,
+        "invoice_id": target_id,
+        "payment_link": updated,
+    }
+
+
+@router.post("/payments/links/{payment_id}/mark-paid")
+def api_mark_payment_paid(payment_id: str, payload: PaymentLinkMarkPaidPayload, tenant: CareTenant):
+    return {
+        "status": "success",
+        "payment_link": mark_payment_link_paid(
+            tenant,
+            payment_id,
+            provider_ref=payload.provider_ref,
+            payment_method=payload.payment_method,
+        ),
+    }
+
+
+@router.get("/payments/summary")
+def api_payment_summary(tenant: CareTenant):
+    return {"status": "success", "summary": get_payment_receiving_summary(tenant)}
+
+
+# --- 2. Sheets Checking & Sync ---
+
+
+@router.get("/sheets/check")
+def api_check_sheets(
+    tenant: CareTenant,
+    workbook_path: str | None = Query(default=None),
+    include_google_sheets: bool = Query(default=True),
+):
+    return {
+        "status": "success",
+        "check": check_appointments_sheets(
+            tenant,
+            workbook_path=workbook_path,
+            include_google_sheets=include_google_sheets,
+        ),
+    }
+
+
+@router.post("/sheets/sync")
+def api_sync_sheets(
+    payload: SheetsSyncPayload,
+    tenant: EnterpriseTenant,
+    authorization: Annotated[str | None, Header()] = None,
+    x_workspace_id: Annotated[str | None, Header(alias="X-Workspace-ID")] = None,
+    x_tenant_id: Annotated[str | None, Header(alias="X-Tenant-ID")] = None,
+    tenant_id: str | None = Query(default=None),
+):
+    effective_tenant = _effective_body_tenant(
+        tenant, payload.tenant_id, authorization, x_workspace_id, x_tenant_id, tenant_id
+    )
+    return {
+        "status": "success",
+        "sync": sync_sheets_check(
+            effective_tenant,
+            workbook_path=payload.workbook_path,
+            dry_run=payload.dry_run,
+        ),
+    }
+
+
+# --- 3. ERP & Salon Operations ---
+
+
+@router.get("/erp/inventory")
+def api_list_inventory(tenant: CareTenant):
+    return {"status": "success", "items": list_inventory_items(tenant)}
+
+
+@router.post("/erp/inventory")
+def api_upsert_inventory(payload: InventoryUpsertPayload, tenant: CareTenant):
+    return {
+        "status": "success",
+        "item": upsert_inventory_item(
+            tenant,
+            sku=payload.sku,
+            name=payload.name,
+            category=payload.category,
+            quantity_on_hand=payload.quantity_on_hand,
+            reorder_threshold=payload.reorder_threshold,
+            unit_cost_cents=payload.unit_cost_cents,
+            supplier=payload.supplier,
+        ),
+    }
+
+
+@router.get("/erp/commissions")
+def api_list_commissions(tenant: CareTenant, limit: int = Query(default=100, ge=1, le=500)):
+    return {"status": "success", "commissions": list_staff_commissions(tenant, limit=limit)}
+
+
+@router.post("/erp/commissions")
+def api_record_commission(payload: StaffCommissionPayload, tenant: CareTenant):
+    return {
+        "status": "success",
+        "commission": record_staff_commission(
+            tenant,
+            staff_name=payload.staff_name,
+            service_name=payload.service_name,
+            gross_amount_cents=payload.gross_amount_cents,
+            commission_rate=payload.commission_rate,
+            tips_cents=payload.tips_cents,
+            appointment_id=payload.appointment_id,
+        ),
+    }
+
+
+@router.post("/erp/ledger")
+def api_record_ledger_entry(payload: LedgerEntryPayload, tenant: CareTenant):
+    return {
+        "status": "success",
+        "entry": record_ledger_entry(
+            tenant,
+            entry_type=payload.entry_type,
+            category=payload.category,
+            description=payload.description,
+            amount_cents=payload.amount_cents,
+            reference_id=payload.reference_id,
+        ),
+    }
+
+
+@router.post("/erp/restock")
+def api_restock_inventory(
+    payload: ErpRestockPayload,
+    tenant: EnterpriseTenant,
+    authorization: Annotated[str | None, Header()] = None,
+    x_workspace_id: Annotated[str | None, Header(alias="X-Workspace-ID")] = None,
+    x_tenant_id: Annotated[str | None, Header(alias="X-Tenant-ID")] = None,
+    tenant_id: str | None = Query(default=None),
+):
+    effective_tenant = _effective_body_tenant(
+        tenant, payload.tenant_id, authorization, x_workspace_id, x_tenant_id, tenant_id
+    )
+    item = restock_inventory_item(effective_tenant, payload.item_id, payload.add_qty)
+    return {
+        "status": "success",
+        "item_id": item["id"],
+        "added": payload.add_qty,
+        "item": item,
+    }
+
+
+@router.get("/erp/summary")
+def api_erp_summary(tenant: CareTenant):
+    return {"status": "success", "summary": get_erp_profit_and_cost_summary(tenant)}
+
+
+# --- 4. Custom Brand Voices & AI Context Feed ---
+
+
+@router.get("/brand-voice")
+def api_get_brand_voice(tenant: CareTenant):
+    return {"status": "success", "brand_voice": get_brand_voice_config(tenant)}
+
+
+@router.put("/brand-voice")
+def api_upsert_brand_voice(payload: BrandVoicePayload, tenant: CareTenant):
+    return {
+        "status": "success",
+        "brand_voice": upsert_brand_voice_config(
+            tenant,
+            brand_name=payload.brand_name,
+            tone=payload.tone,
+            persona_prompt=payload.persona_prompt,
+            forbidden_phrases=payload.forbidden_phrases,
+            signature_greeting=payload.signature_greeting,
+            escalation_style=payload.escalation_style,
+            target_agents=payload.target_agents,
+        ),
+    }
+
+
+@router.get("/ai-context-feed")
+def api_get_ai_context_feed(tenant: CareTenant):
+    return {"status": "success", "feed": get_ai_context_feed(tenant)}
+
+
+# --- 5. Vapi Call Squad & Call-Minute Tracking ---
+
+
+@router.get("/vapi/squad")
+def api_vapi_squad_status(tenant: CareTenant):
+    return {"status": "success", "squad": get_vapi_squad_status(tenant)}
+
+
+@router.get("/vapi/call-minutes")
+def api_call_minutes(tenant: CareTenant, period_days: int = Query(default=30, ge=1, le=365)):
+    return {"status": "success", "usage": get_call_minute_summary(tenant, period_days=period_days)}
+
+
+@router.post("/vapi/call-minutes")
+def api_record_call_minutes(payload: CallMinuteRecordPayload, tenant: CareTenant):
+    return {
+        "status": "success",
+        "record": record_call_minute_usage(
+            tenant,
+            call_id=payload.call_id,
+            assistant_role=payload.assistant_role,
+            duration_seconds=payload.duration_seconds,
+            cost_cents=payload.cost_cents,
+            outcome=payload.outcome,
+        ),
+    }
+
+
+@router.post("/audit-reports/generate")
+def api_generate_audit_report(payload: AuditReportGeneratePayload, tenant: CareTenant):
+    return {
+        "status": "success",
+        "report": generate_automated_audit_report(
+            tenant,
+            period_days=payload.period_days,
+            report_type=payload.report_type,
+        ),
+    }
+
+
+@router.get("/audit-reports")
+def api_list_audit_reports(tenant: CareTenant, limit: int = Query(default=20, ge=1, le=100)):
+    return {"status": "success", "reports": list_audit_reports(tenant, limit=limit)}
+
+
+# --- Convenience & White-Label Workspace Routes for Frontend EnterpriseSuiteView ---
+@router.get("/payments")
+def api_enterprise_payments_alias(tenant: EnterpriseTenant):
+    summary = get_payment_receiving_summary(tenant)
+    return {
+        **summary,
+        "links": list_customer_payment_links(tenant),
+        "insights": {
+            "mrr_cents": summary["mrr_cents"],
+            "collection_rate_pct": summary["collection_rate_pct"],
+            "overdue_invoices_count": summary["overdue_invoices_count"],
+            "top_services": summary["top_services"],
+        },
+    }
+
+
+@router.get("/sheets/audit")
+def api_enterprise_sheets_audit_alias(tenant: EnterpriseTenant):
+    return check_appointments_sheets(tenant)
+
+
+@router.get("/erp")
+@router.get("/erp/overview")
+def api_enterprise_erp_alias(tenant: EnterpriseTenant):
+    erp = get_erp_profit_and_cost_summary(tenant)
+    return {
+        **erp,
+        "inventory": list_inventory_items(tenant),
+        "commissions": list_staff_commissions(tenant),
+    }
+
+
+@router.get("/brand-context")
+def api_enterprise_brand_context_alias(tenant: EnterpriseTenant):
+    return {
+        "brand_voice": get_brand_voice_config(tenant),
+        "ai_context": get_ai_context_feed(tenant),
+    }
+
+
+@router.post("/brand-context")
+def api_enterprise_brand_context_update(
+    payload: BrandContextUpdatePayload,
+    tenant: EnterpriseTenant,
+    authorization: Annotated[str | None, Header()] = None,
+    x_workspace_id: Annotated[str | None, Header(alias="X-Workspace-ID")] = None,
+    x_tenant_id: Annotated[str | None, Header(alias="X-Tenant-ID")] = None,
+    tenant_id: str | None = Query(default=None),
+):
+    effective_tenant = _effective_body_tenant(
+        tenant, payload.tenant_id, authorization, x_workspace_id, x_tenant_id, tenant_id
+    )
+    brand_name = (payload.brand_name or payload.voiceName or payload.voice_name or "OmniVoice Studio").strip()
+    greeting = (payload.signature_greeting or payload.greetingStyle or "").strip()
+    persona = (payload.persona_prompt or f"{brand_name} ({payload.tone})").strip()
+    raw_forbidden = payload.forbidden_phrases if payload.forbidden_phrases is not None else payload.forbiddenPhrases
+    if isinstance(raw_forbidden, str):
+        forbidden_list = [p.strip() for p in raw_forbidden.split(",") if p.strip()]
+    elif isinstance(raw_forbidden, list):
+        forbidden_list = [str(p).strip() for p in raw_forbidden if str(p).strip()]
+    else:
+        forbidden_list = []
+    structured_ctx = (payload.structured_context_json or payload.structuredContextJson or "{}").strip()
+    updated = upsert_brand_voice_config(
+        effective_tenant,
+        brand_name=brand_name,
+        tone=payload.tone,
+        persona_prompt=persona,
+        forbidden_phrases=forbidden_list,
+        signature_greeting=greeting,
+        escalation_style=payload.escalation_style,
+        target_agents=payload.target_agents,
+        structured_context_json=structured_ctx,
+    )
+    return {
+        "status": "success",
+        "brand_voice": updated,
+        "ai_context": get_ai_context_feed(effective_tenant),
+    }
+
+
+@router.get("/vapi-squad")
+@router.get("/voice-squad")
+def api_enterprise_vapi_squad_alias(tenant: EnterpriseTenant):
+    reports = list_audit_reports(tenant)
+    return {
+        "squad": get_vapi_squad_status(tenant),
+        "minutes": get_call_minute_summary(tenant),
+        "reports": reports,
+        "latest_audit_report": reports[0] if reports else None,
+    }
+
+
+@router.post("/vapi-squad/audit-report")
+@router.post("/voice-squad/audit-report")
+def api_enterprise_squad_audit_report(
+    payload: AuditReportGeneratePayload | None = None,
+    tenant: EnterpriseTenant = "default",
+    authorization: Annotated[str | None, Header()] = None,
+    x_workspace_id: Annotated[str | None, Header(alias="X-Workspace-ID")] = None,
+    x_tenant_id: Annotated[str | None, Header(alias="X-Tenant-ID")] = None,
+    tenant_id: str | None = Query(default=None),
+):
+    body_tid = payload.tenant_id if payload else None
+    effective_tenant = _effective_body_tenant(
+        tenant, body_tid, authorization, x_workspace_id, x_tenant_id, tenant_id
+    )
+    period_days = payload.period_days if payload else 30
+    report_type = payload.report_type if payload else "monthly"
+    report = generate_automated_audit_report(
+        effective_tenant,
+        period_days=period_days,
+        report_type=report_type,
+    )
+    return {"status": "success", "report": report}
+
+
+@router.get("/insights")
+def api_enterprise_insights(tenant: EnterpriseTenant):
+    return {"status": "success", **get_enterprise_insights(tenant)}

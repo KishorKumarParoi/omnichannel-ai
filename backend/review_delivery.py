@@ -1,36 +1,455 @@
-# -*- coding: utf-8 -*-
-# ==============================================================================
-# 🛡️ PROTECTED BY LEARN-WITH-KKP ENTERPRISE AI GUARD
-# Copyright (c) 2026 Kishor Kumar Paroi (Learn-with-KKP). All Rights Reserved.
-# Proprietary & Confidential.
-# Unauthorized reproduction, decompilation, redistribution, reverse engineering,
-# or commercial exploitation is strictly prohibited under international copyright laws.
-# ==============================================================================
-import os as _o, sys as _s, zlib as _z, base64 as _b, hashlib as _h
+"""Sentiment-neutral post-service review invitation delivery and deduplication."""
 
-_k = _o.getenv("KKP_ENTERPRISE_LICENSE_KEY", "").strip()
-if not _k:
-    _s.stderr.write(
-        "\n"
-        "================================================================================\n"
-        "🛑 [LICENSE VERIFICATION FAILED] UNAUTHORIZED EXECUTION BLOCKED\n"
-        "--------------------------------------------------------------------------------\n"
-        "This proprietary codebase is protected under Learn-With-KKP Enterprise Shield.\n"
-        "A cryptographically valid KKP_ENTERPRISE_LICENSE_KEY is required to\n"
-        "execute, evaluate, or deploy this software.\n\n"
-        "Unauthorized copying, reverse engineering, redistribution, or deployment\n"
-        "is strictly prohibited under international copyright laws.\n\n"
-        "To request an authorized commercial or research license key, contact:\n"
-        "📧 contact@kishor.tech | https://kishor.tech\n"
-        "================================================================================\n\n"
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime, timezone
+import hmac
+import json
+import os
+import re
+from typing import Any, Callable, Dict, List, Literal, Optional
+import uuid
+
+from backend.database import DBConnectionContext
+
+DeliveryStatus = Literal["queued", "sent", "suppressed", "failed"]
+ReviewChannel = Literal["email", "whatsapp"]
+
+SUPPORTED_CHANNELS: tuple[ReviewChannel, ...] = ("email", "whatsapp")
+VALID_STATUSES: frozenset[str] = frozenset({"queued", "sent", "suppressed", "failed"})
+_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+_TRUTHY = frozenset({"1", "true", "yes", "on"})
+
+
+class UnsupportedReviewTriggerError(ValueError):
+    """Raised when a non-completion event attempts to trigger a review invite."""
+
+
+@dataclass(frozen=True)
+class AdapterResult:
+    ok: bool
+    provider: str = ""
+    error: Optional[str] = None
+
+
+def _utc_now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _is_env_enabled(name: str) -> bool:
+    return os.getenv(name, "").strip().lower() in _TRUTHY
+
+
+def _normalize_email(raw: Optional[str]) -> Optional[str]:
+    if not isinstance(raw, str):
+        return None
+    cleaned = raw.strip().lower()
+    if not cleaned or not _EMAIL_RE.match(cleaned):
+        return None
+    return cleaned
+
+
+def _normalize_phone(raw: Optional[str]) -> Optional[str]:
+    if not isinstance(raw, str):
+        return None
+    digits = "".join(ch for ch in raw if ch.isdigit())
+    if len(digits) == 10:
+        digits = "1" + digits
+    elif len(digits) == 11 and digits.startswith("01"):
+        digits = "88" + digits
+    if not (10 <= len(digits) <= 15):
+        return None
+    return f"+{digits}"
+
+
+def resolve_review_link(tenant_id: str) -> Optional[str]:
+    """Resolve the configured HTTP(S) review link for a tenant."""
+    raw_map = os.getenv("OMNI_REVIEW_LINKS", "").strip()
+    if raw_map:
+        try:
+            mapping = json.loads(raw_map)
+        except json.JSONDecodeError:
+            mapping = None
+        if isinstance(mapping, dict):
+            candidate = mapping.get(tenant_id)
+            if isinstance(candidate, str) and candidate.strip().startswith(("http://", "https://")):
+                return candidate.strip()
+
+    default_url = os.getenv("OMNI_DEFAULT_REVIEW_URL", "").strip()
+    if default_url.startswith(("http://", "https://")):
+        return default_url
+    return None
+
+
+def init_review_delivery_table() -> None:
+    """Create the review_deliveries table if it does not already exist."""
+    with DBConnectionContext() as db:
+        db.execute(
+            """
+            CREATE TABLE IF NOT EXISTS review_deliveries (
+                id TEXT PRIMARY KEY,
+                tenant_id TEXT NOT NULL,
+                appointment_id TEXT NOT NULL,
+                channel TEXT NOT NULL,
+                recipient TEXT,
+                status TEXT NOT NULL,
+                suppression_reason TEXT,
+                error_message TEXT,
+                review_link TEXT,
+                sentiment_observed TEXT,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                UNIQUE(tenant_id, appointment_id, channel)
+            )
+            """
+        )
+
+
+def dispatch_review_email(
+    *,
+    to_email: str,
+    customer_name: str,
+    review_link: str,
+    tenant_id: str,
+    appointment_id: str,
+) -> AdapterResult:
+    """Env-gated email adapter for review invitations."""
+    if not _is_env_enabled("OMNI_REVIEW_EMAIL_ENABLED"):
+        return AdapterResult(ok=False, provider="email", error="email_adapter_disabled")
+
+    resend_key = os.getenv("RESEND_API_KEY", "").strip()
+    smtp_host = os.getenv("SMTP_HOST", "").strip()
+    smtp_user = os.getenv("SMTP_USER", "").strip()
+    smtp_pass = os.getenv("SMTP_PASSWORD", "").strip()
+    if not resend_key and not (smtp_host and smtp_user and smtp_pass):
+        return AdapterResult(ok=False, provider="email", error="email_provider_not_configured")
+
+    from core.notifications import notification_dispatcher
+
+    subject = "Thank you for visiting — share your feedback"
+    safe_name = customer_name.strip() or "Valued Guest"
+    html_content = (
+        f"<p>Hi {safe_name},</p>"
+        f"<p>Thank you for completing your appointment. We would love your feedback:</p>"
+        f'<p><a href="{review_link}">Leave a review</a></p>'
     )
-    _s.exit(1)
+    res = notification_dispatcher.send_email(
+        to_email=to_email,
+        subject=subject,
+        booking_data={
+            "caller_name": safe_name,
+            "booking_id": appointment_id,
+            "tenant_id": tenant_id,
+        },
+        html_content=html_content,
+    )
+    if isinstance(res, dict) and res.get("status") == "sent":
+        return AdapterResult(ok=True, provider=str(res.get("channel") or "email"))
+    reason = res.get("reason") or res.get("error") or res.get("status") if isinstance(res, dict) else "email_send_failed"
+    return AdapterResult(ok=False, provider="email", error=str(reason))
 
-try:
-    _salt = b"KKP_OMNICHANNEL_AI_SHIELD_2026_ENTERPRISE_KEY"
-    _dk = _h.sha256(_k.encode("utf-8") + _salt).digest()
-    _d = _z.decompress(_b.b85decode(b"c-pOddt6i3)-4zyApx=jd6R&EC=UVqutHTHA%sT-B*_j52?;_VK>`RU7F!i95wQv?v``U2D^h{@K4>EfT8{;S4^U84`l%qOpopBJ^&Iu?y~8Wo^WFQ${d@hg_u6aCIp!E+&PZny?eWJWZpJYqEB}XsHX8R4G;vy<uCu(7sd+t1beZPJc4aik+B^u673C6?@z5O6*sR_sad>ss@miAff+UIOVt-U{GmQpruHY<-u1a3oW7PIkE^3k<d2bYSix!)#LY)Zf+-PCEZ7;{txX(}8h|v|H?02VC*8));%oQ;nw0hZ955ltYiWo9D;1+no^k)A$>{EsI5e>M&%;tHcPRJ_cq^P`H35(F@$F0G4-FFt1D62=TWI7r~=0HCd(&_;$+qTOQM}0XbsD{%yo<w=7tbSw5>X4)caVFmXQ>mi~`q^AcjeX0o!mfE@Jy5ui^FHU^3Zj3(zVHa}vLnAHtgJN-TjKHfGLzkGl@Jpbwll0%PKn&MZ}Rz9Uc@n<;*PwwjaAzvfb;OjrNzlKaNEvM0&u`F=4bP^QP-shST+50@G>Sv<mh^g->NhMAG}tfX+ul7`|XEDm6ktbK0eL=wjHBjdzj@>+rMV=3xC8$fK}eybJlwfyNZifpLt^jcH<S?G|qeKT@@i5TKC&{-7`Rox^{U5wJ=>Xz_(N{NMX5B&kF{;n9H`6v;9Q}lKs!3+sBpWJDq;W-H`BNJ~zkCch8205ewp~8&f^!o=FKjM80{S>#knAe*~3vg{cy{nvKzmodn<Nu3^HW2j>d3Sor;=$%o&eqq;0++jExe%l=pByv(MP-!7W_JJoUwy5B5DVW#GtS73*gjGPhnYe?r>W@K5ZB+RPnOICwT?*n(R+3D;Eot?kjk?3cCH0+uZ$JKwI2lRYs-J}&)dd(+ectNb(JnSL;no_{Zs}$mBg9$;S-hFpNor@)XZC+`QW@n@*z8GE67e0sE&|~2**-A{<^x5#0<)U5(=={T)tuuJutb^3;UVP)$Ein|JN<kU5?;VHVU(+uL-=2+G;$?O|^s0wPWLdt@n*PF%d;0U<u{cI4sO__fZng?$`<iO3hg3v<;prHF{vzJ8hf`MVD!%BnXNVctOmz&HgFjBc=RuB8|Ib&J)R*(1_`5aa%J@-!=p8?*1EUZxv8$)I#tXrp$|FsI7b$`<BJzBP{r$5<9kltxw2-a^r^6ZkmBn9K5l6l4|3SR<UPb8zweJbEqxNahezf=B^r$dkVeUG#*{gYhPgKzRMMW!L){<py0EVmzdmnZ!-YTT1G)4%H`UQ=N%WB-SnjIe35?HrvR#~W=k4D^#C;R6g7L(EclY$*{xizH9dWx$bu?F6lXM;8-$HE`VaS^}W#YBE}z&mii<OKBm<}A%SW0p>m6zz?#<6Tz@BJ<QnWX6bRcq68_?pw?6Tn75kvfpf0i9PII*_=ja1{IcImNG_(+;hO-eFb%Ms^+;wdWoR0P|@l_N<2V&-OgZ3+L-{#7^m!&%JPS-L$$Vn-`gr!t|o`AZ>UJ@-#fAXl6vU<_!iCV=<R7uBWBd?k`$q8;rGhNq6J?+c<pEg^rtA#nYTSwk_x`jbP-}Nk<#pZalaT<urM&bplChN?-%c?o)g?0apoOUremh1`q^m|`DmfBt~0;{9G(+6hSv=%uqAPao)D<Fm}}_B{uX6I>lhYzASI~5`pPSX=t$b3kqv-a;t0;hpXc9B7BY0Xp(HVMzFP9m`gx?HY|U#4?Wn|&tU~=tzY%X?ymenV%68C;(nu^DO0sO0?)ZIS&J(BQS@G!e5q~5uXXTfMS^xtR@gsun=QV+S-AYBCWqMq8+5_5OZaCTKg)`+Cwzprw$irRC1;F1Vu|g;632}#f7W>p@e@j~^{!b7#S98oulr{Y%$vb>Dn-KV(@}0+`sLJwS3*vKtT|<1-go2;nXAS6VvdPZ02L9C?TIAMJBY^m)f>LGOR{t3iAAIQhR`I;;HT;S|N@U?{`1`%2r||9LuIy%~rw8q1?bdGKoUmWPYaX_tx^fN+-M56IH7Xle5nYg3-)AH0;Je#%!rs#><aWmSrJOLr(0pkPX;<~<?B)fpk0Iv=$EWn>N&;BcNn%BxOs2f%+#5~<N-{6P@2927+`>-EZa6bSwwFr?k^|Y;vFL(oB_+=Rc|LxAkT*^fadjO5{O%5x%dVPne$ScF?U)P*U*67AdkL|+9|KGo<K9c5_^OVxZ%(gy$ETJobHrvCJbx|p{2l+x_xo^bY}$rg?Jv5W)Ia~Lw79MXJxV*MK8P)8|MFDsM_nCOSv95Z@3*IR&{WZmcDcNsMM7?6t}#p4nDX_{)*Vk3)a@~6-<hRWX2akAmRc!ea`W~{(crifcg*zGP&$ymS~~&&&s+paa-VSs->gCk)fg+r@NCLI%-gD!q7wO`Av*he>1-l$z8h(RQ<b6CU{i{)D&&9euV)mlz5mPN^+O9Gd|dM5#;4rRmDRs~1LHgCO^9yv8(^pFgIxIgQkJWz=ffYy(V{w#?@NL5ul?1kz^4=6kK9l6z4e$7^$!>s_}E)`F68D@C9~L7JA_JaVP@*@7mm-;<;K8EKgzG9TSN0cI~lR%DuLHVRb=^6kA>*-Yx4PB{W<0Z=|^irfgu|eZ|e8u5iG{2qo~TdXJ{p(MRoX%iAZPbNp?XsM$E`R7#{|p`&ZTv8G-5mN3jR}DDTEf0jF?_5g8bE6V>>1JeWOofAIbrBo%U8h<cL*W&6O>{usLZK^$|_8qFa-RDayb9wuk$f2hbon|}-?15@}?yyoz0qrgs5wp7k~%WciU*k0;|>yJ}l4O!PTS8&ng!F2rU_uq*DfN|fTbDX>V3T8p#;dcbPZp<p#64v+vB!7PlHz7j!yxpel36wu+XAjzdP<;5yLw2qmW6w)Gaw>U|Pd72~#|5L!(z*ZO<^3WA@}=%n2%mUYoTJ>~?`QO<@EVMIUL;yJt=1021a>f2vHX|~5nay9QQvKmSVwB)r1zXX&(>S+%zRlbw%!hUFPYrmPo)wHdU)pVk^Qq>?P^1Aczh9|E_GCH9Po@9!*>s_pSxRrzK;<6hN_5hW@tk$aV=ne6DB#3WRBDaeSBEwO9R-hxH?%y4#0-+iO3jSqCAbdIlPgvTdDbr&%R`r#)I+iW{xl@uT;#kedb3wfo;35Wd7u!dC3gy;Lawd#lic-hg9yt%w2S0j_4ff?r0pj5aK^ZU@ykaUWKct_oTDjC-48X$&dFl7~idK9FcrE^ZZ+{W0e!}f#m=9w?D}k^>K{1bSd6g!S*$-KKCta!JS$1{Dn|`!57Gzx&W}1w3_FO(uP(z8^jm<du4s?>@{y)9Fy#vc7HR%7p^=~XJYVtIKHOx+he}`<RQ%bFS}E6wz&Q4FiJEt{-FJ-Fj0Bs95Qv#IdD7vUUlq}GvMP(i{<K1qt_X6x+ddiD!wQ9nf(470eP15_w+I0=c&KHHrOBZd^7MeDO2WZQb&IhGJDO(>uB~R%-SH8@1FQ49$%z2btWzHxvE$?bN}%ECixXqAD5yB-PnzovW{gAr#vps+&_}vFux(jG>~-tX^duYN9SzDQN#FWfiDn#c_$GlT>1EqPn4s}F^200QrHcc_F*}ra82nWa$vL7YMx8j_ZuIH`0gK^zeC+?LR1GWDcQsBecEeqK5~DHZ=t_=uQJ@fDy%lFM`gh-(u9)1ZmaZs&Ujm_=m<aWvhd3f@{={YeOA&Ir=6oJ%BJ+jE+)S~lE7JF+Q4sx^@}FJOmx6Sb^_CVKXJJM{@I+Kc|YtuHB<KsVwP~Mw33Qs0=K+aV$AII;a1~&UkVsI;`R^d<1<NrzhIsw98VmYXE{b{f8~te6D6n{lPY$l=JM~wF>Q65B!Flu{QYhBHv;PH(gCLQD#tO%n>w}t-hX8&2W2}>l%AH9jjzYG<KXvSvd9!Uo76?$PO#Xp`A2J(*|?8wPh{CIi$wbq55F-2Z+R+$e9Y>Mko{lB`Y#w>N<W2ezn>~ns}A>3flJf`jyGOIzZ;K*@Ii_L{!Edc13DmmQIK}%uNWx5k^AG_h4^b_=USXuucxTmr*}wcyIo#?K(O)gr(Y%8c@<>6j+rMvbaI8K+wZ2?yWHMha9@50H+g=(_`1kz3BtIdVj&rLLE~20+#Gcvf4`(~h#J_u+>zsJdYIRv#4=h-gHVj;$+lytwpU5GUMI~UN!03;!1bWl$*yr3A!Ws3R=_~AT@P~qyXBBR;J=|LB304v!K+U8Z0LN5u~oFpT&M910`FrXr58R)hV?^Q;Am*;MncqYcO8-VJ8#``X9c-<4WyrB-P}Z;H~#ptAH3XEO$XMxec53T<7W+w|Jpti>UN|)*GIRmpT{pNjbVixn8SW++zZ9ekFHO9eB^&RMJJkjza>|A#bEvk-5=v+f*ry?ushbA=`xAx#yjFvruD=-N(;6+&&Yr7HG9SOFaGL|@jS}g{`dGUYP5#%39C-8@3IH)NfLxEVaLH%kLBDgTZBuQ&%6W2p!%hMzA=<Pj?s=*??bQWU^bK&iwP1vf1bh51NG+z@r!-?Bw_R?*%>FWI!OQS%&PehlizIRM|4G>=XF5(r!Y6h65W){J&*2qA~4^bcD@e)Z#k(%-U}PS8z}_NzT9xL=(+#|KhkkUs>e@kS<PH%9rY{k50yno-d-__F|t^=-x}t(1&aMoNbGhSRk91JKI~qOZD?VxBZ8k*Hg`r;^b&_ZYXx#hKgOzTjzw0aP<Xn$00Lv&QFMwEV_G39PCopa0Nk@#%T`%vWj*OMR_=BE{hcuCy`!M+kVE&!yN=HmIp8&kus)bP|1pRkxqEF&JqPiphvteP?+_&aLMtoTOUcii10npW{#?{D6`yV)ePQ1P5sY_k3N-<GodxGn|2(`<u+#5p?qvS|O5L=cv*x>Ejyd@6Ijk|GTd!Q{MXECc1a`Z1B6*={ZOBY~f6E!U?`l=F`rvcEqz$Xkuct8CMLR={?ar*F{w&;6G>KooiG4Ylg7fsQjm+Tg>pTGXmm~L}&&^?lb%oRTWkS>qnq#zzs$F(diDzCaCQD;pt^ttv(&H1W8ICWLV-Yt~2&`>e0xWHNy`)v-p3#*Ab=JUN1nC7Qh1dgi(s~NN#^)#-a6Q9`?2@$75n5C`;5o$)%JRc7zym+*#QjX;Kjs+NEhlqMLHvl=w7{T#<l862%$_*^))owb*zc)4hwi%XY{0+X3OnO%ApW=(N2to6oFKP6jiZ#PH2p^D?bPY_!~2UK_Y|GLwBLziUR?b69YK1@Iy>3fN{@f=I_Ah!d?z;!QqwQns33h<hwjQDg`e6LY+($YzrH@SBKO-)ca-^|j)%6Y$gILUF=(?RDLk!dd%Y{QFcH#Mh`yAE)JNRQvE;Vi#mGVqB*XQo<|F>UjNxCtB^;PH=*?=f-uX11eJbnRh!E(qO7(ZP(uU-2u;Bfc8%_{E@(lbp`|dL(rBHtGmsp_9%5fsUqA(Bi^-)k|-VMbcgkLcK<IjfpQ$2XYE6O-87vhhjiOU<Tch;zIyVJD#-?Lq5qp`PhmZQqHgp!R$lkLXve^kd|3)0WNBS|mQ+@SR_dXL-|yx19TWj2^XLhg5NvHZ|;cLAh-c`o|+=M`>=1#Aysc_+y2_rGyhXPz4{qP9`|R(Y7!%XWESczJmNX26SV{qM!?4w~0yvReTeEMJyJc5eeE^5WeIemJXRJcn8mU)5y>-XJLgY?!CTts7`j<#&+$Wa`f!imx{enU3a7hVYGy#NV!1g7LGt-2Fb?{c^?~2T1?u`GY>bH{_Rd%p+lcAq?>s)@b@k(hjE-ZgyCG#5D(mpP@`&&XJz8?z*qAY*N-AgZaDXlEko=CWiO38Og7wzX;aouwGFfc3Npg4B%h6DcRcefSdmNMO)Iewfg<5P{)_u%t8D|g19P~gya{n#o^E+Bj61wBiYsDaN_L*T3~+ZvaskYW;uI&o;J%CR0~Rbmt>531tu{T?pghx$j{|RuNw<DPVyI=dd<1lbf8~fUzN8vScX^L2{sS8<R-2{l~m{8iq`IbPGFTu*GN6=>cv;q$5`t5RW|9MRnO=;>duVPAt0&?qhQ-uHH6+vC$fvK8!M6LBmU@jY1)w(X&WYGxwH9s*uUZG%7b8kigM1peK;NXF0Qf9R{DmT60`(YC+bpS-I4ek_Y|MAZ@#mVT&URp%$U_oh42H)?+#}Q_n$w6L;7i{{phD}TZ3nxkrv!pn*Q8JOpJr{X^9gK{Ha_RCaFX6@3G2qleF#;UC?g3mhEcw9$k@6iOARAKfL~5@ZXHY?DJzo`F|&eP?WCeq6f9uLEncuOTU-EFjiMca5h6O0@xoDFbguz3>opR&{k2MX}Qt2b7&j3R&Y!hk9>m~X6>v;_}9;feqk*}o#b_LZ6nkr0j5STJb7c{|N4H2zxerUu^mqZ^rG}5eKtY2Xi0X7i2fi1>-Gkd!P>dp8uZ{m5@n0>=zBBpf+Ur#veOD~tTvkQ{<5dvh)S~e4=`nK>{Eqqs56n*lnl(Yer~(J-ePz9W1ar~?C|xG9XZP*a<8SKXrrFCW8}7{8-YBz_Ou}Q3Nt$h(y!EA9!%a(6*02tKb-_Mq@F)>=1$h<SfP_$uBbD?E@XRt44P0Czf{jJHYuR<i)x`k_h()k+8R${|D@rdsDp{@8e+$v4$GUN_!cBx0@gzOx-9bc1`E^#{;>a-^C1AkUdo@%b)y3MrqqLfpWpEPjwa3BnOxIPu<Wpj<;*cXF55Mw?_F3`*0&z3a82ol2MLzlOgYcS<b3pPhZ+7E&~bmm+#j+Io}PHVSp&aYzy1{x-~ScgLM;dfe7K0e5p^-MamXmBTk1~Eh<;DKsw9K0EmQlO@DCUAFIi;se7&`yEh{X{^L`?Ifqpgf{L$=N{8c<Z_8D2La|{cr?-s!GWIcbd+8WpR7s<a%I^kb!Wcrs?a3KCS_5Li)5L%{#-tR<xA98yG;y?HUFMNdi*}JNfa1j6cD<--b<3{weJ0H=qAqMk-zX7cafeWM+ti&*_;HpxH+Pf!|Y}U6pcsr?gD0S`@NIwwx`3V2i$XdU~M(R#3Lz#|y25my=ApPEw_VejaqgwF_x{9s=b#ey#r)${B{Hk#lsk5|?%q+VxtL%L7=R-Rap!%ctN1^&MXsCZ}UPVCohUgzX{+9LUm=`Gzy`zCTOsvdh`Fn^z^NqLe3AL~t)a#eoqAPxn|7ilpPxS0h%6Wg}IB_d;O<11~f4Z_z?+-gY{pC}z!+s^%BdnfxV<nNT+Z+y<4S5Gb`J;b-?d1ER^Gl=fitb_kqY?enF%)Onl%@F(6YO+K;>|`KmR(yt58SqsjgHmh&&xQ=tq$8;7Rhwh3eX#MjQ=j43>I#agh>v#vBzfJX`0e!)HtfEwN})U!!&;|Q(uZNIvMC&>C)6A$G>IC4p=7cb^q8OFwlRWyl56LnXXTe{xGdr_C=zuSZGZjat=I?>K+vUc@V$-3h4ioL-v|=o_|A0H16)C82ATJeKOR~cO+=rKExk5><Zz3O&^`zLQ}CId?Z(-0siW};Z~Aq{^K&Wf2ua3Wh2?RXs4M8FzzC2#Pn)rPx$w(qzsnLM13tPW#dqTKGFu#PNY6Ij?klK+%KX(WcufSc>imz<Paj%#cUr)U#^7kLzhHR>-ix*JKEd6{sVu#?2PLo2;UDO_#ESmZivYDAVgMnl34yH6ieT5emLv8upqOsV}a;0Mg;3y`hOCPzirUxFKLwhui<r;6XzS10Xos4`n{1Ey}4AzA`H%xR-@Yf1J&2~n%6+!l>aFwhg51}(5N9#|Lv3g#V(_$-vPx0zT1Xx%NL`~4rEidvfJ+~sD*1v`v9O!vXn?b)-nD+6$cR_51^%0)_s>0M(3dW^I|t!CkVY4Hc0PJ_6MN+Y{YkuBK}1mfStO(G@}2$O%VTs)*CSQH13A?N6+;LMqQk$4=w%QP<Lbw44L>hTPN8;_z&Jpuvk{OSF)5b5I^Zp>+y{<<)4J?=oFKQ<G$=M%&k#ZpwMBT&O7IUQ&haA@3!REQkH>#@(r~hQ&a00)oQNyUw=r6S*_j_Yi;_>2hP6-DpJ8(&1*}b8<W8Dp*^Bs-eBQhnJ>1FuA7Rl_=7``zQoUuUP9OMdz@pqmBkVYe1601T~qp{i@7S=fi?>97iMJ99sT~^ApCD<oOXy7_&qa|<7#r&x<gJ1snqLl|FfvJ`vUB)R7k&BtCudzRE3N#@063xx9$t2m<@XC^|MvMnyT6bnFBT|p{scvuQOqBgnCOj-MBWMa)MO$AZ6O0=6bTVtlMdpVBvIqg7>e0^2@;gIdfV*?~Cpf=Gg3~ZETUDzj;%MGdMr#C)K<iwfJC&fADN*M+D6V{`IR{;Y&_9Y`ekd-J&J1T&;4&tsYC{XO5e&7y~I;KQ8=t(M*5J$Z2=h6OUkn=evt98v1KFmQneoM%Kg^ZZTDnB~!oG`w#H`vFytH7z=Q~mG%!*`@jn7_SE}7Z}{>kRk2*Puu*VNPMXZ`i0!1CPuE8w=R+?*eqSfMp(2B)%9kPiKRrL+lyT+}Q`$jLAn~2=0r9&(kn`i8MRyOWNOv6ejLZ@>;{v1}CdXwR`uYq24;+KF5WamTI+_9V%S!;9znk^^zMO+I9&!_JC$;ylw<uox_$ootj#aQ1`qYVAzs6Z2_&e$w{4=q4d>v4fUiz94)or8tp#P}%C%<9*sMNf5m$X|a|LyuZDF5~k5+M9d<@@0^%WfyLj1O*>;ON6{;;m49;)73J9@m5c9p;%auAiI(J6G_HkCuN$_JqHm^ViU-Ip-E5=MUkBrQNaUn`yN0{O>Wwv_8j}F?5+`J)<!0&^ve0h2@S={2$}p$RV-STOj><Wb%Ak9qLD@q8qeTkt*6ru+=FB)r#b|v+y8CT`jOEi7)N94TkiCNFF$$zjg%!gkDFOpZ2-q)N3D&8V9vg=Lh<r&RYF2M-W=L4fIF&520gph3H`5_mAk(X8UZJlgVE2Mh;U{dB>PV98KXJ*VkA0e)+$16%nrHwGp=s{p%Wcv4MY?H6~q})zrCSzQdJC{*@;`*f$HjMN$N*SReV%!>QnOeTxe_A9f`k!tcs(3u9>i?>Q6t_7I=dY@fn$#vhN^1;x*{EwKc>e>u~i%?MmV*T}AJfa(W?&&1I=qW7HMSKp9#ORGoFftPF{{xU=Vi4MT?3muPDloDypV>EaRtKi1Pz5if;cVDTfCGz?%61zaMmg9n}ll5?Eph0~%^lw%F3Gk4g=`@NJ9awEUCMv1^0&Mo}ul<Ul4)i3?@+;2X<q>SDyJEr$JCcHVW8g1`f30%ex%%G$pTsx)ztrag_^-!YUUdX4IKnZ=Z?71Xp+7(EKTY>%zOqCQ5T&QXPJG~Rzn|h~AD{0B{`E)eD`w{JOnl7JJYo8`L;L^ud}01o5O=Uk-#_?xUH2l#e7F4UUrd?KX%)|dc8tHv03Y@KEP}5<ig4b?{f%+xewEcDboLvYxFA>RVOh_|`%ABR`>}s-`)rAA&&=-wr~RYp`g-??64)WHuMGt**v)4<F&n{_1PkNtYZ%^?K4)(B(!3<_u45E-oSFTJN&P?he6Qej=C0q<OFewE4mM#X{JDGg6M-M)+CD;{0e`EGn>X+Gl)wf|&(Qk01&L67!z1+#cQg#DZ{U_v4%uzUi}IY4UmddOphMk5l2k`aBWHx&Uoi80M%jA|`$w!P{Eqm5e=yYcE2AAvw1Sf9^Rt_tAFvHp2f+35S6OQs5TPzL((5a<Zd`>canL?O0quB4NMF8R-I>5d>Jxg<kF_6DHjqdyP-&hEfm=3fmT=<E%I<p13*Njp)Qa)ibF#npb?IM5Q61(P`tzH|pZL9taR02q;nYBgzr5DppI-m4jE_##r(Elv(QmQ({zbFZDv|HP6A(VoIE5`357Ti+;W_lpKh|09mO$sXq0L%B=OFV7OG378$s!oPP*8SbF5K4pa{}vp*G#U5otAzN=6B^mXu<*g{E#bCox1-&1lB!Cwn#<O@>@M9JY7jBjyC8;gU%PJuZN)TFO$RudYk9+JJ-z%DXW+`pa1{(oBk}+XU&mLLw>q{1pNU&`Icoi?iP561o3Cig#YH0&hw+4kG<^?WPI}v48?T74dQQu{p&@&4zF@&;)hrAk*ZXfe_+Q%2KYft3mG$ruYc?7v&Z8RGgg~btk{)SFTSJX8>=g15#S3?ek1YToj7LeG(QQP%3m`|y=P>D>6KAc)J5)&%b#S8N?gcT@11KW`1#Taem<<iHVbmE&0V7=CBgAc-Q}@-s{Xx?oaT>Ed_n7Hg~cgMaO<963!qldf0fu`x%M5O)rNDF`62xeq(41l{$_VtQ|^W@FVN&<8~kB$$JaElQ1ca*IPA=A@`29Rt{`Fm0F!->kML(ek53cplCoQfzH4PfLHaR9k8igA>RsVhz(5A&xcRLoAN1$ID>=-dQx&n~$OEpzMy#Hn)x0qRFF2(Lv%?U6p^yK*CCX#w-J?o+$>M2!Tpw|5`DA`9l{OFtpTtqV|7iVUr>O)S_YH1B^|j@|{kI`%3Z&mtrsoIY_$RN_&v#vP()TAgJa4=v`ep(Xt{*tlAx}{ar)MZtG&%p5B61AV`?tE1U;yl!<S$oo$o<Ywjd3<VM8CNKo=*udHh%sor3&JAaYS``V+|d=j#(8wd-;1&%La>xEu}Fmvq9%TEv|QHy{J%re#8v8$js*Xg&hk)_#dn<UU;&rP`U~J#uw?ZDJ&1W2JprP0rLIueCLF|i9g&=0b6NF7E|~;G2c{S-hJO$bTRJC8(WbMlg@Lr%N5;Aux00$F7u!ChgMn?uc;X%u-@2Y!u%U-$(hza`%&#LzM(Wn*7Oq?YUzqVKZxJm-Z(F!d`q~Q+cV$5QRMsz6p#CD*=qgoc{l!czDo$?PvGmr1PXYnLP!Rn`h1Rk0=a+f2u0LIg7|aTLprq1+fvNN;RlIG|I7imDZBKEt+ay)`#TMiNqzt}Wm85`UHx&Siw>FrG^ln`iG0!L1vl3+H<Tms?;|+qbN8vja#MVx-rtnDA@Pr8Z!H(%fMLJCoe$gPVTanhSBjzyc`1J}z22{&s8j#ZMUm++3E)Kk3(}7qOXC9*{b^D``p?tzD<QXYEP3kABum>t1!Yt}e<(fJM;E`bPG#AcALHMZ+w*^#Jbz;E=(o7S>F?+0>&JuF%g{Cl76&z&Li~R2OnuP^USCgSSC%eY3j7O-&j<vc-20LERrtG_)FrmA#;`jeeT&xn4^#d5N=XLGSI-~(%Qpw(Y{%z9{Lrwz%+$|%{M=j()epG8$ZI1&{NGM1t<={?W8$z2w+VHx$<?+f?I6St`j}}!uKMS*_HB|_QU`sI{?%uq;x$@mJ>M-M#s`0v{^n~YxAMAv{^OX9ZZwIg&eHeKyvZm!tWRm-$2Lg-7f2r?@oR`5VO{ZL==&7b@ci=$Y~T2L9PBTADbvyP{N;8WEhJwPY;8Q~rPN|JSErDRV11l@3CQ5-@d+QgZHpLX`jRO8*}C_E04QAi__3|5RpLj+;!cK6_^ZZ7qkh8ksJ1&v<}g3D4eH=H@|{di(sMn0{qr}4M<Dk{g7O#QM~B`;08cI8`gUG0u)%`Y&`Dw~e&)>8>qBHdAibNW;<{2F(O<5I`@5l5o)_H2P3SvMRE}4@1`hEvE-<0|q3)1f{hA0i9L31M_Bo;kJ%7!v8ZrvJWRaQdhd(a8y>W&<bMASP2+x0Z#Mphm+;Oc7?r6mAjc)9+d^Xu-a{hEezdazWU{PpwA-g<$B6lCPR!;CEB>&1@+wz+68Dx(zq(9BuQo0PnC!YYVY40y9$vZL*ju?sBtQ~n@Li(gaMGn&a7(g)X^W&eLn6G%;N9VL-5?Icr$3u(J$oWNr-9FM&#=WoBiHgz>j`3wWNxZ<70r3Z}g|NI7=?@BiCf^!XSi<M$J{@1FR6L?Tj;6>b=UX226M{Od5@NE$nqpvodNZt_9=cPsq_S5kdQn#W2mt(Mvx@9tf0oy(qKD*{OKibs&f;1azbE>SI@)TUZ&(BW?g~pbRG$bSR9{cw?+hmbC0`F9`Qt@4H~AI3md4~x`Ky@r>QqMF>N5jO-X(Z`JnX3Kng=!Dw=Llo#9=?Bc2-HX(tKyy{(hs_W_^E^{zoD$QeDdaiu5pX>4ZNq**`_j?_rK{RAHyN46Jes{@J`^XgypXAbe@DNQ3InS?ctBpN~LG>aCVg;QC|B>Yydbk@<fSHe~w`;lKjeACEBLC(G0Pj)%6a$3*-D;q%1&Q1yCTLDEsEzBFTD{HP1Oq6~^D%!Bo(U&PO-pI)tIHOr5^A@HE*lT&8$>j!gUe#Z8Ws+hk!&EPKx|Jl4Zfb2FgpOnhju7v7W=o?G|e>NVTPe%Mbg4+W((J|D``>7DWsvDy7ngIn@WvZdygZ8(1uLKX_ud)i^uU8@bVfya?=f^lPwIM&u5r(KcdH&=+XMO`#KfkX3J=}jiut2Zx;Q1P&Sc|!#@Bcoca+)Fi^d(9g{%{2$GIv^E>ib&=zQitfgzAePAH-<e0nZ?~KamO)XB>V<5x%if_&ei&NkrBW{j)@N!dlm#W8S1V1mRaFF@fa=ozKG!%*Z0Be$!v1@U*0s{`K^&QZ3@|#0Jd4)rCUer|%Cwa1xxu^ge;`CF9&XG*<1M0(yV4L#C561;6P1f7>zZD}N?3&L-46qB7K<Wy1L*?hxR>pN^WazUZ4LK4Eh6J~#TRSHEHZ<y!<F{+jX^_47SaZ?YVJLVR<@M13A|wjDFQGQOU?L$1}&Z_`!!^<eeg>G`|q{tWc{$^O(7ewIx01B;a+NBkJQEs+M66$`E1`kn3c_*S9kKhyr7t?qmP!MF!6J!TE#bGt)9zh&xc2wy3Skopjumy0oG_Bo3huw}yv(Mf*UoyGB^KAdE{<G$5nA)jYX_y2DFxt@_H-QN%CC+3=DFVo`@_tGpZb(_L12vB|b2L|Hz^sRA+`U#RZBo)WUu71Tt{`t-5AII;1!vu90&%c|`JL5W6z4q{caa0E_7Mz1S&cD549y`B05=R-DC#|vHY2ZIj^dA@#{ToC5Y@Z<X!k?7&EFf@C?FzLZ56<I$;6H#qv^wy*61yR9vjk1(ox`dT-+i&pvPh+Q?Jn!WD7ZGJwGoE;fAaf7_3NnPWP|<*vF9b+e{CG1u*<9x0$_g8s<H(Q{gD~|L9_;mzf=1HEbRWS|A9KrYn9W&Pi>N*j9+<MjyX>F|2>F4h3CIveBl*t5~B%KDbj!Zjek+0BytNou{K77zTDI7sqg2tGE>B^5I$au#~XKdu0{O8>HY#*(uQ#}m|rm-bQU1|gsq>?enU#48~6)``rXoSe$Q~ebiyCNP28WQfxk5sAAW3C^M<gSP<=5xzk>Ar@0d}oP8ksYt_{tF`y=I{R&Jwyf*Kp0p}#<@4ZE_D$t^1nws6zWr<_@5u`@$Ef)0fH!}|WA;e6%{e-`J9Kg_$mZeIB2y@8YSYvbRV@66Ktg@)>HtbV@5gBe~{ikVLz_B4z?JcRG46S5mQ^CAj1g#)NTFYJ{5IJDv8`O6^>c)p=}C25ngdSpibML%C{#rT(JkQSw@gX)|7&~pi_AH!6Hx6<3mmQnfTU!fp;AU)v>zxtL@;bP#=rBNa)%Q+Na>r{LxkJK`y?U<D4*$egaLAq-sR`jHQ&B$|lX`sIuQ2t5L=pj$`TXf5xDoUO!?634la)>VYvyoR;!1Gz*X3=L-komjShW@0eGr=N6ogc28%71EcrslN~aErD=wgd(H7X&Ucp8)eKMBmNGkFbW&3P_*m8X^5K<^Ppr9XFg$hxq@5{^h98xQY>eXI+{7!Tc`V-?q6q>dJ1;)bzvie{!MxBmZw=z6YsK|1JKe{KrZC6}hc4Tt<H79oUHLeI=l5QfUr-G(SIMK481@(1TD`Gd6{{c;QLjjiis~gAL}d7g(^>#fZOV7+-%se|_cy{<Gl2?=$@W0NkHvee`}PKZ05@jyTv~>Vfca$6h1l$KUTr_BPe?|L)vyW5!EINWYX6eY8L5{af?JWcr9_&~{AEV-@?m)o0(?#=`R-9%!v0eopH@PCIQ)@@&-csN4zvg*N0Y`FK7We*V<?U~5p_{mA^(-=F_Xek-~V@PG4{-KX%caNAdC)A5wdI@8`i*8@fAkB87ev&jkzj^TVb`w$kMzciRnw(d*{Qf%8NMvGwm2y{G9;d<k%hUn5}z?1As)qvL)K>XrPIGtQKG5-R;f0!w~1jGh;<LV->E)pgd?h7CSFFuvmpxa-pgZSIizX;L}DXgD0h(7seMIZ}!?#&%z{{iW5b>j4V=fwOtq<`G{9U*<z@m@9AA2FSHzM;RT=kJg{Ewf4upoBC?E0-I_=Q_(xYtH=@DrmP(h_Ru~=zmS#A7gh`&1?5qNWVn8;~&EM*?4maJpbn_t_ivI+?BCCQ&THpHRIRDc(b)3*W$78e4t76Ula4`CQXU^|1yc{uwR+%hHDVqPL9D$=ijuyc7c{A`x39=-QFO8^fSaiYJG!GBlF*T9ZvoNfEUa&W8nEQ==Zj|Q=wL7gI`R|S2w;lld92E{b$rP|K8K2|No*p`<{hjy1reX;;%KIiT<YkT@ST3edZ{tf&HVo1&L3O@uRvdQe}>I2>yo@{V~<Qt(orcsdzqi8gT~~69M73Erg#5`)zus>z8z5K19yswzgo*fai_@4aAQ7>p%ow!;fZTxULrOm)+h-2;Mz8AAq_F&kts5o|u6he7HY#l6O0K9=C8;4BGgN;s3L?OS~}1e4O4N@{g{<2+xt)q5Qc5?+>_4RDko4|G!Zt{$H2!^*)!;JK`k`Av=2A*Npiri?{LFlQR-BA3yp3lm@$&`ztNgiH7s%i&WKT*DhFab5>@a&)XZz7M+roUt1J^-(@yk74p`m7}DpPHycgOM=8i94w{!H;AM<npTPewg#VvP8}j6BC-n||!zfw&;e3dum`wn-&X`YoNQ=76T_JLypAWgsWrS=m6_aBJKMQU!h2kSxonH3{0C#|T{@EdC2A$dzZj2uEqcvdeK22q`xID=HKNNo;4F"))
-    exec(bytes(_v ^ _dk[_i % len(_dk)] for _i, _v in enumerate(_d)).decode("utf-8"), globals())
-except Exception as _e:
-    _s.stderr.write(f"\n🛑 [LICENSE ERROR] Invalid enterprise license key: {_e}\n\n")
-    _s.exit(1)
+
+def dispatch_review_whatsapp(
+    *,
+    to_phone: str,
+    customer_name: str,
+    review_link: str,
+    tenant_id: str,
+    appointment_id: str,
+) -> AdapterResult:
+    """Env-gated WhatsApp adapter for review invitations."""
+    if not _is_env_enabled("OMNI_REVIEW_WHATSAPP_ENABLED"):
+        return AdapterResult(ok=False, provider="whatsapp", error="whatsapp_adapter_disabled")
+
+    from core.notifications import notification_dispatcher
+
+    telnyx_configured = bool(os.getenv("TELNYX_API_KEY", "").strip())
+    meta_configured = bool(
+        notification_dispatcher.whatsapp_phone_number_id and notification_dispatcher.is_meta_configured()
+    )
+    twilio_configured = notification_dispatcher.is_twilio_configured()
+    if not (meta_configured or telnyx_configured or twilio_configured):
+        return AdapterResult(ok=False, provider="whatsapp", error="whatsapp_provider_not_configured")
+
+    safe_name = customer_name.strip() or "Valued Guest"
+    res = notification_dispatcher.send_post_call_review_whatsapp(
+        to_phone=to_phone,
+        customer_name=safe_name,
+        review_url=review_link,
+    )
+    if isinstance(res, dict) and res.get("status") == "sent":
+        return AdapterResult(ok=True, provider=str(res.get("channel") or "whatsapp"))
+    reason = res.get("reason") or res.get("error") or res.get("status") if isinstance(res, dict) else "whatsapp_send_failed"
+    return AdapterResult(ok=False, provider="whatsapp", error=str(reason))
+
+
+def get_review_delivery(tenant_id: str, appointment_id: str, channel: str) -> Optional[Dict[str, Any]]:
+    """Fetch a single persisted review delivery record."""
+    init_review_delivery_table()
+    with DBConnectionContext() as db:
+        db.execute(
+            """
+            SELECT * FROM review_deliveries
+            WHERE tenant_id = ? AND appointment_id = ? AND channel = ?
+            """,
+            (tenant_id, appointment_id, channel),
+        )
+        return db.fetchone()
+
+
+def list_review_deliveries(
+    tenant_id: str,
+    *,
+    appointment_id: Optional[str] = None,
+    status: Optional[str] = None,
+    limit: int = 50,
+) -> List[Dict[str, Any]]:
+    """List tenant-scoped review delivery records."""
+    init_review_delivery_table()
+    clauses = ["tenant_id = ?"]
+    params: List[Any] = [tenant_id]
+    if appointment_id:
+        clauses.append("appointment_id = ?")
+        params.append(appointment_id)
+    if status:
+        if status not in VALID_STATUSES:
+            raise ValueError(f"Unsupported delivery status: {status}")
+        clauses.append("status = ?")
+        params.append(status)
+    params.append(limit)
+    where_sql = " AND ".join(clauses)
+    with DBConnectionContext() as db:
+        db.execute(
+            f"""
+            SELECT * FROM review_deliveries
+            WHERE {where_sql}
+            ORDER BY created_at DESC, id DESC
+            LIMIT ?
+            """,
+            tuple(params),
+        )
+        return db.fetchall()
+
+
+def _claim_delivery_slot(
+    *,
+    tenant_id: str,
+    appointment_id: str,
+    channel: ReviewChannel,
+    recipient: Optional[str],
+    initial_status: DeliveryStatus,
+    suppression_reason: Optional[str],
+    review_link: Optional[str],
+    sentiment_observed: Optional[str],
+) -> tuple[bool, Dict[str, Any]]:
+    """Atomically claim a (tenant_id, appointment_id, channel) delivery slot."""
+    now = _utc_now_iso()
+    record_id = f"rev-{uuid.uuid4().hex}"
+    with DBConnectionContext() as db:
+        db.execute(
+            """
+            INSERT INTO review_deliveries (
+                id, tenant_id, appointment_id, channel, recipient, status,
+                suppression_reason, error_message, review_link, sentiment_observed,
+                created_at, updated_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?)
+            ON CONFLICT(tenant_id, appointment_id, channel) DO NOTHING
+            """,
+            (
+                record_id,
+                tenant_id,
+                appointment_id,
+                channel,
+                recipient,
+                initial_status,
+                suppression_reason,
+                review_link,
+                sentiment_observed,
+                now,
+                now,
+            ),
+        )
+        claimed = db.rowcount == 1
+        db.execute(
+            """
+            SELECT * FROM review_deliveries
+            WHERE tenant_id = ? AND appointment_id = ? AND channel = ?
+            """,
+            (tenant_id, appointment_id, channel),
+        )
+        row = db.fetchone()
+    assert row is not None
+    return claimed, row
+
+
+def _finalize_delivery_status(
+    *,
+    record_id: str,
+    status: DeliveryStatus,
+    error_message: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Update a claimed queued delivery to sent or failed."""
+    now = _utc_now_iso()
+    with DBConnectionContext() as db:
+        db.execute(
+            """
+            UPDATE review_deliveries
+            SET status = ?, error_message = ?, updated_at = ?
+            WHERE id = ?
+            """,
+            (status, error_message, now, record_id),
+        )
+        db.execute("SELECT * FROM review_deliveries WHERE id = ?", (record_id,))
+        row = db.fetchone()
+    assert row is not None
+    return row
+
+
+def _evaluate_channel_eligibility(
+    *,
+    channel: ReviewChannel,
+    canceled: bool,
+    customer_opted_out: bool,
+    opted_in: bool,
+    raw_contact: Optional[str],
+    review_link: Optional[str],
+) -> tuple[Optional[str], Optional[str]]:
+    """
+    Determine recipient and suppression reason for a channel.
+
+    Policy is strictly sentiment-neutral: customer sentiment never gates or
+    suppresses review invitations.
+    """
+    if canceled:
+        return None, "appointment_canceled"
+    if customer_opted_out:
+        return None, "customer_opted_out"
+    if not opted_in:
+        return None, "channel_not_opted_in"
+
+    recipient = _normalize_email(raw_contact) if channel == "email" else _normalize_phone(raw_contact)
+    if not recipient:
+        return None, f"invalid_{channel}_contact"
+    if not review_link:
+        return None, "review_link_not_configured"
+    return recipient, None
+
+
+def process_appointment_completed_event(
+    *,
+    event_type: str,
+    tenant_id: str,
+    appointment_id: str,
+    appointment_status: str = "completed",
+    canceled: bool = False,
+    customer_name: str = "Valued Guest",
+    customer_email: Optional[str] = None,
+    customer_phone: Optional[str] = None,
+    email_opted_in: bool = False,
+    whatsapp_opted_in: bool = False,
+    customer_opted_out: bool = False,
+    sentiment: Optional[str] = None,
+    email_sender: Optional[Callable[..., AdapterResult]] = None,
+    whatsapp_sender: Optional[Callable[..., AdapterResult]] = None,
+) -> Dict[str, Any]:
+    """
+    Process a confirmed service-completion event and dispatch review invitations.
+
+    - Triggers only on ``event_type == "appointment_completed"``.
+    - Sentiment-neutral: ``sentiment`` is recorded for auditability only and
+      never influences eligibility.
+    - Enforces persistent deduplication per ``(tenant_id, appointment_id, channel)``.
+    """
+    if event_type != "appointment_completed":
+        raise UnsupportedReviewTriggerError(
+            f"Unsupported review trigger event_type={event_type!r}; expected 'appointment_completed'"
+        )
+
+    init_review_delivery_table()
+
+    is_canceled = canceled or appointment_status.strip().lower() in {"canceled", "cancelled"}
+    review_link = resolve_review_link(tenant_id)
+    email_fn = email_sender or dispatch_review_email
+    whatsapp_fn = whatsapp_sender or dispatch_review_whatsapp
+
+    channel_inputs: Dict[ReviewChannel, tuple[bool, Optional[str], Callable[..., AdapterResult]]] = {
+        "email": (email_opted_in, customer_email, email_fn),
+        "whatsapp": (whatsapp_opted_in, customer_phone, whatsapp_fn),
+    }
+
+    deliveries: List[Dict[str, Any]] = []
+    for channel in SUPPORTED_CHANNELS:
+        opted_in, raw_contact, sender_fn = channel_inputs[channel]
+        recipient, suppression_reason = _evaluate_channel_eligibility(
+            channel=channel,
+            canceled=is_canceled,
+            customer_opted_out=customer_opted_out,
+            opted_in=opted_in,
+            raw_contact=raw_contact,
+            review_link=review_link,
+        )
+        initial_status: DeliveryStatus = "suppressed" if suppression_reason else "queued"
+        claimed, row = _claim_delivery_slot(
+            tenant_id=tenant_id,
+            appointment_id=appointment_id,
+            channel=channel,
+            recipient=recipient,
+            initial_status=initial_status,
+            suppression_reason=suppression_reason,
+            review_link=review_link if not suppression_reason else None,
+            sentiment_observed=sentiment,
+        )
+        if not claimed:
+            deliveries.append(row | {"deduplicated": True})
+            continue
+
+        if initial_status == "suppressed":
+            deliveries.append(row | {"deduplicated": False})
+            continue
+
+        assert recipient is not None and review_link is not None
+        try:
+            if channel == "email":
+                result = sender_fn(
+                    to_email=recipient,
+                    customer_name=customer_name,
+                    review_link=review_link,
+                    tenant_id=tenant_id,
+                    appointment_id=appointment_id,
+                )
+            else:
+                result = sender_fn(
+                    to_phone=recipient,
+                    customer_name=customer_name,
+                    review_link=review_link,
+                    tenant_id=tenant_id,
+                    appointment_id=appointment_id,
+                )
+        except Exception as exc:
+            result = AdapterResult(ok=False, provider=channel, error=str(exc))
+
+        final_status: DeliveryStatus = "sent" if result.ok else "failed"
+        updated = _finalize_delivery_status(
+            record_id=row["id"],
+            status=final_status,
+            error_message=None if result.ok else (result.error or f"{channel}_dispatch_failed"),
+        )
+        deliveries.append(updated | {"deduplicated": False})
+
+    return {
+        "event_type": event_type,
+        "tenant_id": tenant_id,
+        "appointment_id": appointment_id,
+        "sentiment_neutral_policy": True,
+        "deliveries": deliveries,
+    }
+
+
+def verify_review_event_secret(supplied_secret: Optional[str]) -> bool:
+    """Constant-time check for optional OMNI_REVIEW_EVENT_SECRET."""
+    expected = os.getenv("OMNI_REVIEW_EVENT_SECRET", "").strip()
+    if not expected or not supplied_secret:
+        return False
+    return hmac.compare_digest(expected.encode(), supplied_secret.encode())

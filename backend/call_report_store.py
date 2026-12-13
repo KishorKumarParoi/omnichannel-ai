@@ -1,36 +1,294 @@
-# -*- coding: utf-8 -*-
-# ==============================================================================
-# 🛡️ PROTECTED BY LEARN-WITH-KKP ENTERPRISE AI GUARD
-# Copyright (c) 2026 Kishor Kumar Paroi (Learn-with-KKP). All Rights Reserved.
-# Proprietary & Confidential.
-# Unauthorized reproduction, decompilation, redistribution, reverse engineering,
-# or commercial exploitation is strictly prohibited under international copyright laws.
-# ==============================================================================
-import os as _o, sys as _s, zlib as _z, base64 as _b, hashlib as _h
+"""Keep verified call reports separate from historically unverified rows."""
 
-_k = _o.getenv("KKP_ENTERPRISE_LICENSE_KEY", "").strip()
-if not _k:
-    _s.stderr.write(
-        "\n"
-        "================================================================================\n"
-        "🛑 [LICENSE VERIFICATION FAILED] UNAUTHORIZED EXECUTION BLOCKED\n"
-        "--------------------------------------------------------------------------------\n"
-        "This proprietary codebase is protected under Learn-With-KKP Enterprise Shield.\n"
-        "A cryptographically valid KKP_ENTERPRISE_LICENSE_KEY is required to\n"
-        "execute, evaluate, or deploy this software.\n\n"
-        "Unauthorized copying, reverse engineering, redistribution, or deployment\n"
-        "is strictly prohibited under international copyright laws.\n\n"
-        "To request an authorized commercial or research license key, contact:\n"
-        "📧 contact@kishor.tech | https://kishor.tech\n"
-        "================================================================================\n\n"
-    )
-    _s.exit(1)
+from collections import Counter
+import hashlib
+import hmac
+import json
+import os
 
-try:
-    _salt = b"KKP_OMNICHANNEL_AI_SHIELD_2026_ENTERPRISE_KEY"
-    _dk = _h.sha256(_k.encode("utf-8") + _salt).digest()
-    _d = _z.decompress(_b.b85decode(b"c-n1Nc~p~E7EcUhC6I*d5CQ~Q4`5HnGaw=mLZB#tY>+@m!X8Wr7K#-tZY2VpHdMtDwHcOzQIHDOA|fJMXDSdEQbj<qP>@|IWs26RWxfQVo;m&dop;~8zwJJ$GahEw5v|`#;~%OFgJJ7D<F6rgFI0$%{LbG5;oUZAEMKP%>ZARn9epRmu;6Eb(iYhLnO)-Jxm^oT@pptQo{HQObBB=#>3QjD1$*XBYC+teQBf-uh6xzPh|Lpkb6P1h?I8-a2V7C)U)&-L?0XYM*iRLW2WZI;>~}F$8!jY0fnj%?(kBvy(*dHZs{ZLh;?aWXr?4&Osk_83(U+6%6jHc{OksA`&jQ1j{O0?`TXm_;uR!8n9DJ)cxg|lLOJN?UVndTAy~8h94K1t0<*N3lP?jbjw18pNDtl6h<!D+XZNO9ShOe-H94&VLSYAKrBk6VUBW|>6<NTCOMfV+i504o!&p$Pj=`@SF@f;hkVZ6^|kh_uxdG@TM!(gVUQz>l3jV!;L-|aHpNEbeqgb*2&#pJ<4TC9E;=^J3&pwM_s8{>T%xTS;6xyzn0>1f}R8Ou>Fknc^%P{}zzaSP({s7u@|a9<$)PNL?!GB3(*x`}9g*QuiYbxP6_Ti4))I;gm^AlS3$$;<y6q9eK|ofP}s_hhcPE<2?S-#;#QEOBX?BTF>4S!@QmiF&7y#Q)@Y4AXH@DelDSCNoKg73Wu=!s}9>t*Yo1>RpA6;KY}31m?eC!9yEH#=YFN@`eRi=uLW-Q-ED-(hr3mQ5Cn~Sn$uOq(4Nu<zmz@3g{1Wi<UxsKl)O_V|9GQq2n=Fa3h{&K=e+i9k1<dUXoDCC33tg>VoV}F@>r9nj9)Ts|;_056u<3muE~aQ2D*&ET;_i3i(b3#s0}n<aWz^_>skrP+FI-&ycteDgL3wk@e>K?`b~)ZTD;6W36>KZh+*^W;D+WavxGs#M^8S@P{_qur$ZmMDIC&^b*1NVx#!;e8cZFLAPzP&=>km#{Fz2Sa&#ayYPGgsRq}34I&2kd5LA+vsDr8t-2Bh_rXKUsz5}{ytmj8*gxhh?sKV`gNb?wa&pLqE_hi`9QTA?io#9>D$M$h$CUUtPmpBSDc<x9)+O1$vaxLKK}ocvEG+mE<Viyj`HS?b-?2<1Rmu0<+?mv$;=$J*io}2$19@K|dKcdnmnfS4NJgHQxDr*ACgEL$BY41+2s7*Vwe`bacX4|x_zu8xSYEaz<R>b8%*9hXLOtttlRm|dOlG1=q_xi_%x;?;R=_*2IfH4G*y`pmXu^+Kq*}<W*}dp13^V_)2$^_n_yelmSH!E<C&I8p*(?M8_GGcm(e!f<Fx-Bcvr?6?5;a&%;#Z$V0{m_h80>pTbKFbhopbRy8jx#@dUH#{59uENKR@G_MySy2Pg0a+zNm_O1#}C4grOzXx_`VQ0<4>5LvDFKV_(Er2}c5XHMoZ_RNSNLYb^qSk-nR*iX5X3r8@}wU&5KfI&bj><n?7avU}_FC`{JJQ;U6V&*AQ-+7<O2lwd$(A<SCH<KY}~rF`~b@)iw%-!|(rDb;F9OsQplC2|QiFp&W|rnpjXC3_%n&St<``9BpSIr>vOV6avH&gUep;``9PAV*DUin^r+^k20j7&{&kzZj%z_abZM^-D1Ez;1w_=w?~Z9%O9afk?vsvM_!dNH;Dgl}Oj}%^uMe-_Jv`%=whO>?gheHxA2b!!B3;fI4dEX^GC8+oYwwDB+1m@YwBj{?Znl?l-T$SL8Og?85;4vlz4$n0_Zsc=5=4wv-VM(M8VG3l+5@|J(zb;4^rZ$k(a~(60boc8p~U=-cU)3h=+UJZt);L!^eLvgGTe|GNGOTDGR$3$4jLI|0fyk^?OM2KWb`sFILi^GZc6q;D}3rSa-`3ZYo^NABR<+D`;G=-IG0^UcVSm47)Ov@wKt6*jO4@E<h&8;DshQOjH)O(1<bQFy~-EfGF<Wf_7W&+kNE4Y~o~tFcLA2G}(V^qWNcG{+)f&|ka-Z5-oh7Fk<RHIAWZ5?t}wQ5JnhX--Lkv7>2DL*{(5Eib5P+>|$IuM&A7n)s%)Adcp63>Dm%O1ePMjVZ$|`Dn(E=f~<`4yw^Y?XWALpEvm^?q<xM@hF%H3`<pou6(q>+`Nk4bGNt}_QLHQJ`FCN3si0&JXz)${S)<&Z(#0u({>2uIbM2+{U0N9YxlMrtM!R%_|?~_JUr?U>Lu&mQ3YC)Q8fp`j0JKF<k4^RZ&G=<Usvuu>9g4H#lFFqJ-zSk`-ti)HpF2Ws2{ESRe`Qd@0bu_dI-6)fbgYF=K6gmI8#!#*8kD;&K0Os<B`nrvgAV?zeEFO+CK{<)gtaT$VuH9jrBNTKYeF{GxUZ1C@jyXqKd<WOa)56wHq0Wryk6ye?XAl#O!5mM4ZF*D2Sn&!ylrs?MlG^M;hEByEAHMK&$yf?c($(0Da$u2Rn?r^J<7glPYdy`sq0;3&;<;Dr|+U^UpK)hjN$;QCzb6{G25}U(;B(CF~FEtXl<xYMZE%FO_JAWxrSh=SYJB3G~;pKEL!w22HFzl1#)jhOO~q<_}jY<>rI@zf|ij{*5Go$J`RzqIJtEQl+9{fyyeEgcVZU{(-A<6Up06+tHx;5Qm{Z@4t<2Ue`4c6!f!qcn4x&xXAHi_37s@iYAy#^rSZ@nfK$E3I4V|T(pBh#jF1OMmW4rwEL?|MIOR+{{s2*t>FE+0M|GBLzGi@IfoftrhL19j3y|qkg{cE&xEf-Xz4#cM1z(+MO~1}h9XC8LG2V)+Anp+%jK*3>9f3_w!Z%+8m+kf@GO?=U-Dm?Z&<Mk*Myn%eOcC{#sKv}tNRggdvPc6v-B&cf&Uk7x6H+^m2<~80(?fF4E$dL>93-7|IW107Bs(<toqxjh4VN?0It?cAe0e*W-ZJ(pGgAd>kwg%Tk`F)@UAbNUs5V!I?gNOY7w`8E&9`6LI%B+1NfJHLZ6KDtML?_h8qon{5AY{ivv*KP`}tDVwRM$iR=FpbVb40Ngu&I+cf4z>sIsmoBM0;-;hi{g}!;;j1NgreI(Kjvxu?0&r7oG57|9<irB^Ob=Iga-?8sVB*|fUT|arv6Cm*|ii#QXPJ5JT4;<JJF*e{icivUp$w7g*Z|n4oLqs1OZmu6SScv9pOnk)}|30hz@o!?(5$d=Vj;W9m^Zm;;eVm-w?{qEW>PrI4Xs^l+vFjB6kd1=$n-T&2`O^&u<3xsg$p;;C=KrNDWewlqM{tyVU5Lm4yWgN997_lA-Lj_7>QuC_OdkRBo&@p{-#_&cx?Fww3<q<akity2Zsa^kC9rgltp4l|smbjerwD<3;%x->)BRku@Q|Jz8f)1fpRfC4K<H=5_iot#08ZiPd;"))
-    exec(bytes(_v ^ _dk[_i % len(_dk)] for _i, _v in enumerate(_d)).decode("utf-8"), globals())
-except Exception as _e:
-    _s.stderr.write(f"\n🛑 [LICENSE ERROR] Invalid enterprise license key: {_e}\n\n")
-    _s.exit(1)
+from fastapi import HTTPException
+
+from backend.database import DBConnectionContext, get_call_log, init_db, save_call_log
+
+
+def _storage_key() -> bytes:
+    key = os.getenv("OMNI_VAPI_REPORT_STORAGE_KEY", "").encode()
+    if len(key) < 32:
+        raise HTTPException(503, "Verified call report storage is not configured")
+    return key
+
+
+def _namespace(tenant_id: str) -> str:
+    mac = hmac.digest(_storage_key(), b"namespace\0" + tenant_id.encode(), "sha256")
+    return f"care-v1-{mac.hex()[:32]}-"
+
+
+def _record_id(tenant_id: str, provider_call_id: str) -> str:
+    return _namespace(tenant_id) + hashlib.sha256(provider_call_id.encode()).hexdigest()
+
+
+def save_verified_call_report(report: dict):
+    stored = report.copy()
+    stored["call_id"] = _record_id(report["tenant_id"], report["call_id"])
+    stored["structured_data"] = report["structured_data"] | {"_omni_provider_call_id": report["call_id"]}
+    save_call_log(stored)
+
+
+def _restore(row: dict) -> dict:
+    analysis = json.loads(row["structured_data"])
+    row["call_id"] = analysis.pop("_omni_provider_call_id")
+    row["structured_data"] = analysis
+    return row
+
+
+def find_verified_call_report(tenant_id: str, call_id: str) -> dict | None:
+    row = get_call_log(_record_id(tenant_id, call_id))
+    if row and row["tenant_id"] == tenant_id:
+        return _restore(row)
+    return None
+
+
+def list_verified_call_reports(tenant_id: str, limit: int) -> list[dict]:
+    pattern = _namespace(tenant_id) + "%"
+    init_db()
+    with DBConnectionContext() as db:
+        db.execute(
+            """SELECT * FROM call_logs WHERE tenant_id = ? AND call_id LIKE ?
+               ORDER BY created_at DESC, call_id DESC LIMIT ?""",
+            (tenant_id, pattern, limit),
+        )
+        return [_restore(row) for row in db.fetchall()]
+
+
+def verified_call_analytics(tenant_id: str) -> dict:
+    pattern = _namespace(tenant_id) + "%"
+    init_db()
+    with DBConnectionContext() as db:
+        db.execute(
+            """SELECT call_outcome, sentiment, COUNT(*) AS count,
+                      SUM(duration_seconds) AS duration
+               FROM call_logs WHERE tenant_id = ? AND call_id LIKE ?
+               GROUP BY call_outcome, sentiment""",
+            (tenant_id, pattern),
+        )
+        groups = db.fetchall()
+    outcomes, sentiments = Counter(), Counter()
+    total, total_duration = 0, 0
+    for group in groups:
+        count = group["count"]
+        total += count
+        total_duration += group["duration"] or 0
+        outcomes[group["call_outcome"]] += count
+        sentiments[group["sentiment"]] += count
+    return {
+        "total_calls": total,
+        "avg_duration_seconds": round(total_duration / total, 1) if total else 0,
+        "outcome_distribution": dict(outcomes),
+        "sentiment_distribution": dict(sentiments),
+    }
+
+
+def _safe_json_loads(raw: object, default: object) -> object:
+    if isinstance(raw, (dict, list)):
+        return raw
+    if isinstance(raw, str) and raw.strip():
+        try:
+            return json.loads(raw)
+        except json.JSONDecodeError:
+            return default
+    return default
+
+
+def _compute_call_cost_breakdown(duration_seconds: int, structured_data: dict) -> dict:
+    """Return per-provider and total USD/cents cost for a single call."""
+    raw_breakdown = structured_data.get("costBreakdown") or structured_data.get("cost_breakdown")
+    if isinstance(raw_breakdown, dict) and raw_breakdown:
+        vapi_usd = float(raw_breakdown.get("vapi", 0) or 0)
+        llm_usd = float(raw_breakdown.get("llm", 0) or 0)
+        stt_usd = float(raw_breakdown.get("stt", 0) or 0)
+        tts_usd = float(raw_breakdown.get("tts", 0) or 0)
+        transport_usd = float(raw_breakdown.get("transport", 0) or 0)
+        total_usd = float(
+            raw_breakdown.get("total")
+            or structured_data.get("cost")
+            or (vapi_usd + llm_usd + stt_usd + tts_usd + transport_usd)
+        )
+    elif isinstance(structured_data.get("cost"), (int, float)):
+        total_usd = max(0.0, float(structured_data["cost"]))
+        vapi_usd = round(total_usd * 0.34, 4)
+        llm_usd = round(total_usd * 0.28, 4)
+        stt_usd = round(total_usd * 0.14, 4)
+        tts_usd = round(total_usd * 0.16, 4)
+        transport_usd = round(max(0.0, total_usd - vapi_usd - llm_usd - stt_usd - tts_usd), 4)
+    else:
+        minutes = max(0.0, float(duration_seconds or 0) / 60.0)
+        # Standard Vapi + Deepgram + OpenAI + Cartesia + Twilio blended per-minute rates
+        vapi_usd = round(minutes * 0.05, 4)
+        llm_usd = round(minutes * 0.035, 4)
+        stt_usd = round(minutes * 0.015, 4)
+        tts_usd = round(minutes * 0.025, 4)
+        transport_usd = round(minutes * 0.015, 4)
+        total_usd = round(vapi_usd + llm_usd + stt_usd + tts_usd + transport_usd, 4)
+
+    return {
+        "total_usd": round(total_usd, 4),
+        "total_cents": int(round(total_usd * 100)),
+        "vapi_usd": round(vapi_usd, 4),
+        "llm_usd": round(llm_usd, 4),
+        "stt_usd": round(stt_usd, 4),
+        "tts_usd": round(tts_usd, 4),
+        "transport_usd": round(transport_usd, 4),
+    }
+
+
+def list_workspace_call_reports(tenant_id: str, limit: int = 50) -> list[dict]:
+    """List workspace-scoped call logs from local DB without requiring HMAC storage key."""
+    init_db()
+    rows_out: list[dict] = []
+    seen_ids: set[str] = set()
+
+    key = os.getenv("OMNI_VAPI_REPORT_STORAGE_KEY", "").encode()
+    if len(key) >= 32:
+        for row in list_verified_call_reports(tenant_id, limit):
+            structured = _safe_json_loads(row.get("structured_data"), {})
+            if not isinstance(structured, dict):
+                structured = {}
+            row["structured_data"] = structured
+            row["action_items"] = _safe_json_loads(row.get("action_items"), [])
+            row["cost_breakdown"] = _compute_call_cost_breakdown(
+                int(row.get("duration_seconds") or 0), structured
+            )
+            row["source"] = "verified_store"
+            rows_out.append(row)
+            seen_ids.add(str(row.get("call_id") or ""))
+
+    with DBConnectionContext() as db:
+        db.execute(
+            """SELECT * FROM call_logs WHERE tenant_id = ?
+               ORDER BY created_at DESC, call_id DESC LIMIT ?""",
+            (tenant_id, limit),
+        )
+        raw_rows = db.fetchall()
+
+    for row in raw_rows:
+        db_call_id = str(row.get("call_id") or "")
+        if db_call_id.startswith("care-v1-"):
+            # Verified rows are already handled above when key is configured
+            continue
+        structured = _safe_json_loads(row.get("structured_data"), {})
+        if not isinstance(structured, dict):
+            structured = {}
+        call_id = str(structured.get("_vapi_raw_call_id") or db_call_id)
+        if call_id in seen_ids or db_call_id in seen_ids:
+            continue
+        item = dict(row)
+        item["call_id"] = call_id
+        item["structured_data"] = structured
+        item["action_items"] = _safe_json_loads(row.get("action_items"), [])
+        item["cost_breakdown"] = _compute_call_cost_breakdown(
+            int(row.get("duration_seconds") or 0), structured
+        )
+        for field in (
+            "assistant_id",
+            "agent_name",
+            "assigned_agent",
+            "assigned_teammate",
+            "appointment_time",
+            "appointment_end_time",
+            "appointment_status",
+        ):
+            if not item.get(field):
+                val = str(structured.get(field) or "").strip()
+                if val:
+                    item[field] = val
+        item["source"] = str(structured.get("source") or "local_store")
+        rows_out.append(item)
+        seen_ids.add(call_id)
+        seen_ids.add(db_call_id)
+
+    rows_out.sort(key=lambda r: str(r.get("created_at") or ""), reverse=True)
+    return rows_out[:limit]
+
+
+def summarize_workspace_call_costs(
+    tenant_id: str,
+    calls: list[dict] | None = None,
+) -> dict:
+    """Aggregate per-call, per-provider, and workspace-total cost metrics."""
+    records = calls if calls is not None else list_workspace_call_reports(tenant_id, limit=200)
+    total_calls = len(records)
+    total_duration = 0
+    provider_totals = {
+        "vapi": 0.0,
+        "llm": 0.0,
+        "stt": 0.0,
+        "tts": 0.0,
+        "transport": 0.0,
+    }
+    per_call_costs: list[dict] = []
+    daily_buckets: dict[str, dict] = {}
+
+    for rec in records:
+        dur = int(rec.get("duration_seconds") or 0)
+        total_duration += dur
+        structured = rec.get("structured_data")
+        if not isinstance(structured, dict):
+            structured = _safe_json_loads(structured, {})
+        cb = rec.get("cost_breakdown")
+        if not isinstance(cb, dict):
+            cb = _compute_call_cost_breakdown(dur, structured if isinstance(structured, dict) else {})
+
+        provider_totals["vapi"] += float(cb.get("vapi_usd", 0) or 0)
+        provider_totals["llm"] += float(cb.get("llm_usd", 0) or 0)
+        provider_totals["stt"] += float(cb.get("stt_usd", 0) or 0)
+        provider_totals["tts"] += float(cb.get("tts_usd", 0) or 0)
+        provider_totals["transport"] += float(cb.get("transport_usd", 0) or 0)
+
+        call_total_usd = float(cb.get("total_usd", 0) or 0)
+        created_at = str(rec.get("created_at") or "")
+        day_label = created_at[:10] if len(created_at) >= 10 else "Recent"
+        bucket = daily_buckets.setdefault(day_label, {"label": day_label, "calls": 0, "cost_usd": 0.0, "minutes": 0.0})
+        bucket["calls"] += 1
+        bucket["cost_usd"] = round(bucket["cost_usd"] + call_total_usd, 4)
+        bucket["minutes"] = round(bucket["minutes"] + dur / 60.0, 2)
+
+        per_call_costs.append(
+            {
+                "call_id": rec.get("call_id") or "",
+                "caller_name": rec.get("caller_name") or "Guest",
+                "created_at": created_at,
+                "duration_seconds": dur,
+                "outcome": rec.get("call_outcome") or "unknown",
+                "sentiment": rec.get("sentiment") or "neutral",
+                "total_cost_usd": round(call_total_usd, 4),
+                "total_cost_cents": int(round(call_total_usd * 100)),
+                "provider_breakdown": cb,
+                "source": rec.get("source") or "local_store",
+            }
+        )
+
+    total_cost_usd = round(sum(provider_totals.values()), 4)
+    avg_cost_usd = round(total_cost_usd / total_calls, 4) if total_calls else 0.0
+    by_provider = [
+        {"provider": "OmniVoice Engine", "key": "vapi", "cost_usd": round(provider_totals["vapi"], 4)},
+        {"provider": "LLM Reasoning Engine", "key": "llm", "cost_usd": round(provider_totals["llm"], 4)},
+        {"provider": "Neural Speech HD", "key": "stt", "cost_usd": round(provider_totals["stt"], 4)},
+        {"provider": "HD Voice Synthesis", "key": "tts", "cost_usd": round(provider_totals["tts"], 4)},
+        {"provider": "Cloud Telephony", "key": "transport", "cost_usd": round(provider_totals["transport"], 4)},
+    ]
+    trends = sorted(daily_buckets.values(), key=lambda b: b["label"])[-14:]
+
+    return {
+        "tenant_id": tenant_id,
+        "totals": {
+            "total_calls": total_calls,
+            "total_duration_seconds": total_duration,
+            "total_minutes": round(total_duration / 60.0, 2),
+            "total_cost_usd": total_cost_usd,
+            "total_cost_cents": int(round(total_cost_usd * 100)),
+            "avg_cost_per_call_usd": avg_cost_usd,
+        },
+        "by_provider": by_provider,
+        "per_call_costs": per_call_costs,
+        "trends": trends,
+    }

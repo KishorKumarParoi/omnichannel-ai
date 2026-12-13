@@ -1,36 +1,484 @@
-# -*- coding: utf-8 -*-
-# ==============================================================================
-# 🛡️ PROTECTED BY LEARN-WITH-KKP ENTERPRISE AI GUARD
-# Copyright (c) 2026 Kishor Kumar Paroi (Learn-with-KKP). All Rights Reserved.
-# Proprietary & Confidential.
-# Unauthorized reproduction, decompilation, redistribution, reverse engineering,
-# or commercial exploitation is strictly prohibited under international copyright laws.
-# ==============================================================================
-import os as _o, sys as _s, zlib as _z, base64 as _b, hashlib as _h
+"""
+Categorized Tool Manifest & Schema Registry.
+Organizes all conversational AI voice tools into enterprise operational categories:
+1. Scheduling & Calendar Operations
+2. Omnichannel Communications & Notifications
+3. Knowledge Base & Salon Intelligence
+4. Team Routing, Handoffs & Escalation
+5. Synchronization & Data Lakehouse Integrations
+"""
 
-_k = _o.getenv("KKP_ENTERPRISE_LICENSE_KEY", "").strip()
-if not _k:
-    _s.stderr.write(
-        "\n"
-        "================================================================================\n"
-        "🛑 [LICENSE VERIFICATION FAILED] UNAUTHORIZED EXECUTION BLOCKED\n"
-        "--------------------------------------------------------------------------------\n"
-        "This proprietary codebase is protected under Learn-With-KKP Enterprise Shield.\n"
-        "A cryptographically valid KKP_ENTERPRISE_LICENSE_KEY is required to\n"
-        "execute, evaluate, or deploy this software.\n\n"
-        "Unauthorized copying, reverse engineering, redistribution, or deployment\n"
-        "is strictly prohibited under international copyright laws.\n\n"
-        "To request an authorized commercial or research license key, contact:\n"
-        "📧 contact@kishor.tech | https://kishor.tech\n"
-        "================================================================================\n\n"
-    )
-    _s.exit(1)
+from typing import Dict, Any, List, Optional
+from pydantic import BaseModel, Field
 
-try:
-    _salt = b"KKP_OMNICHANNEL_AI_SHIELD_2026_ENTERPRISE_KEY"
-    _dk = _h.sha256(_k.encode("utf-8") + _salt).digest()
-    _d = _z.decompress(_b.b85decode(b"c-rNBc~}$Y-Zn8nB1y<X_5~zJ5iQWobD%Cj7{a1}WFsLlVJAocaY0d0K?7(N+M<F|L~Ml$QWY)Qu*k6<6@m*Wh!!mhvMW+facL{>Ox#+{@U`bXzSp^~@9()XnR%Yya^LswenvTs%y+C0>{vn*W@HDLi`%D5Pw{{5i6vx4)jSnZwJzaGM^rs?L~Y|+kQvI7XPbH-N3{<xXXn`-?4=XVT4_8S>4)TvQM90~d(n1t_s^5+%x)e?qvj^mlyj6VR$L+1TIYLV15uFE>O&$tnCYdP+TIf_+Z0wiVx_u9iS<qiyH74svix#(Ew*G2zf1d>|4UCaJ16?!BhiL7#?la1<Pp(Dls{fy=Z$6Gwv*JMZw@$qoU1u7!IYilq^Rsn4>1d!{uWqV7>J>EyDMwa`rMC08vIM|A{7nvXrX3Cy<dlu5^*vQz_IpEk(D8@4un~2lPX5mn|`8@2%S(9>ekg*U+qp)-n?#mVXeunaYt1HP%}VLoI%ISxM73f^C5z=_k`kDL+?w<@YjaG>)r>SQV0W_IN@}&a`67|2NmZB5y<0QX&t4iY?gcw^UWjHVl8?t-`?~j^J*A6aCav99rkT^)|f;4ulBM->YArg!XOrU{(8xYc#FWyRw;|vZSSQsD;SQNn!CKV{BObSj3C(z{4r|L0wR#Li>uyn+d;CAQqU4Z-R506%uzN&&&Mm0UsTTy%*_WD1ZBt5#`x_$QS2MGHBZey)+)GE7fglfMudg5rBzNv8LoGBtzmwyKKYcR((}3AuJkr$k&`rJYli1M#4mFM1AP7HTG>t8!C{2*EOdWg!*w7pe*q0KG+nlh)Y7k^?p&GQhqBO8G(1hngyr^mzO(eLXdbnDhN{}Fc{KW+yr_!1Oi??ZtKwQupo-=#Lx9&Y#J+cYYDqVT(!3fX%kI(%1qvW!8bkLUcz;A;UMP~@=PoFrWE=<}Y+9N3*o3!5;U%5@cf<b+b2cr;p!!^JV>4UE)3|vnb=TH^eAwM9Vye@p>VJjIi#}c&>*Ur#Uh(+{j~n^(Z`f|@rU6g!DL|P2UeTFFQnr2zmnYsIPdR{W8V{r9*!@&4nes`%yXJ{}!~K!jc?uNio}03ovgec|chI)KTtooZFM#hq0bPflpC{hO6^<$j%GNNmqYh2bWqQ`)5U%A$S!XyWC^s+ELuOdtf&-4S2JrV1<r!iuImQ3CxLeU2@4b6Hv84S8v`<l2yJ9)%%lrRnD!%qCe(9f~p5K2z^!q)xH5Qwempn0%HIb%aHNM+bo#A3}MsWb|gL~5#okA9zRa3M{hlb1v?SurL#<JS)R)i(6`x8?h`KLKj9lE(+L)&3newQV0CPgzfbe-SJ|NkalQa7cbS54a#^;ItgXtvT&=O8NtMeA{1XV1|E^wD^E6}Uf3OfK5>Y&5(-RbzPnQ1Rv>fEaQzUUU8B`#rx-Y<smn`(M7lUFi@*oW<voU8d+{?E*%~)<OVD8*)&V+3Y!p{Qd7=tncN8DD&HH$}dSRgR$}(wu6mq@mX3jbw0jc@@Xn@p`m^Z$4kDXUK@_ZZI3E_D)MTyO7YfUPRg%FV#NAyeQ>1v&ac*Yh$+(IQ-Y=;4+R#je^y@zqtTQJ&1=v9?EPNGKeWF|*qn&kZk94@5&G5hy?Vbg4MH1H2j!1lipmy$B&bn95j37h2YXkoWxcUJ(C=MX9@%>W<{`!%)ccS>490Tu!1(hq*^<IFa{oQU3GD63WlxF97NskdPA^yeF+N_#m&X~)NVy|eUoX1w5T8DJ{rZdl|IM#sgQahF{wgea#F;X{|325z*!n-e|0wAnKWm`%2lEe%A97gOgt7g7{`+YHM@Fsh)ikW{<}WOy;(c_%DdZ2M8cxHqgS{-J79R_IjI31^*>mvQI??a5@7hbsteUzU=cFeb9HWFZEaJw@$JYukg8f5(bTL)7A1^p%)zIbm{_beq&<DY1DUqSkz;Ext{eOq?{V~Mf$wx#<gXL1;jM+8vMm5$qGar1u$DT&k=jHD`UhMxG+~?}jdlL3x1sCrAw*6ld#O*dqRdcPY#aF=fZ>(ACB-W*&?(mzsR%5lxYDWl!e{fQSk=E5A9ZrjYf9^Er`BbGMo`!7s+STv)d%qq5Oo|tNU=!in2DiQe#^VFJetKE$7+uzmUMzJ&>F8Nb$XUks=h^RzQxU;Amr1;kQFm`0`o}W+<?#FeX8qX~cqW`EC~lP!2tCf;)#x9(9D^&vbOQ)4?aWB23x14wKf>B~YipdP`S^6%1pl`I4K3Yv&s`MIWD&{KIG&KSs-+2AvqDj<@mN|dx!_E!Nu$f)M!5g~r_uP_b&G54{mAq2-vnLV!0`t2&n;xs+4}(ghb{>%T~qnB<HxVxAN|c6`~S!K{^I`foUj8U5(}*|OlF7JD8G<K^VMd0gU=ralizHh;ImMS8PxxQj03YEe9~>=rR8X-PRzsNtC84+IbSGv#347q5z^IP9dWs~xp!G1jSTKeCv%<Xy2b*huMGh42}`<<^y5R#%%cJQ_bI>`>qu`${)FV}S`Ok+k&hXpFFvXUd2@7)xFM|czDU%JUl!sz^@Qr86EUbD(+`W-@4&0DYWmfYy*;d?R}`$LbHk@&D*S#;LnE?__@?X!?-=mQ8d<)&_Krw&nUhFeuROu*jASEj>_HO<BV5@Dus=G;n=!`XBjjH*eROWkzoxQJ&*}e~<gK@X`qyvN6Groc=-Xhkif3<jG`ca00&LDw%%hLS;l>2n-@1thjppAQ_yMec>-fg|OUZrW;x?-k5MTagQnY{(P>^q`HWvSh%zEF>FpfB9que8C|9kV`^1tyjKTAfRo4O9w)-}tkVa;jS{D9(P$Lf=Y_(<l>M;={VY`Y9GN&eBVt1-OYg;FZ}o;_H9_k6#OvdtFik6NoJs_PUT^Tuk9pt#dQ4VS+S@b@RXV2(*THaG-tD&nKS{=D!ye0>A)i+kXgND$x1LHyLs49SA8pV03~|6nAG=OYgXUX7q4TUsq_$@d)uCH%I*c*3@*zMJge7Q7dKuK!^{Ya|Du&GI%OJcw7;f%s8P+Z?95FOuoeu>coSA#9Cg1n7785a`|Rv|o_B?l{Qw?>(*YGW*o;1Jp|4g!qyZ)uXu32TQ&mA6!dr>q%R5(GGU~Svz3+SIF&|@>9sB8ya%D`m3)43Aa)vso&)ipc8ArXMT+vh(X&fo5HTYAwG5m5UCHiK2ZLE@nM%cLG)@-#LAtJ$C#aQY++8ioQJp<?_F(nb9e*0L4BZ)C~5}lzs9_rcYXr`@nvbWv-tLO*|+$nel>1OVri)ek!_QxazRX_wMN(k<g~^k8GZJ`Dsn+j0;eINq{oI0)(?ROsFq!HVtHic^UcZ7`Vv}3H6f=laP|8e|0>x2X5Q!K3G%ZWvGnaxgGWRQChu=1er*h>{vQgw6h-AX8n3@Eeviz}mm^R^b0B_K_Mz;wpt6@JY+=Mu-7&|+SDY}w?#-SE!l5|W{M!Y8fBMB#L_kKmVjipe9jHG)MNWcW#()>~2?boEXo3^@ZIj>^E_nw2knB<vTAWeD2kS#z%05cVomlo}kU!xR&G;0m9eqOHu^#J}lj(_IciS^YHE{VQ4%`5@J}!*l!Xi&BV#HZi=GNJh#@?Ye^cU3R`PX8$OqjR`dVdR$pIX4*-xz-W-eH3l_{coX|2y%eFow7|e<6?9?Jg+8w{<yM>{wpXV@24`csDr0|DHwe95La>j|_qBu?@IxNyfKsljfh%_)?rRia)0Tj;wOwB{dtYAIrh|?jWxw_YJAZTDzWdiSP^|Q8<6Lp?)CGwOSwy^~LRGznZWOy6)9rxkBZF-zWm>H*_6o_S1A_9jUD=7I!N8;8P;d4Du`D8~F5}Z}N*2qxF-d=Oh`{_k0@Lqd0#R!erE4S`XHb1ojTFf1*e*`200|wAKH*1`8D2LX!y(xWPK4{-7g0C%XSJQFz%hHgvZCA-P_SK@{%^;5~c);&Dftoe5u+GlS1FoT;{Eb;1^PNXn)>1@WVw=FsY_+WIt@X4`{31VRHbQZ>!LUU_{3M^Mn}i4~9A3C3pJ9E_D6NvwHl#cOa8uF+W52X-bg1UapKMDgf!X&wLixFaq*s(*l@Xk;v<&ZQq&cr}hA&=-aBsQ2uHb>ud~^#fnQ;9KBgPb%Tm%A-$+q+-RiMQ*0GhWZb)zrv63wLy^nb3D@%Pq;VVYa2!n=Kq!VAL*nY8|4>f*L%a+r&iYXf>qQeK{|s0_V0Njqxdz85+k%_9trG-#Dej&j$qOkYqWk8r!j<Eivy^H2d<Oyn-~4z|DgVbR6gQJn!)-v)8?3@D3Ss3S5w3OAue>S!Ts<0TPiU(sq!uNx4k3gvhOLe0u8QQbum@CaPz00mW2J&y~p0a+>>Tel6<n<RN6#}rE+bmq#YZizS`D=g~0I*v~Q<E{q4WMf4_V`e3kraxYQ$eS18JSG+z2Gzxkd<mbIetv59pS?Ee=T?Y~C&g`t04Qco3SYz#1m^pl)7`p5n^@$(ep`1pDMD~qP)E~$GmE4U4tpyFCrsjj4k;%*!3Z^{^<`_xL|g;Zjo7UF*wr%O*#3Ld1&w5cVJO=Nl&H)JmJi111(1<+=q%?aZ(m8U2L-7%Pku>JwMtbvq5bz@YEZa9JcuP~HnHaJ~Y&2N7Y#nLYCziUo7XO*xR(l;-ut%2S7e5k*}@FPo)!opQl>`##Xu%~++ZPUt<yG*$H+Lg@Sv;xv!o}lC9j%MY7cfv4W{xd_ot6=g!k-^)Pzlw^uPX?;Zt_>wvfc?M56Q;hk+}4mkO{^VZ0$F@+#C#ha41X~Vz6SOOSA3;k@!zGPx8d-;Z=JX`28_Q-PxH5ozuzN3{1(+b97Ah}D7#O5-oNvb?)rlL`+Is2P_@STHvks@+5AzT{Dc0*+qxG(p>EDm)uL~L^{WumKMDVth1;DB)t@YU3IOgu-MBvWQh!o*tY--`G87o*Fv$Oai3b{s9kwU$u#^o7jh8K2=UbFYLu3{COcg(zL#wuK8BZhR#PkoDdNffqJX`$Hz>9XFu=>XPM)j#8C!_UepPOL6Rm(#S2aJ!F|AaoU6wI#^s_U!C!0|jOi8*BNRgY{Rodv^hiG8l368!nm=lXL*13p~oXjv}lSTFU^wgxcSqwdN&L_u#1EmN%n`Gc0TjBkfL8hBYv73(v7c;x-|g0J`xel+lZ2>;Mw@U30_kg4nmdM)44_b#(I9v76I>4{_QgUKJY36Pxy?GM>Yhq*bp4tGjZ1Mcr<3qLS7uK%5mI5@x-KS8I2S}}C8)<`y_e+rDp*Kfk>YD)0t%m6H6Uovec>gu=#W_`@M-6ZwM=B~9+{*JDPi@&mXu>OJgHK~~n_GjYc_}<m(unNpyWI<*qhIJRFKD~?&7r{QWrr}hGpF#2MwnpV{4b?wp;O5<sem`aT*wm&2OQ<=qC65@vEtCYQhOSd|Y~TcC=bL-L;`5~<*!WE})dk#%V~BGg`~<Gg*P2P5Z-1OuITgy!)5~ffag?W(&T}WJAA~G=thWoj+8@Ga;Qn~b>6=R{Lp9ye;2OeCK4F3UJW0s4o=|qCau8d;Sja;Ry(1XIw;%ABdD!+rEr8H6698LG1-TeDzc(=Xu=t4<+(?K8te7XnSJa`b=kpg>{8apj6w)s!`$$d0vDT-ZCf8p!N7W3N%i0X{DKNeR839@Oul1*47Efyt3)o|;Wt~v}n@nFZ`hHVk`Uj-%ZdqP=AIyJ;X;MedMri$@`HaVm>_4$S9HaFasm=2?y#EnYd#{Fa>UaACr?0)HKOgnOQu`c$F;x2j4Pwi(TCl(TzJ8o*4Mj2fW&+ieg3)kx1HbI9m7+o688QujRN1*fD#$8Q1d6-ug=1FdZ>w?IWiRzd|HsUW(Hx*S-P{8vzZZ6<5!b)izi+MDd(#NHNrR<E^OsU>eY1BRlwWNovh$1tFW1>sP=6)eI!!muZ+&a!x1u@gi!*_F=6y4ybyFaIaT%t*bA{EI^Mh&ZoRuKHPdP(K7Q)o8<b#hWiyP3ffIApJXJO-en#j)VxbVsn2j5%}KUro^!oOQBUf`SYG|ZNy!(SWcKQDeic%SHX)-s+C&9|ZYbP()+(EPgud8=zJJ13&DeBKHzI)UnfIV$T2mmp#B2W<>?K9Xe_8{%$u^exW^zK~x@<OF2pLH#4%yBehj`RS+2%YNmE8t7cnZ2t;DhZ8FxBcD%|?}MGcz~~2t_>y&olY!lpQVZtr+n!&sApCP67P~#N@{vgOy&^nhnz_z5&jnV0U0}5SnZoGj51jd>_@=G|@cHtty^$X_e~ABA*L_~$t3T@3AU}rqkN9#Vk+&(2k0snEi)t}#4`K<M!XW(I{#t(s8J-zh4b3P1wmqq2fE}zS#fEAebbc2#Hon@OXh7UN-AiZE(reHsAHSv#ysj_l5kM0$lILhS5%)kTLe%c@qndv|$7jsq!f)#^yKQSn7#@wB6rnqRLVhJq8d#VgiiG?FRTc%~Y4pt4{_FJMvotPPe<~q-_ecIB-;r3>iy{>(WN-90<NYx-2;~2eeg{;eJ8z`13s%C_pA$%Z?^?pA2L4g3m=^75TH{xwp&~NAkW<OS?zD}wh7N%IN3w6o#H$CpjOt=`RB?3!#h_1%N1TCus2{r=Ew`-PS58$m(c-1E{ErE*#9$DcH=@ni51d8M<|{iA`=7GKTARpF@clR!ozQ-pzX(_u0>cmW8no~6%wQ7K|3^(O3@tI>4;cLf+0eBFyF*>pGYi6hGB@juA<+D{<1`%(f5|!%3Bd78h2_jqXHhM>a~$Nq@Anv;zr`s}AlrV9!D*9fLHyIrN%VGv!Ivk8%!AJ}QiSs%{U!x|K4FVL<kz_btl#;IsBf7c{f+R%omP+3kE^Y<wiS1o0K{Ki%_jUhBH8#x*!r^Hcz-qU=cPgy<Y8e)BzAq_9v|%6#%H$OZi}i(1^qFsEeVz7Oz-p7v4947l=;ZckM?70APzM$(`zz*x8X1Jhrvfg&&!mh!Wm%y>vf?31?hffgq!Yy3euhq<e$K=$Bf61tP1n&{l6Nb$)AuCcrWo6j6RcSsq?$Fffx+s7la@3@%o?DxJ_}Dk43?H#VTMH$p4BoVExZTQ<?kSRn>fbPc${hw&p2C^1UKB)M@H*=B;Q(kTxH9tNC^P+<$d`f$=Y#T>pCU{*>m2VYDo}o{f{>YuV}O%EvTbv%#MR{=bWpa2wda#oZ2q5->hB7I|TZM?^q_X$n0Nw!cn=_fN<-#U1QniW`-#)W1*OpLw&HkiQ{RP`nZ3UoiajWq<2+29A(hem3CGBO=l`AyVw%Un}U0qyky3CMfycXxanR`JZD5IV%s0FoE_(TngC#<t-Yh|H~IlhEI&*FNE>@o`umat?M=y{{wtKns1fr;(7)@=km%o_NU_y`q!)LE5wug&mw5KDPN5cLK^HMr88z%iyGDBfQ+31ApU=i-zqgBws>g&J`CEd1yIDh&a}@^`YuORgTUa=nXTbDnjaJ1P*Zt1ujS|K__Q)lP8E+jhgPARhnL7oJ$9GV!Tz_3uQ5BQy5xiv=Hw~xgkg7Jf`9&D7!$<5r6P|rmT@XBZj5<7$^tOx52LZPDs<<8HS}$XrRAooMoPHKkumzZ|7|pex@{S_fAMd`k8%GF{fdSHK=sq~p|f|n+m)dh%WYAI?h%vDagv2_`pBUXl<*p58RSoZ;%n*N{7?*GG~TNQSun1q<R<msW~y2Vv4UCn32Eng4q|&zC=c<#SyG0%Ih1D6Y<uz%M`-ZZG3$NXqp19ItqU=zz8R4IKW;BePdWtqelPWF{uyk1+zWkTdlnx7;iFOG^IK%j)&PVF<S%h+9*$z?uBdHecxCaqrm3MLF#M1fe3l#==W2Z{`l6Z@sNDtmA6BEfVeX%?D*$hH&s|VQ0{gGi=PN2<@Y9#5rk*JFjws#ZN#~b#-%SvCoo_k6dpU`rj`WEI=hYZ!e#=Aky(=l1(lV4N%Zt+e$`Ll;ovH5DrIM@bv4V50QUd!nS9aXLU?7H>4&gtx)@teV`7}B(t8f7Z@(04=lU$?v#R3?9xxDfhgzOpv!snam&8s=W&;Nt@pT<tt<UeA0w@@^}R+yv8J8BGX>s~*|Ujn=qKV&YZ$`D_t^8N7Q%hP#f`1U*YvaiER@3SP|<GBQl%OQ|oF%0wX*ZixZ27EYR&xHINp)CF7a4e$FL9Ro9@h{6;S~o->v{*(;-LX2~i%!@;{V6{J^`R?k%&BEOocg&_|1FA_o|44WxYi5LXs9@Su^*Ov*V%gv#NTSl^Yw@P4O8nSEg(PKoW7Xw#{58;BC|6;1jdKmU&S9Qbwf<A?-@&1I+-7X%fHv&ZykX=>>6B6)*nbCg7|TWu7LQrlj)JbHnjz!AR_?5?sib_BNg<lvDmV#c8CdRDH?-+XLPj*pf8cp$i08gUz&zVPpTOv@}T&It520b5rvl_eQS1w@UogFDz5Z~{I_P^l580N>;fcp&{<tZx_V;`dsAZReTYAOU|gS*Z;7t#GgY-PG`z$`6YDy|F#ybbm+wTc59vtd2n#0FKSI58(iIq%!G90d599Nzm-=m*$*0i#mDG-23igNJ;PJOX|EW=3OtkPVH0akLe)-_~!$kHD+nQex!T(Ss38DExmeXvH-JdNc%J$QxUs|^G*vl%^HFsFNEec79yJ>aEXHGPsexDx(JGp<uD1Le$W`A@eX5P(~u>x@Y!i(cLg5pBHf!~hKd85AiycvJS=PNJyIqvhY(#It6HM<m<6{=nY;yWSC{P}hNN>~-SZD6TPy9|uq;1)(Q7{4{l#tn?1f*k<_a|3?<p(mQ6UEcqcMQED3lses}N`A!&<B<i{PkOh#<T$bk;=i#vkUwcbe&XPNDCmOPA|xZ-ham2m?mcF9tv{8bP3?#H10$IS@_Ws{7E8S|(xo&+ADI7U7sk`5+ijusX~3s=hxs4zEm}hWp!tT`eXd9c`5z&CG=c&e=<mYlGpAP_e8Ne3;eYvIHI--J2Qc`)V<m^T7mAOY?#g=PwFhbMY=`gza_2(0_}>&(afg`Hf=-Nc$JdIl#6j~#IQ_9&*%5{gEC%r}n19Jt7WyvZ`j`cY`~ciP(#?l!<TqgIlL6m6)X?(`^M$uL-`+Dq@oFM*7unG#1n0vTLHc|-f_&d_{-$CUtiJa*`1uG}Ul{kDy|<yS_iHA7Kg0gL@Q--A(yK)`Ttt)Wk6`{}Z}cP?@&~MsKJ@KT{dY-(7IG~0nZHr$yB+M`%ztr()l+tr!TP@@V*j81&Mz&m4ZZE>mqGrF7yRAqJLWA7IUr}_Wb>hAf5HC^#t(X@S~o&~^fB^$e7zsozt+9MPaeL>Z;jXQ-wgh$mR1WCtCuXQvbYMP|5}(6MrU~IsL=cw^4ERHJ7W{O$j$tiS5YD@D0}Z>^XK?^EQYY@ng2+!Qsp{jLSB?c3&_X};F)(jNbC6e;Y8Yn#BYW};pYEi>Zx0lwPU7+^COO?HL0E9<iF@YYWe8D(|_b3-3Q_?30b?WX2=S9zX1Lu`VfeJg610d8%DglkZ%T4|KR4!VNHa1o}>SF@=IzwkhK?$Cycs+^}S#;MwXXcIb=gP$B2^6$4`L#*r5N?%qH_^KKcvuKl$fT-%W6M4bXh{{fsyCrxkC`e~tSqUh-Emuyu35JmfvDs2X#9I2z8M{u)0RU_^R2GG4_W^`5;*hitl|k?l$>86Yk`LrJ9CV<*7=2jZ(weQ2!Scqsl4BvQ4@p#FG<#0}vxzE(m0FA%>XI79Y=-vHzOrN+&EB=*f0`eo*d(gDMK1ZI7-sg(l===@cjE3!(}x*EGaGu=WeKC&K`pJnGQupr!Y_d4aK?^;65iH7F$J7LZzg>kf+lXp$TdNjEH^DBcojQht)ZJedx`c|ket)Fy0OTV=mBi>vbK$!U)pDdevJ~X;?suqeruNKRA=`3IP`IIsJ?^7%NXbc&|Cq0zK4GJ(m{SSlB2c0kVq!W7MJ!|nlbVbp(B=mj_>koJYKfj6#t)}RE64{gb3k>+~Mg4KNt`uHb0^_fOKmW13vV4lF+2)x){IVJ&*t#<S@`nqnEn3Djn78AvrT4i4RfwBqqBq{(><{(r)%D-y?;rQyt^}HIE0@UJnbm=v;SL_!U8@j`A$#Q!)YTg?Q?<(vLg(M`uf_L1dr7?^{=ZJFdBOqC5V*_irdEhAIk~;^KT`_6bo_Xmy0n`X+^7(QxFU6;MyGd$TR-!9)1UFWf9;&TS2g+k!!Qf2?ST=3>?|jdYRA<18uaCK63-swAJypQ1Hi0rY`?n8l3&I;Q*H4zLa_fLHWkXL%m*LP%E;GyBM3P$J>@8m2AlX0!}-8C8n3u0lxKc_y4Tp0mhmOjT~WF*DVYB;R2TDV(bYsofIdAKZ#F(Xbd1zAthUy=yf$A#78m(gnuGi#`wf2am2v$Yif^SWHPQTtxP3KxePNygLl|~fmmq%_T+4y+KfLZwagOE9N9q=Kte1x5Z1gl`_qou%L^TgX=Rb8LG}Se_GZpdt{lCj!fJ61hr<P)Fbgh-0U%2PYVz$<131DYhEra@ZZXq<k1@SwseQ-UkAzC+KMKJiYan-7ewo;GmOiwal|2u*c_#b+p`dU+JIA6q{k3T4EU5!EH7A*kRH(peW)<1~G8Th@|CouDmS@`tilC~HA+V6s{BpT+gF!)=?>qx{w{AM2HPpP$Pz7YlagHC#yz}3Gc^i6S<Z6-jYU9!-{?5Gmb?{A!gnLi+FRF~6e;+!uOAb+y)E=9uB_Y6M*dBhovKmDZsxKT{g&|5w~bUBvr*^0_?H}O9x;UUxfx2tYNSa|De7vpJtZqLuxR0=c8_$K-OF8I}gdzc-Q`RCxzN08dc2~x+|M}saWf&BA4nlbtL0|m>h5AyfvN7sV+1v7tz(_fRfW_qGn<52uG_bkCRB=5V+6l+PV<j(j?=1#SQ|Ib#W(CgSbv!0NR$KUsRJLd=g6aJm!$mScV^d0KT9+RZ=j2IQjU!vQh!2Y>07|uWQnm_VsR~j=rs-~PKy=JA6O*1=b$lvU}o>=znnR1YS53Rv&TWP4jiX|#{>m$BrY(f5=7ldVwIs+5@i^FO3ZOeMfO?j{MEeuYd$2S+>pD7-rT<DLYf3B{4{O9oZOq-)J!+a8E{TxX;*?Fk`Rw^*`zUjO&w>D`0_2F+i0LDM{L(dYTR$2R$p483=mvJp2eb0{!)8AAx@Kye;shpr<u>RXVm@k0Q*Mhfh^urUzoxS%>icjJ~OWw9V^|$MzVeFih{pa3U|A`V-A76L+FYwpm4V*=L3qw&vsK5Lt^d&I9DsImbHQA)d=FhHQ*cnCk*ir~!5WoD%^R4r?EUUOXMSKm<mCeN;W!{RQ3ij?*81%0(%GJR%i-y>;N1|XYewok(`JM2V6FV?F(}y6w=SHiUs{c6*m!8mnpXhPMGDYraTET3MlzQkl23VQ&xq4MkDS-TEE^z*h1E}-Ek{AAC<|?U+!T$!s-xzCzE;dm7J3#(CoXI#j6pD{I3opaXXGK+Jm%Ajm9SQl5iNYpQjCbOqiK*LR@N+XgRzBCP0`lLp^rfLR0*pR&L1W>OnXf>hp!2UB`15(hdo#RhpP!HVsT@DKf9xsF!+;+c6~0#^ZIJN(sTca}0s{M|=lZPtSaRh6C%BQ4%+oMWcwLNQ`ELCJ?f?FRXxd&>Q|~&9hLD3jH1QS%ABgbZBk71_AigUC@zcL%vc|Yg6^<@jmek$_={`9D;Nr)ak2gpV<r@_iCJ*9ctI?eU8eDEtPx*ViPZXZYX=Xa+gqj+Zlc@+4pLJu5&A#??I3eA3;}A~VE`FB`%YPrj`{!nHw8;k_nJjJ~rI1r#@YT!yZe8l%0r?}-6$JM1yD<9v%l#KtQ+{|DHWixxL;X2OI0IQLZ*gJ+g?XV=dY`@5Sl}-`YdKpIzq)JXw?(l~=te&xX<dTA>Ff9i=Kbl5%KZzP*5a}gPeS+<?@VQb_^UJ3!Z$nJls9+ST~LC)KH&I~Ho9bhqipzh-yfI0{P2iL67+omFg`seuTK?T7a;%bWjPf!WWQ(>{(Pu0e^i7M{iLeV2|6E##<2F261TeVJP(Mz@`n7i=Q)$k|3Cf<=Tnip^JO&l17~Qyb;}5Ud6Rz`=Wmqf=eO;k@1H!OCx~6mDx*8o(196W80OP(^O@K3V}D}VZ4}{*Vuf%%Sid^rq~4o9Q{YhhXGrTP7Y5SkP<%)sd@O^$uXE7}?NMA9fJN*#k1p~rc&M?^F0UU!5zdk$4fy3!1a0BDR!^e&LuX*@cm4w{I$^P+>6qdCeQu$gL>`}^s-_g&4zu2}@?fvX;|xCe|4V=W3;gu_eCFGX?-(cRYOsDwefI7Jc#OVxC8rGEPx?2{ul-~vtwZ(=ts`ed>E5!wUod21IG^?G{HWA${$D&iKlCWF>EG1%7viYn)BjKO{ZRI{sEVgVk=7<b>TYu^urm^iDBKfFWZ&jW>U{UWt}hy1|3q%hkmA_G?x7(6zmY)S5mnpGc-#7F>iCCT%Qd0*nZK(qv=gZ2F2niXr<}zNf@!e+zi;9BQCR}}(=gpr#xwoyZJuxWD8YL!vI6XH6d<>70g|!bMerr6X*3GNum7gL_Pg&h&3Yc+Z?ivp%D9YjNu$BPg@*k1xG|UZ;WPq>FB@6P_Nj?HCkP+fN@F+g1#nXi&-WSo=;l}$JKw4Qx&hx&k<4n*)d(t1UlwWx?OztTr6=*<&HvF4Lcb(k>tFMh^T(gKCF+}Un(90@F~lCi&l{wI&x@s0=7=k;1bKdNElwNV-;X1-aZ*$uzMky-j?wsB0aL$GeIN65<eRs_`V%_%gaR}(G(0QQ`j8G65u!1}1IOwk%MALGyxDf}K1<kQwKUG)Ke2_$Pun;6k^jVB)z7Reg^<6v;1h2W;@&&zQu2>ovCQ2t{>C@rC)D1wTGkmZ6>QxRK*jEN_truFZgx&gNe|Il>$W0fnoWIR$NE?6Yw)kJcSY&CP5iW?4_RrU<A|a}0+791&a(pf%@K0TXc!ZWzf12Bu0iL&&FdFmbXvsQlrN`>f10VR^Dh`r!{jchEENf^F(P@>kw+I7#WQ@fvO-ac{WE1J_)T3)sM|G_Jp?c4{LXx{!@gHFSU|rkfJA;^SicIm^M%OnIm&G>&Of~TejkkgcLXawI~DSGZVbE{#tGb;xe5>Im$xO^-@?rQ5aio-f^DSc0dVCa%E0FX>nj|7P#+p$cr>A7rLG`88Q6gP-}*~ltpD5oepz5WwRtegq9IXNPLnn>qNpxrRsJm+Vo-7Gv-1x}k(~$PO&XF9KIMS*`QOCv7TQ&nk2pZ5U9#B8To=7ffDJtUJ$=&e6B+8u_y;}){tn{D%6mlKU-ZYnPq^>Id|4l!P-J>V0`TnnffS$38x=e-KLvG^meHlM%;jZ$B7|0yq?%?q&TNd35`Jhkp|QH0B_*gE1Ddz=eGv0s-tj4$+BQCG`rx1Vy>Wg#`W(Lu-Xj7}$j|$mfbF|GAJV5k_>=hm$g}fHc&@;nu9G!JSV;9nfjrJVS05b-<ZrL|r+1kDA=Q;Ano$3l57zvlgI5*0`9K17)5@|(D7F^2Dr6d@e?0RS2a0doN$O2+K6J$7CLVbFe7<0I)bD&a_SyN89%sQmU%2lhDv@SG<QL})V(WTn(EJe2KNEFigys#MPql)+KNo=$A1{XdpQ)&B35>q|nID4FNA@bS=o{BCbCV81{!aft<sVDDw3-9+{efj6^TGPxsJ0MHsvo<&;@5Ba`#!4;=a=Z)Y!8i?248!2{#9``91HAzE9XO1Z}iu1{t$n!u0NZvQ|Eo7sme`YXWByizQrmb)O~iH*PTR$IA^C10b4#pQil9-aIMKH^`RpouNKQ$)Ns*6%GLGQHHQlqP@PBJy(jpOhn7ySn`6jN<utN2z9Q&SBnGh+<Tr?W)8+g4H@c#!P=B)`v{-RNG>pTlTT#}&*{utZh`x8FB{sXD@7F@lCuy?eik++{gjbyAgq=E(<m8|yF3WctZsN~Aru;-dEqUNW?}Wsu&%Ym>FZY;n@+E#&gZL!4#bKIihHnOQ<9kxx*31AiF#puLDH(r=zxjsegRU?4Fgzb{*Kl1oV&Z*`#7!WEwY_&;ZH?HLub4-^@1QQ5dTqe)eZR*FhBkOE)dYDcuy;LHSbhH4_gzPU!LBsy=Sel?6vFp}NS?;L+ON@x=A+L8EX5C;7wIS<|735rt-Z@qXi1TB$e&&O?0g^eeN13X{z88ssjex)LtOo<MMZ&bE5G?R_Px0smdm$&@UY2y<|*EmTeH^<&XJLye_z)(C*8t5=w<)P1p9}Hs)@i=as6xMjgsfzPyI3Z5A_}5x9&i_{{=PG`}<5E9OL>k|Eg$_Vf}dx=v4sM|ET=38Z+yE0RF{xwE"))
-    exec(bytes(_v ^ _dk[_i % len(_dk)] for _i, _v in enumerate(_d)).decode("utf-8"), globals())
-except Exception as _e:
-    _s.stderr.write(f"\n🛑 [LICENSE ERROR] Invalid enterprise license key: {_e}\n\n")
-    _s.exit(1)
+
+class ToolDefinition(BaseModel):
+    name: str
+    category: str
+    description: str
+    vapi_type: str = "function"
+    execution_timeout_ms: int = 4000
+    cache_ttl_seconds: int = 0
+    idempotent: bool = False
+    parameters: Dict[str, Any]
+    required: List[str]
+
+
+CATEGORIZED_TOOLS_CATALOG: Dict[str, Any] = {
+    "version": "2.1.0",
+    "categories": [
+        {
+            "id": "scheduling_and_calendar",
+            "name": "Scheduling & Calendar Operations",
+            "description": "Real-time Google Calendar slot discovery, appointment booking, rescheduling, and cancellation with sub-500ms latency.",
+            "tools": [
+                {
+                    "name": "check_availability",
+                    "description": "Checks real-time open appointment slots against Google Calendar and stylist schedules.",
+                    "vapi_type": "function",
+                    "execution_timeout_ms": 3000,
+                    "cache_ttl_seconds": 30,
+                    "idempotent": True,
+                    "parameters": {
+                        "service_name": {
+                            "type": "string",
+                            "description": "Selected salon service (e.g. Signature Balayage, Precision Cut, Deluxe HydraFacial)."
+                        },
+                        "preferred_datetime": {
+                            "type": "string",
+                            "description": "ISO 8601 requested date/time (e.g. 2026-11-10T14:00:00)."
+                        },
+                        "stylist_name": {
+                            "type": "string",
+                            "description": "Stylist preference (Marcus Vance, Sofia Alston, Elena Rostova, Chloe Laurent, or Any)."
+                        }
+                    },
+                    "required": ["service_name"]
+                },
+                {
+                    "name": "book_appointment",
+                    "description": "Commits an appointment directly to Google Calendar, Neon PostgreSQL database, live Google Sheets, and dispatches instant luxury email and WhatsApp confirmations with dual 24h and 1h reminders.",
+                    "vapi_type": "function",
+                    "execution_timeout_ms": 4000,
+                    "cache_ttl_seconds": 0,
+                    "idempotent": False,
+                    "parameters": {
+                        "caller_name": {
+                            "type": "string",
+                            "description": "Full name of the guest."
+                        },
+                        "caller_phone": {
+                            "type": "string",
+                            "description": "Caller mobile/WhatsApp phone number in standard international format (e.g. +16175550199 or national format)."
+                        },
+                        "caller_email": {
+                            "type": "string",
+                            "description": "Guest email address to receive immediate luxury HTML confirmation, 1-click Google Calendar add link, and .ics calendar invite."
+                        },
+                        "service_name": {
+                            "type": "string",
+                            "description": "Selected salon service."
+                        },
+                        "stylist_name": {
+                            "type": "string",
+                            "description": "Assigned stylist or aesthetician."
+                        },
+                        "appointment_datetime": {
+                            "type": "string",
+                            "description": "ISO 8601 formatted datetime string (e.g. 2026-11-10T14:00:00)."
+                        }
+                    },
+                    "required": ["caller_name", "caller_phone", "caller_email", "service_name", "appointment_datetime"]
+                },
+                {
+                    "name": "update_customer_details",
+                    "description": "Updates, verifies, and securely saves the caller's full name, mobile/WhatsApp number, and email address in the Neon PostgreSQL database as soon as the caller provides or confirms them.",
+                    "vapi_type": "function",
+                    "execution_timeout_ms": 3000,
+                    "cache_ttl_seconds": 0,
+                    "idempotent": True,
+                    "parameters": {
+                        "caller_name": {
+                            "type": "string",
+                            "description": "Verified full name of the guest."
+                        },
+                        "caller_phone": {
+                            "type": "string",
+                            "description": "Verified guest mobile or WhatsApp phone number in E.164 format."
+                        },
+                        "caller_email": {
+                            "type": "string",
+                            "description": "Verified email address of the guest."
+                        }
+                    },
+                    "required": []
+                },
+                {
+                    "name": "lookup_appointment",
+                    "description": "Looks up existing appointment details for a client using their phone number or booking reference.",
+                    "vapi_type": "function",
+                    "execution_timeout_ms": 2500,
+                    "cache_ttl_seconds": 15,
+                    "idempotent": True,
+                    "parameters": {
+                        "booking_id": {
+                            "type": "string",
+                            "description": "Reservation code (e.g. LUXE-1110-101)."
+                        },
+                        "caller_phone": {
+                            "type": "string",
+                            "description": "Guest phone number to look up existing appointments."
+                        }
+                    },
+                    "required": []
+                },
+                {
+                    "name": "reschedule_appointment",
+                    "description": "Reschedules an existing confirmed appointment to a new date and time.",
+                    "vapi_type": "function",
+                    "execution_timeout_ms": 4000,
+                    "cache_ttl_seconds": 0,
+                    "idempotent": False,
+                    "parameters": {
+                        "booking_id": {
+                            "type": "string",
+                            "description": "Existing booking ID or confirmation reference."
+                        },
+                        "new_datetime": {
+                            "type": "string",
+                            "description": "New target appointment date and time in ISO 8601 format."
+                        },
+                        "caller_phone": {
+                            "type": "string",
+                            "description": "Caller phone number for verification."
+                        }
+                    },
+                    "required": ["new_datetime"]
+                },
+                {
+                    "name": "cancel_appointment",
+                    "description": "Cancels an existing appointment, releases the Google Calendar slot, and updates database & sheets.",
+                    "vapi_type": "function",
+                    "execution_timeout_ms": 3500,
+                    "cache_ttl_seconds": 0,
+                    "idempotent": False,
+                    "parameters": {
+                        "booking_id": {
+                            "type": "string",
+                            "description": "Booking reference ID to cancel."
+                        },
+                        "reason": {
+                            "type": "string",
+                            "description": "Cancellation reason provided by the client."
+                        },
+                        "caller_phone": {
+                            "type": "string",
+                            "description": "Phone number of caller."
+                        }
+                    },
+                    "required": []
+                }
+            ]
+        },
+        {
+            "id": "omnichannel_communications",
+            "name": "Omnichannel Messaging & Notifications",
+            "description": "Automated SMS, WhatsApp luxury templates, and operational staff Slack alerts.",
+            "tools": [
+                {
+                    "name": "send_text",
+                    "description": "Sends an instant SMS or WhatsApp confirmation message with booking links or directions to the caller's phone.",
+                    "vapi_type": "function",
+                    "execution_timeout_ms": 3000,
+                    "cache_ttl_seconds": 0,
+                    "idempotent": False,
+                    "parameters": {
+                        "message_text": {
+                            "type": "string",
+                            "description": "Text message content to send."
+                        },
+                        "recipient_phone": {
+                            "type": "string",
+                            "description": "Target mobile number in E.164 format."
+                        }
+                    },
+                    "required": ["message_text"]
+                },
+                {
+                    "name": "slack_notification",
+                    "description": "Dispatches an urgent alert to the salon staff Slack channel.",
+                    "vapi_type": "function",
+                    "execution_timeout_ms": 2500,
+                    "cache_ttl_seconds": 0,
+                    "idempotent": False,
+                    "parameters": {
+                        "message": {
+                            "type": "string",
+                            "description": "Urgent alert message text."
+                        },
+                        "channel": {
+                            "type": "string",
+                            "description": "Slack channel (e.g. #appointments, #escalations)."
+                        }
+                    },
+                    "required": ["message"]
+                }
+            ]
+        },
+        {
+            "id": "knowledge_and_intelligence",
+            "name": "Knowledge Base & Salon Intelligence",
+            "description": "Fast semantic FAQ lookup over treatments, pricing, parking, directions, and salon policies.",
+            "tools": [
+                {
+                    "name": "query_knowledge_base",
+                    "description": "Queries the salon knowledge base for treatments, pricing, parking, directions, and policies.",
+                    "vapi_type": "function",
+                    "execution_timeout_ms": 2500,
+                    "cache_ttl_seconds": 300,
+                    "idempotent": True,
+                    "parameters": {
+                        "query": {
+                            "type": "string",
+                            "description": "Caller question regarding services, stylists, pricing, location, or salon policies."
+                        }
+                    },
+                    "required": ["query"]
+                }
+            ]
+        },
+        {
+            "id": "team_routing_and_escalations",
+            "name": "Team Routing, Handoffs & Escalation",
+            "description": "Intelligent squad transfers to Marcus, Kishor, Tasnim, Raiyan, manager escalation, and call closure.",
+            "tools": [
+                {
+                    "name": "transferCall",
+                    "description": "Transfers the call to another specialist assistant in the Luxe Squad.",
+                    "vapi_type": "transferCall",
+                    "execution_timeout_ms": 2000,
+                    "cache_ttl_seconds": 0,
+                    "idempotent": False,
+                    "parameters": {
+                        "destination": {
+                            "type": "string",
+                            "description": "Target squad member: Marcus, Sophia, Kishor, Tasnim, or Raiyan."
+                        }
+                    },
+                    "required": ["destination"]
+                },
+                {
+                    "name": "transfer_to_manager",
+                    "description": "Warmly escalates and transfers the caller to our human salon manager or front desk supervisor for complex requests, VIP disputes, custom requests, or when explicitly requested.",
+                    "vapi_type": "function",
+                    "execution_timeout_ms": 3000,
+                    "cache_ttl_seconds": 0,
+                    "idempotent": False,
+                    "parameters": {
+                        "reason": {
+                            "type": "string",
+                            "description": "Reason for human escalation."
+                        },
+                        "caller_name": {
+                            "type": "string",
+                            "description": "Name of the caller if provided."
+                        },
+                        "caller_phone": {
+                            "type": "string",
+                            "description": "Phone number of caller."
+                        }
+                    },
+                    "required": ["reason"]
+                },
+                {
+                    "name": "end_call",
+                    "description": "Gracefully concludes the voice call with a polite salon sign-off.",
+                    "vapi_type": "endCall",
+                    "execution_timeout_ms": 1500,
+                    "cache_ttl_seconds": 0,
+                    "idempotent": True,
+                    "parameters": {
+                        "closing_message": {
+                            "type": "string",
+                            "description": "Polite farewell message to speak before hanging up."
+                        }
+                    },
+                    "required": []
+                },
+                {
+                    "name": "leave_voicemail",
+                    "description": "Leaves a polite concierge voicemail if an outbound call goes to an answering machine.",
+                    "vapi_type": "function",
+                    "execution_timeout_ms": 2500,
+                    "cache_ttl_seconds": 0,
+                    "idempotent": True,
+                    "parameters": {
+                        "customer_name": {
+                            "type": "string",
+                            "description": "Customer name for personalized voicemail."
+                        },
+                        "message": {
+                            "type": "string",
+                            "description": "Core voicemail message to deliver."
+                        }
+                    },
+                    "required": ["message"]
+                }
+            ]
+        },
+        {
+            "id": "hospital_and_clinical_operations",
+            "name": "Hospital Doctor Appointments & Clinical Patient Tracking",
+            "description": "Enterprise medical operations: Patient MRN lookup, medical history tracking, specialist doctor slot discovery, and clinical symptom triage.",
+            "tools": [
+                {
+                    "name": "lookup_patient_record",
+                    "description": "Retrieves verified patient record, Medical Record Number (MRN), chronic conditions, known drug allergies, active medications, and previous doctor consultations.",
+                    "vapi_type": "function",
+                    "execution_timeout_ms": 2500,
+                    "cache_ttl_seconds": 15,
+                    "idempotent": True,
+                    "parameters": {
+                        "mrn": {
+                            "type": "string",
+                            "description": "Unique Medical Record Number (e.g. MRN-2026-94821)."
+                        },
+                        "phone_number": {
+                            "type": "string",
+                            "description": "Patient contact phone number (e.g. +16172718180)."
+                        }
+                    },
+                    "required": []
+                },
+                {
+                    "name": "get_patient_medical_history",
+                    "description": "Fetches chronological clinical consultation history, diagnoses, vitals, prescriptions, and lab summaries.",
+                    "vapi_type": "function",
+                    "execution_timeout_ms": 2500,
+                    "cache_ttl_seconds": 15,
+                    "idempotent": True,
+                    "parameters": {
+                        "mrn": {
+                            "type": "string",
+                            "description": "Patient MRN."
+                        }
+                    },
+                    "required": []
+                },
+                {
+                    "name": "check_doctor_availability",
+                    "description": "Discovers open consultation slots for a specific doctor or hospital department on a requested date.",
+                    "vapi_type": "function",
+                    "execution_timeout_ms": 2500,
+                    "cache_ttl_seconds": 30,
+                    "idempotent": True,
+                    "parameters": {
+                        "doctor_name": {
+                            "type": "string",
+                            "description": "Specialist physician (Dr. Marcus Vance, Dr. Elena Rostova, Dr. Viktor Thorne, Dr. Arthur Pendleton, Dr. Chloe Bennett, Dr. Sophia Hayes)."
+                        },
+                        "department": {
+                            "type": "string",
+                            "description": "Medical department (Cardiology, Neurology, Oncology, Orthopedics, Pediatrics, Internal Medicine)."
+                        },
+                        "target_date": {
+                            "type": "string",
+                            "description": "Target date in YYYY-MM-DD format."
+                        }
+                    },
+                    "required": []
+                },
+                {
+                    "name": "book_doctor_appointment",
+                    "description": "Books a verified doctor consultation, allocates patient MRN, reserves chamber room, issues appointment token, and dispatches digital pass.",
+                    "vapi_type": "function",
+                    "execution_timeout_ms": 4000,
+                    "cache_ttl_seconds": 0,
+                    "idempotent": False,
+                    "parameters": {
+                        "patient_name": {
+                            "type": "string",
+                            "description": "Patient full legal name."
+                        },
+                        "phone_number": {
+                            "type": "string",
+                            "description": "Patient mobile phone number."
+                        },
+                        "doctor_name": {
+                            "type": "string",
+                            "description": "Selected consultant physician."
+                        },
+                        "appointment_datetime": {
+                            "type": "string",
+                            "description": "ISO 8601 appointment date and time."
+                        },
+                        "department": {
+                            "type": "string",
+                            "description": "Hospital medical department."
+                        },
+                        "appointment_type": {
+                            "type": "string",
+                            "description": "Consultation type: Initial Consultation, Follow-up Review, Second Opinion, Urgent Triage."
+                        },
+                        "symptoms": {
+                            "type": "string",
+                            "description": "Chief complaint or symptoms reported by patient."
+                        }
+                    },
+                    "required": ["patient_name", "phone_number", "doctor_name", "appointment_datetime"]
+                },
+                {
+                    "name": "triage_symptom_urgency",
+                    "description": "Clinical safety triage engine. Evaluates symptoms and severity (1-10); checks for critical ER red flags (chest pain, stroke, breathing failure) and recommends appropriate department.",
+                    "vapi_type": "function",
+                    "execution_timeout_ms": 2000,
+                    "cache_ttl_seconds": 0,
+                    "idempotent": True,
+                    "parameters": {
+                        "symptoms": {
+                            "type": "string",
+                            "description": "Symptoms or chief complaint described by patient."
+                        },
+                        "severity_scale_1_to_10": {
+                            "type": "integer",
+                            "description": "Self-reported pain or discomfort intensity from 1 (mild) to 10 (unbearable)."
+                        }
+                    },
+                    "required": ["symptoms"]
+                },
+                {
+                    "name": "get_hospital_directory",
+                    "description": "Provides directory of hospital departments, senior consultant doctors, qualifications, chamber rooms, and consultation fees.",
+                    "vapi_type": "function",
+                    "execution_timeout_ms": 2000,
+                    "cache_ttl_seconds": 60,
+                    "idempotent": True,
+                    "parameters": {
+                        "department": {
+                            "type": "string",
+                            "description": "Optional department filter."
+                        }
+                    },
+                    "required": []
+                }
+            ]
+        }
+    ]
+}
+
+
+def get_tools_by_category(category_id: str) -> List[Dict[str, Any]]:
+    """Returns all tools belonging to a specific category."""
+    for cat in CATEGORIZED_TOOLS_CATALOG["categories"]:
+        if cat["id"] == category_id:
+            return cat["tools"]
+    return []
+
+
+def get_all_tool_names() -> List[str]:
+    """Returns a flat list of all registered tool names."""
+    names = []
+    for cat in CATEGORIZED_TOOLS_CATALOG["categories"]:
+        for tool in cat["tools"]:
+            names.append(tool["name"])
+    return names
