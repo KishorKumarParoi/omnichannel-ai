@@ -209,7 +209,7 @@ def test_ai_inference_and_do_not_contact_preferences():
 
 def test_env_gated_anthropic_claude_adapter_clamps_policy_and_strips_review_gating(monkeypatch):
     monkeypatch.setenv("OMNI_CLAUDE_RECOVERY_ENABLED", "1")
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-synthetic-unit-test-key")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "synthetic-unit-test-key")
 
     claude_payload = {
         "content": [
@@ -257,7 +257,7 @@ def test_env_gated_anthropic_claude_adapter_clamps_policy_and_strips_review_gati
     called_url = mock_post.call_args.args[0]
     called_headers = mock_post.call_args.kwargs["headers"]
     assert called_url == "https://api.anthropic.com/v1/messages"
-    assert called_headers["x-api-key"] == "sk-ant-synthetic-unit-test-key"
+    assert called_headers["x-api-key"] == "synthetic-unit-test-key"
     assert called_headers["anthropic-version"] == "2023-06-01"
 
     assert draft["provider"] == "anthropic_claude"
@@ -272,7 +272,7 @@ def test_env_gated_anthropic_claude_adapter_clamps_policy_and_strips_review_gati
 
 def test_claude_adapter_falls_back_cleanly_on_provider_error(monkeypatch):
     monkeypatch.setenv("OMNI_CLAUDE_RECOVERY_ENABLED", "1")
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-synthetic-unit-test-key")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "synthetic-unit-test-key")
     failing_post = Mock(side_effect=RuntimeError("Upstream Anthropic 503"))
 
     draft = draft_recovery_plan(
