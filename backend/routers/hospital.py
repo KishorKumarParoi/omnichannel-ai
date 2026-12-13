@@ -7,7 +7,7 @@ import json
 import logging
 from typing import List, Optional, Dict, Any
 from datetime import datetime, timedelta
-from fastapi import APIRouter, Query, Path as FPath, HTTPException, Body, Request, status
+from fastapi import APIRouter, Query, Path as FPath, HTTPException, Body, status
 
 from backend.models import (
     DoctorProfile,
@@ -321,105 +321,3 @@ def get_hospital_overview():
         "stats": stats,
         "doctors": doctors
     }
-
-
-@router.post("/webhook/doctor-tools")
-async def handle_doctor_vapi_tools(request: Request):
-    """Dedicated real-time Vapi tool webhook for the 11-agent DOCTOR-Receptionist Squad."""
-    import json
-    from datetime import datetime, timedelta
-    from backend.database import (
-        check_slots_availability,
-        book_new_appointment,
-        lookup_by_phone_or_name,
-        reschedule_existing_appointment,
-        cancel_existing_appointment,
-    )
-
-    body = await request.json()
-    msg = body.get("message") or body
-    tool_calls = msg.get("toolCalls") or msg.get("toolWithToolCallList") or []
-    results = []
-
-    for tc in tool_calls:
-        tc_id = tc.get("id") or "tc_1"
-        fn = tc.get("function") or {}
-        fn_name = fn.get("name", "")
-        raw_args = fn.get("arguments") or {}
-        args = json.loads(raw_args) if isinstance(raw_args, str) else raw_args
-
-        if fn_name == "doctor_check_availability":
-            dt = args.get("date") or (datetime.now() + timedelta(days=1)).strftime("%Y-%m-%d")
-            dept = args.get("department") or args.get("specialty") or "General Consultation"
-            slots = check_slots_availability(dt, dept, tenant_id="hospital")
-            res_text = (
-                f"Available slots for {dept} on {dt}: {', '.join(slots[:5])}. Which time works best for you?"
-                if slots else f"No openings left on {dt} for {dept}. Would you like to check the next day?"
-            )
-        elif fn_name == "doctor_book_appointment":
-            dt = args.get("appointment_datetime") or (datetime.now() + timedelta(days=1)).strftime("%Y-%m-%dT10:00:00")
-            booking = book_new_appointment(
-                caller_name=args.get("patient_name") or "Patient",
-                caller_phone=args.get("patient_phone") or "+14155550100",
-                service_name=args.get("department") or args.get("visit_type") or "Medical Consultation",
-                appointment_datetime=dt,
-                stylist_name=args.get("doctor_name") or "Dr. Nora",
-                tenant_id="hospital",
-                channel="voice",
-                notes=args.get("symptoms") or "Booked via DOCTOR-Receptionist Squad",
-                caller_email=args.get("patient_email") or "",
-            )
-            res_text = (
-                f"Appointment confirmed (#{booking.get('booking_id')}) with {booking.get('stylist_name')} "
-                f"on {booking.get('start_time')}. Calendar invite, WhatsApp, and Telnyx SMS confirmation sent."
-            )
-        elif fn_name == "doctor_lookup_appointment":
-            b = lookup_by_phone_or_name(
-                caller_phone=args.get("patient_phone") or "",
-                caller_name=args.get("patient_name") or "",
-                tenant_id="hospital",
-            )
-            res_text = (
-                f"Found appointment #{b['booking_id']} for {b['service_name']} with {b['stylist_name']} on {b['start_time']}."
-                if b else "No active medical appointment found under that phone or name."
-            )
-        elif fn_name == "doctor_reschedule_appointment":
-            res = reschedule_existing_appointment(
-                caller_phone=args.get("patient_phone") or "",
-                new_datetime=args.get("new_datetime") or "",
-                tenant_id="hospital",
-            )
-            res_text = res.get("message", "Appointment rescheduled and calendar updated.")
-        elif fn_name == "doctor_cancel_appointment":
-            res = cancel_existing_appointment(
-                caller_phone=args.get("patient_phone") or "",
-                reason=args.get("reason") or "Patient requested cancellation",
-                tenant_id="hospital",
-            )
-            res_text = res.get("message", "Appointment cancelled and calendar slot released.")
-        elif fn_name == "doctor_triage_assess":
-            triage = assess_symptoms(TriageAssessmentRequest(
-                symptoms=args.get("symptoms") or "",
-                severity=int(args.get("severity") or 5),
-                age=args.get("age"),
-            ))
-            res_text = (
-                f"Priority: {triage.priority}. Department: {triage.recommended_department} "
-                f"({triage.recommended_doctor}). {triage.clinical_advisory} {triage.escalation_instructions}"
-            )
-        elif fn_name == "doctor_prescription_refill":
-            med = args.get("medication_name") or "prescription"
-            pharm = args.get("pharmacy_name") or "your preferred pharmacy"
-            res_text = f"Refill request for {med} logged and routed to {pharm} for physician sign-off (typically 2-4 hours)."
-        elif fn_name == "doctor_insurance_verify":
-            ins = args.get("insurance_provider") or "your plan"
-            res_text = f"{ins} is accepted at Apex Care Medical Center. Standard specialist copay applies; verification logged."
-        elif fn_name == "doctor_transfer_specialist":
-            target = args.get("target_agent") or "Dr. Front Desk - Nora"
-            res_text = f"Warm handoff context logged. Immediately transfer caller to '{target}'."
-        else:
-            res_text = f"Executed {fn_name} successfully."
-
-        results.append({"toolCallId": tc_id, "result": res_text})
-
-    return {"results": results}
