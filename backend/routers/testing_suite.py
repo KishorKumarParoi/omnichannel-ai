@@ -45,11 +45,18 @@ class PhoneProvisionRequest(BaseModel):
 @router.post("/whatsapp")
 def test_whatsapp_interaction(payload: ChannelTestRequest):
     """
-    Hands-On WhatsApp Simulator:
-    Simulates incoming WhatsApp message, runs orchestrator, updates Google Calendar,
-    and returns bot response and Meta WhatsApp Cloud API JSON payload.
+    Hands-On WhatsApp Tester:
+    Dispatches a live WhatsApp confirmation via Meta Cloud API / Twilio
+    and also returns the conversational orchestrator preview.
     """
+    from core.notifications import notification_dispatcher
+
     t0 = time.perf_counter()
+    delivery = notification_dispatcher.send_whatsapp(
+        to_phone=payload.caller_phone or "+16673070119",
+        text=payload.message,
+        tenant_id=payload.tenant_id,
+    )
     res = universal_orchestrator.process_conversation_turn(
         user_message=payload.message,
         session_id=f"wa-{payload.caller_phone}",
@@ -61,22 +68,13 @@ def test_whatsapp_interaction(payload: ChannelTestRequest):
     )
     elapsed = round((time.perf_counter() - t0) * 1000.0, 2)
 
-    # Simulated Meta WhatsApp Cloud API outbound payload
-    meta_payload = {
-        "messaging_product": "whatsapp",
-        "to": payload.caller_phone,
-        "type": "text",
-        "text": {"body": res["reply"]},
-        "quick_replies": res.get("suggested_slots") or ["Confirm", "Reschedule", "Cancel"]
-    }
-
     return {
-        "status": "success",
+        "status": "success" if delivery.get("status") in ("sent", "delivered", "simulated", "ok") else delivery.get("status", "success"),
         "channel": "whatsapp",
+        "delivery": delivery,
         "bot_reply": res["reply"],
         "action_performed": res.get("action_performed"),
         "booking": res.get("booking"),
-        "meta_payload": meta_payload,
         "latency_ms": elapsed
     }
 
@@ -415,5 +413,58 @@ def test_email_confirmation(payload: EmailTestRequest):
         "channel": "email",
         "recipient": payload.email,
         "result": res,
+    }
+
+
+class TelnyxTestRequest(BaseModel):
+    to_phone: Optional[str] = ""
+    message: Optional[str] = "Luxe Salon & Spa: Telnyx number connection test succeeded."
+    tenant_id: Optional[str] = "salon"
+
+
+@router.post("/telnyx")
+def test_telnyx_connection(payload: TelnyxTestRequest):
+    """Verify Telnyx API key + phone number and optionally send a live test SMS."""
+    import os
+    import httpx
+    from core.notifications import notification_dispatcher
+
+    telnyx_key = os.getenv("TELNYX_API_KEY", "").strip()
+    telnyx_num = os.getenv("TELNYX_PHONE_NUMBER", "").strip()
+    if not telnyx_key:
+        return {"status": "error", "detail": "TELNYX_API_KEY not configured"}
+
+    account_check = {"configured": True, "from_number": telnyx_num}
+    try:
+        r = httpx.get(
+            "https://api.telnyx.com/v2/phone_numbers?page[size]=5",
+            headers={"Authorization": f"Bearer {telnyx_key}"},
+            timeout=8.0,
+        )
+        account_check["http_status"] = r.status_code
+        if r.status_code == 200:
+            nums = [n.get("phone_number") for n in r.json().get("data", [])]
+            account_check["numbers"] = nums
+            account_check["connected"] = True
+        else:
+            account_check["connected"] = False
+            account_check["detail"] = r.text[:200]
+    except Exception as e:
+        account_check["connected"] = False
+        account_check["detail"] = str(e)
+
+    sms_result = None
+    if (payload.to_phone or "").strip():
+        sms_result = notification_dispatcher.send_telnyx_sms(
+            to_phone=payload.to_phone.strip(),
+            text=payload.message or "Luxe Salon & Spa: Telnyx test SMS",
+            tenant_id=payload.tenant_id,
+        )
+
+    return {
+        "status": "success" if account_check.get("connected") else "error",
+        "channel": "telnyx",
+        "telnyx": account_check,
+        "sms_result": sms_result,
     }
 

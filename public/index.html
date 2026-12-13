@@ -31,6 +31,7 @@
       <div class="status-pills" id="integrationPills">
         <span class="pill"><span class="dot" id="dot-vapi"></span>Vapi Voice</span>
         <span class="pill"><span class="dot" id="dot-whatsapp"></span>WhatsApp</span>
+        <span class="pill"><span class="dot" id="dot-telnyx"></span>Telnyx Number</span>
         <span class="pill"><span class="dot" id="dot-email"></span>Mail Confirmation</span>
         <span class="pill"><span class="dot" id="dot-calendar"></span>Google Calendar</span>
         <span class="pill"><span class="dot" id="dot-db"></span>Database</span>
@@ -320,6 +321,30 @@
               <button type="submit" class="btn btn-primary">Send Test Email</button>
             </form>
             <div id="emailTestResult"></div>
+          </div>
+        </div>
+
+        <!-- 5. Telnyx Number & SMS Test -->
+        <div class="card">
+          <div class="section-head">
+            <div>
+              <div class="section-title">5. Telnyx Number Connection Tester</div>
+              <div class="section-sub">Verify Telnyx number &amp; send optional test SMS (<code>POST /api/testing/telnyx</code>)</div>
+            </div>
+          </div>
+          <div class="card-body">
+            <form id="telnyxTestForm" class="voice-box">
+              <div class="field">
+                <label for="telnyxTestPhone">Recipient Phone (Optional for SMS test)</label>
+                <input id="telnyxTestPhone" type="tel" placeholder="+14155550123 (leave blank to check number only)" />
+              </div>
+              <div class="field">
+                <label for="telnyxTestMsg">SMS Body</label>
+                <input id="telnyxTestMsg" type="text" value="Luxe Salon & Spa: Telnyx number connection test succeeded." />
+              </div>
+              <button type="submit" class="btn btn-primary">Check Telnyx &amp; Send Test</button>
+            </form>
+            <div id="telnyxTestResult"></div>
           </div>
         </div>
       </div>

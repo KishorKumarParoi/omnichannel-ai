@@ -80,6 +80,11 @@
       setDot("dot-whatsapp", waOk ? "ok" : "warn");
       setDot("dot-email", mailOk ? "ok" : "warn");
       setDot("dot-calendar", calOk ? "ok" : "warn");
+
+      // Check Telnyx number status
+      apiJson("/api/testing/telnyx", { method: "POST", body: JSON.stringify({ tenant_id: TENANT_ID }) })
+        .then((t) => setDot("dot-telnyx", t.status === "success" ? "ok" : "warn"))
+        .catch(() => setDot("dot-telnyx", "warn"));
     } catch {
       setDot("dot-db", "err");
     }
@@ -397,7 +402,7 @@
       const res = await apiJson("/api/testing/whatsapp", {
         method: "POST",
         body: JSON.stringify({
-          recipient: $("waTestPhone").value.trim(),
+          caller_phone: $("waTestPhone").value.trim(),
           message: $("waTestMsg").value.trim(),
           tenant_id: TENANT_ID,
         }),
@@ -424,6 +429,26 @@
       out.innerHTML = `<div class="result-banner ok">Email Response: <code>${escapeHtml(JSON.stringify(res))}</code></div>`;
     } catch (err) {
       out.innerHTML = `<div class="result-banner err">Email Test Failed: ${escapeHtml(err.message)}</div>`;
+    }
+  });
+
+  $("telnyxTestForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const out = $("telnyxTestResult");
+    out.innerHTML = `<div class="result-banner">Checking Telnyx number connection...</div>`;
+    try {
+      const res = await apiJson("/api/testing/telnyx", {
+        method: "POST",
+        body: JSON.stringify({
+          to_phone: $("telnyxTestPhone").value.trim(),
+          message: $("telnyxTestMsg").value.trim(),
+          tenant_id: TENANT_ID,
+        }),
+      });
+      const cls = res.status === "success" ? "ok" : "err";
+      out.innerHTML = `<div class="result-banner ${cls}">Telnyx Response: <code>${escapeHtml(JSON.stringify(res))}</code></div>`;
+    } catch (err) {
+      out.innerHTML = `<div class="result-banner err">Telnyx Test Failed: ${escapeHtml(err.message)}</div>`;
     }
   });
 
